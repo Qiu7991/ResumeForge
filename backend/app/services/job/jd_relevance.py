@@ -15,7 +15,11 @@ from __future__ import annotations
 
 from typing import Any
 
-__all__ = ["reorder_projects_by_relevance"]
+__all__ = [
+    "JOB_FAMILY_GUIDANCE",
+    "infer_job_family",
+    "reorder_projects_by_relevance",
+]
 
 #: 每个 JD 方向的能力词表。刻意用**具体名词**而不是泛词——"平台""能力"这类词
 #: 到处都是，命中它们等于没命中，会把所有项目的分数抬平。
@@ -107,7 +111,257 @@ _JD_TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
         "稳定性",
         "缺陷",
     ),
+    "product": (
+        "产品",
+        "需求分析",
+        "需求梳理",
+        "原型",
+        "demo",
+        "prd",
+        "用户研究",
+        "交互",
+        "产品逻辑",
+        "产品设计",
+        "工作台",
+        "工具产品",
+        "迭代优化",
+    ),
+    "delivery": (
+        "交付",
+        "实施",
+        "解决方案",
+        "sop",
+        "流程优化",
+        "客户对接",
+        "项目跟进",
+        "上线验收",
+        "赋能",
+    ),
 }
+
+#: 岗位族 -> 项目叙述视角与第 4 句（工作方式）建议。
+#:
+#: 招呼语的第 3 句只讲一个项目，但"同一个项目"在不同岗位族里该突出的环节完全不同：
+#: 产品岗要讲痛点与流程设计，开发岗要讲链路与容错，交付岗要讲对齐与 SOP。这里给
+#: 模型一份**通用参考**（不是硬性事实），让它按岗位换视角，而不是所有岗位都复读同一套
+#: 自动化测试或固定话术。内容刻意保持匿名类别描述，不出现任何真实项目名。
+JOB_FAMILY_GUIDANCE: dict[str, str] = {
+    "product": (
+        "项目叙述视角：痛点洞察→流程与交互设计→可交互 Demo→迭代验证。"
+        "第 4 句建议写如何把模糊需求拆成可验证的小步骤，并用原型或 Demo 快速对齐。"
+    ),
+    "aigc": (
+        "项目叙述视角：工作流搭建→一致性与质量控制→稳定产出。"
+        "第 4 句建议写如何用固定流程、检查点或反馈回路控制产出质量。"
+    ),
+    "content_ops": (
+        "项目叙述视角：选题与对标→规范流程→复盘产出。"
+        "第 4 句建议写如何用选题标准、发布流程和复盘指标持续优化内容。"
+    ),
+    "testing": (
+        "项目叙述视角：边界用例→回归验证→问题定位。"
+        "第 4 句建议写如何设计验证清单、复现问题并推动修复闭环。"
+    ),
+    "embedded": (
+        "项目叙述视角：设备调试→通信与约束处理→稳定性验证。"
+        "第 4 句建议写如何在资源受限或硬件不确定的条件下保证可验证的交付。"
+    ),
+    "delivery": (
+        "项目叙述视角：需求对齐→方案落地→SOP 复用。"
+        "第 4 句建议写如何梳理客户需求、推进上线验收并把过程沉淀成可复用流程。"
+    ),
+    "dev_auto": (
+        "项目叙述视角：链路闭环→容错与约束机制→落地结果。"
+        "第 4 句建议写如何拆解模块、处理异常边界并用自动化或测试保证交付质量。"
+    ),
+    "general": (
+        "项目叙述视角：按 JD 最核心的职责选择最贴近的项目环节，说明背景、动作与结果。"
+        "第 4 句写与这份岗位最匹配的工作方式，不套固定话术。"
+    ),
+}
+
+#: 岗位族关键词。标题命中权重 ×3，正文命中权重 ×1。
+_FAMILY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "product": (
+        "产品专员",
+        "产品经理",
+        "产品助理",
+        "产品",
+        "需求分析",
+        "需求梳理",
+        "原型",
+        "demo",
+        "prd",
+        "用户研究",
+        "交互设计",
+        "产品逻辑",
+        "产品设计",
+        "工作台",
+        "工具产品",
+        "迭代优化",
+    ),
+    "aigc": (
+        "ai视频",
+        "aigc",
+        "comfyui",
+        "文生图",
+        "文生视频",
+        "图生视频",
+        "视频生成",
+        "扩散模型",
+        "lora",
+        "出图",
+        "成片",
+        "动效",
+        "渲染",
+        "视频工作流",
+    ),
+    "content_ops": (
+        "内容运营",
+        "自媒体",
+        "账号运营",
+        "选题",
+        "公众号",
+        "头条",
+        "爆款",
+        "文案",
+        "新媒体",
+        "增长",
+        "用户增长",
+        "转化",
+        "拉新",
+        "留存",
+        "社群",
+        "私域",
+        "内容策划",
+    ),
+    "testing": (
+        "自动化测试",
+        "测试工程师",
+        "测试开发",
+        "功能测试",
+        "性能测试",
+        "测试",
+        "用例",
+        "回归",
+        "稳定性",
+        "缺陷",
+        "质量保障",
+        "验证",
+    ),
+    "embedded": (
+        "具身智能",
+        "机器人",
+        "机械臂",
+        "ros",
+        "端侧",
+        "嵌入式",
+        "固件",
+        "mcu",
+        "esp32",
+        "stm32",
+        "传感器",
+        "iot",
+        "硬件",
+        "驱动",
+    ),
+    "delivery": (
+        "交付",
+        "实施",
+        "解决方案",
+        "sop",
+        "流程优化",
+        "客户对接",
+        "项目跟进",
+        "上线验收",
+        "赋能",
+    ),
+    "dev_auto": (
+        "ai全栈",
+        "全栈",
+        "agent开发",
+        "ai应用开发",
+        "大模型",
+        "llm",
+        "agent",
+        "智能体",
+        "prompt",
+        "rag",
+        "向量",
+        "embedding",
+        "function calling",
+        "结构化输出",
+        "工作流编排",
+        "多模态",
+        "爬虫",
+        "抓取",
+        "数据清洗",
+        "etl",
+        "自动化脚本",
+        "调度",
+        "采集",
+        "浏览器自动化",
+        "playwright",
+        "selenium",
+        "前端",
+        "react",
+        "vue",
+        "next.js",
+        "typescript",
+        "javascript",
+        "可视化",
+        "组件",
+        "接口开发",
+        "python",
+        "java",
+        "后端",
+        "开发",
+        "自动化",
+    ),
+}
+
+#: 同分时的优先顺序：越靠前越具体。例如「AI 视频开发」优先归 AIGC，
+#: 「自动化测试开发」优先归测试，避免被泛化的「开发」抢走。
+_FAMILY_ORDER: tuple[str, ...] = (
+    "product",
+    "aigc",
+    "content_ops",
+    "testing",
+    "embedded",
+    "delivery",
+    "dev_auto",
+)
+
+
+def infer_job_family(job_payload_data: dict[str, Any] | None) -> str:
+    """按岗位标题（×3）与 JD 正文（×1）推断岗位族。
+
+    只做确定性的关键词计分，不调用模型；无法判断时返回 ``"general"``，让提示词
+    回退到通用写法。标题权重更高，因为同一段 JD 正文可能同时提到测试、交付与开发，
+    而标题通常才是这份岗位真正的职责。
+    """
+    if not isinstance(job_payload_data, dict):
+        return "general"
+    title = str(job_payload_data.get("title") or "").casefold()
+    body = " ".join(
+        str(job_payload_data.get(key) or "")
+        for key in ("description", "requirements", "additional_info")
+    ).casefold()
+    if not title.strip() and not body.strip():
+        return "general"
+
+    best_family = "general"
+    best_score = 0
+    for family in _FAMILY_ORDER:
+        words = _FAMILY_KEYWORDS[family]
+        title_hits = sum(1 for word in words if word in title)
+        body_hits = sum(1 for word in words if word in body)
+        score = title_hits * 3 + body_hits
+        # 严格大于：同分时保留顺序更靠前的更具体岗位族。
+        if score > best_score:
+            best_family = family
+            best_score = score
+    return best_family
 
 
 def _jd_topics(job_payload_data: dict[str, Any] | None) -> set[str]:
@@ -121,9 +375,7 @@ def _jd_topics(job_payload_data: dict[str, Any] | None) -> set[str]:
     if not blob.strip():
         return set()
     return {
-        topic
-        for topic, words in _JD_TOPIC_KEYWORDS.items()
-        if any(word in blob for word in words)
+        topic for topic, words in _JD_TOPIC_KEYWORDS.items() if any(word in blob for word in words)
     }
 
 
@@ -161,9 +413,7 @@ def _project_blocks(lines: list[str], start: int, end: int) -> list[list[str]]:
     return blocks
 
 
-def reorder_projects_by_relevance(
-    body: str, job_payload_data: dict[str, Any] | None
-) -> str:
+def reorder_projects_by_relevance(body: str, job_payload_data: dict[str, Any] | None) -> str:
     """把 markdown 里「项目经历」条目按与 JD 的相关度重排，并标注第一名。
 
     没有 JD、没有「项目经历」板块、或所有项目得分都为 0 时**原样返回**——

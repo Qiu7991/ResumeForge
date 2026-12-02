@@ -87,6 +87,8 @@ export function QueueItemEditor({
   const [projects, setProjects] = useState<string[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [focusProject, setFocusProject] = useState<string | undefined>(undefined);
+  // 表达视角：同样只影响这次生成、不写回简历。默认 undefined = 交给后端按 JD 判断。
+  const [angle, setAngle] = useState<string | undefined>(undefined);
 
   const loadJd = async (jobId: number) => {
     setJdLoading(true);
@@ -164,6 +166,8 @@ export function QueueItemEditor({
     // 下拉里刚选的简历可能还没保存：一起传过去，招呼语才和将要用那份简历一致。
     const selectedIds = resumeRefIds(form.getFieldValue("resume_ref") as string | undefined);
     const resumeId = selectedIds.resume_id ?? undefined;
+    // 表单里已有的草稿带给模型：有草稿就是「改写这一版」，没有才是「从零写一版」。
+    const currentGreeting = String(form.getFieldValue("greeting") ?? "").trim();
     const outcome = await greetingRequest.run((signal) =>
       previewGreeting(
         {
@@ -171,6 +175,9 @@ export function QueueItemEditor({
           item_id: item.id,
           resume_id: resumeId,
           focus_project: focusProject,
+          // 两者都可选：空字符串 / 空选择等于没指定，不要占着请求体的字段。
+          ...(angle ? { angle } : {}),
+          ...(currentGreeting ? { previous_greeting: currentGreeting } : {}),
         },
         signal,
       ),
@@ -293,6 +300,26 @@ export function QueueItemEditor({
                 : t("applyQueue.editor.focusProject.placeholder")
             }
             options={projects.map((name) => ({ value: name, label: name }))}
+          />
+        </Form.Item>
+        {/* 表达视角：同一个岗位可以从产品 / 开发自动化 / AIGC / 运营交付四种角度切入，
+            选一个能明显改变第 3 句的落点；留空则让后端按 JD 自己判断。 */}
+        <Form.Item
+          label={t("applyQueue.editor.angle.label")}
+          extra={t("applyQueue.editor.angle.hint")}
+        >
+          <Select
+            allowClear
+            aria-label={t("applyQueue.editor.angle.label")}
+            value={angle}
+            onChange={(value) => setAngle(value ?? undefined)}
+            placeholder={t("applyQueue.editor.angle.placeholder")}
+            options={[
+              { value: "product", label: t("applyQueue.editor.angle.product") },
+              { value: "dev_auto", label: t("applyQueue.editor.angle.devAuto") },
+              { value: "aigc", label: t("applyQueue.editor.angle.aigc") },
+              { value: "delivery", label: t("applyQueue.editor.angle.delivery") },
+            ]}
           />
         </Form.Item>
         <Form.Item

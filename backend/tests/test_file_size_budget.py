@@ -214,7 +214,7 @@ _EXEMPTIONS: dict[str, Exemption] = {
     # 2026-12-31：届时按"先拆行为、后拆文件"的次序处理，不与其它改动混批。
     #
     # 不立即拆分的理由（逐文件写具体，不写「暂缓拆分」）：
-    # - apply.py / task_apply.py / browser_manager.py / job_match.py / InterviewPage.tsx /
+    # - apply.py / task_apply.py / browser_manager.py / InterviewPage.tsx /
     #   modules-interview.css：二开在这些文件里做的是**在既有职责内加分支**（招呼语闸门、
     #   前往投递换专用浏览器、教练轨道），拆开会让"一条业务链路"横跨两个模块，
     #   与 1.x 保持可回退的目标相冲突。
@@ -229,9 +229,8 @@ _EXEMPTIONS: dict[str, Exemption] = {
     # browser_manager.py 的豁免已在合并上游 2.1.0（2026-11-13）时删除；
     # interview.py / task_apply.py / document_html.py / InterviewPage.tsx /
     # modules-interview.css 在合并上游 2.3.1（2026-11-23）后均降至 ≤500 行，豁免同批删除。
-    "backend/app/services/job/job_match.py": Exemption(
-        "二开加平台派生筛选（platform.py 已拆出），剩余为匹配主流程", _FORK_BACKSTOP
-    ),
+    # job_match.py 的招呼语实现已拆到 greeting_generator.py，文件降到预算内，
+    # 对应豁免已在本批删除，不再保留幽灵条目。
     "backend/app/services/profile/portrait_import.py": Exemption(
         "二开新增整块能力，到期后优先整体拆为 portrait_* 子模块", _FORK_BACKSTOP
     ),

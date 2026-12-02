@@ -182,6 +182,9 @@ def _prepare_greeting(db: Session, payload: GreetingPreviewRequest) -> _Greeting
     # 弹窗里明确换了简历时也必须重新生成：旧招呼语是按另一份简历写的。
     if (
         payload.resume_id is None
+        and not (payload.focus_project or "").strip()
+        and not (payload.angle or "").strip()
+        and not (payload.previous_greeting or "").strip()
         and queue_item is not None
         and queue_item.greeting.strip()
         and queue_item.greeting_confirmed
@@ -266,6 +269,8 @@ async def greeting_preview(
                 greeting_baseline=prep.greeting_baseline,
                 focus_project=payload.focus_project or "",
                 greeting_with_salutation=prep.greeting_with_salutation,
+                angle=payload.angle,
+                previous_greeting=payload.previous_greeting or "",
             ),
             what="招呼语生成",
         )

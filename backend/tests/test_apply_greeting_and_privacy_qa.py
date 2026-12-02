@@ -3,6 +3,7 @@
 
 对应 P0-4（招呼语必须能预览且为空即拦截）与 P0-11（不保存任何招聘站点凭据、不记录完整资料）。
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -144,7 +145,9 @@ def test_changing_the_resume_invalidates_greeting_confirmation(db_session):
     )
     item_id = created[0].id
     saved = apply_service.update_queue_item(
-        db_session, item_id, ApplyQueueItemUpdate(greeting="对 A 版写的招呼语", confirm_greeting=True)
+        db_session,
+        item_id,
+        ApplyQueueItemUpdate(greeting="对 A 版写的招呼语", confirm_greeting=True),
     )
     assert saved.greeting_confirmed is True
 
@@ -180,7 +183,9 @@ def test_confirming_a_regenerated_greeting_while_switching_resume_sticks(db_sess
     )
     item_id = created[0].id
     apply_service.update_queue_item(
-        db_session, item_id, ApplyQueueItemUpdate(greeting="对 A 版写的招呼语", confirm_greeting=True)
+        db_session,
+        item_id,
+        ApplyQueueItemUpdate(greeting="对 A 版写的招呼语", confirm_greeting=True),
     )
 
     changed = apply_service.update_queue_item(
@@ -249,13 +254,17 @@ def test_greeting_preview_uses_the_explicitly_selected_resume(client, db_session
         greeting_baseline="",
         focus_project="",
         greeting_with_salutation=True,
+        angle="",
+        previous_greeting="",
     ):
-        # 签名跟随 generate_greeting（2026-11-10 新增 greeting_with_salutation 开关）。
+        # 签名跟随 generate_greeting（本轮新增 angle / previous_greeting）。
         # 这里只是把参数接住并记录，不断言它的值——本用例守的是"按选中的简历生成"。
         captured["resume_text"] = resume_text
         captured["baseline"] = greeting_baseline
         captured["focus_project"] = focus_project
         captured["with_salutation"] = greeting_with_salutation
+        captured["angle"] = angle
+        captured["previous_greeting"] = previous_greeting
         return "您好，按 B 版简历重新生成的招呼语。"
 
     monkeypatch.setattr("app.api.apply.generate_greeting", _fake_generate)
@@ -339,8 +348,17 @@ def test_required_but_empty_greeting_raises_greeting_missing():
     import json
 
     entry_rect = json.dumps(
-        {"found": True, "matched": 1, "label": "立即沟通",
-         "x": 500, "y": 200, "width": 120, "height": 40, "url": "u", "title": "t"}
+        {
+            "found": True,
+            "matched": 1,
+            "label": "立即沟通",
+            "x": 500,
+            "y": 200,
+            "width": 120,
+            "height": 40,
+            "url": "u",
+            "title": "t",
+        }
     )
     client = _ScriptedCdp([entry_rect])
     adapter = BossAdapter()
@@ -359,8 +377,17 @@ def test_empty_greeting_is_always_blocked_in_the_chat_flow():
     import json
 
     entry_rect = json.dumps(
-        {"found": True, "matched": 1, "label": "继续沟通",
-         "x": 500, "y": 200, "width": 120, "height": 40, "url": "u", "title": "t"}
+        {
+            "found": True,
+            "matched": 1,
+            "label": "继续沟通",
+            "x": 500,
+            "y": 200,
+            "width": 120,
+            "height": 40,
+            "url": "u",
+            "title": "t",
+        }
     )
     client = _ScriptedCdp([entry_rect])
     adapter = BossAdapter()

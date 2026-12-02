@@ -2,6 +2,7 @@
 """投递记录与招呼语预览 schema。"""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -165,6 +166,10 @@ class GreetingPreviewRequest(BaseModel):
     resume_id: int | None = Field(default=None, ge=1)
     # 本次指定第 3 句讲哪个项目（来自该简历的项目名）。不传 = 按 JD 自动挑。
     focus_project: str | None = Field(default=None, max_length=200)
+    # 本次指定的表达视角：空串 = 按 JD 自动推断，非空 = 人工选择岗位族。
+    angle: Literal["", "product", "dev_auto", "aigc", "content_ops", "delivery"] = ""
+    # 上一版草稿：非空时用于避重；只作不可信数据传给模型，不落库。
+    previous_greeting: str | None = Field(default=None, max_length=1000)
 
 
 class GreetingPreviewOut(BaseModel):

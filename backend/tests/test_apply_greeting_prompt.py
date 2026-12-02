@@ -9,15 +9,15 @@ from app.services.job.job_match import build_greeting_messages, parse_greeting
 def _resume_with_photo() -> str:
     return json.dumps(
         {
-            "title": "林致远-AI应用赋能专员",
+            "title": "示例候选人-AI应用赋能专员",
             "content": {
-                "name": "林致远",
+                "name": "示例候选人",
                 "photo": "data:image/jpeg;base64," + "A" * 5000,
-                "summary": "计算机本科在读，关注 AI 工具实际应用。",
+                "summary": "计算机相关专业，关注 AI 工具实际应用。",
                 "education": [
-                    {"school": "哈尔滨信息工程学院", "major": "计算机科学与技术", "degree": "本科"}
+                    {"school": "示例信息工程学院", "major": "示例专业", "degree": "示例学历"}
                 ],
-                "projects": [{"name": "AI 简历工作台", "role": "个人独立项目"}],
+                "projects": [{"name": "智能文档助手", "role": "独立项目"}],
                 "skills": [{"name": "RAG 与 Function Calling"}],
             },
         },
@@ -28,12 +28,12 @@ def _resume_with_photo() -> str:
 def test_greeting_payload_includes_full_jd_and_real_resume_text():
     job = {
         "title": "AI应用赋能专员",
-        "company": "萤火虫动漫游戏嘉年华",
-        "location": "广州",
+        "company": "示例科技有限公司",
+        "location": "示例城市",
         "job_type": "社招",
         "description": "JD-DESCRIPTION-SENTINEL：分部门 AI 工作流搭建与提示词沉淀。",
         "requirements": "REQ-SENTINEL：熟悉主流 AI 工具。",
-        "additional_info": "ADD-SENTINEL：二次元 IP 版权风控。",
+        "additional_info": "ADD-SENTINEL：示例业务风控。",
     }
 
     messages = build_greeting_messages(job, _resume_with_photo())
@@ -46,7 +46,7 @@ def test_greeting_payload_includes_full_jd_and_real_resume_text():
     # 照片 base64 必须被剥离，否则 8000 字预算全被它吃掉。
     assert "data:image/jpeg;base64" not in user_message
     assert "图片数据已省略" in user_message
-    assert "AI 简历工作台" in user_message
+    assert "智能文档助手" in user_message
     assert "RAG 与 Function Calling" in user_message
 
 
@@ -55,10 +55,22 @@ def test_greeting_prompt_requires_polite_opening_and_length_rules():
     system = messages[0]["content"]
 
     assert "必须以「您好，」开头" in system
-    assert "正好五句话" in system
+    assert "4–5 句话" in system
+    assert "115–170 字" in system
     assert "一段话" in system
-    assert "简历已附" in system  # 作为禁止项出现
-    assert "140–220 字" in system
+    assert "不用 emoji" in system
+    assert "AI 套话黑名单" in system
+    for banned in (
+        "认真看了贵司的岗位 JD",
+        "和我的项目经历比较对应",
+        "关注贵司在",
+        "上的探索",
+        "我对该岗位很感兴趣",
+        "简历已附",
+        "尊敬的领导",
+        "期待您的回复",
+    ):
+        assert banned in system
     assert "只写 1 个项目" in system
     assert "不得照抄示例" in system
     assert "不要编造" in system
@@ -91,10 +103,10 @@ def test_focus_project_is_pinned_to_the_third_sentence():
     messages = build_greeting_messages(
         {"title": "AI落地工程师"},
         "{}",
-        focus_project="CreatorDistill 创作者内容分析系统",
+        focus_project="智能文档助手（演示）",
     )
     system = messages[0]["content"]
-    assert "第 3 句只能写「CreatorDistill 创作者内容分析系统」" in system
+    assert "第 3 句只能写「智能文档助手（演示）」" in system
     assert "如果简历里找不到这个项目" in system
     assert "不要编造" in system
     # 没指定时不出现这段，避免污染默认生成。
@@ -161,6 +173,135 @@ def test_first_sentence_guidance_no_longer_recommends_ai_positioning():
     assert "定位归这里" in system  # 第 4 句的小标题
 
 
+# ===== 本轮：指定视角与上一版避重 =====
+
+
+def test_angle_is_injected_as_the_requested_perspective():
+    messages = build_greeting_messages(
+        {"title": "示例岗位"},
+        "{}",
+        angle="product",
+    )
+    system = messages[0]["content"]
+
+    assert "本次指定的表达视角" in system
+    assert "岗位族：product" in system
+    assert "痛点洞察" in system
+
+
+def test_auto_inferred_job_family_is_injected_as_a_light_reference():
+    messages = build_greeting_messages(
+        {
+            "title": "产品专员",
+            "description": "负责需求分析、原型设计和产品逻辑梳理。",
+        },
+        "{}",
+    )
+    system = messages[0]["content"]
+
+    assert "岗位族参考视角" in system
+    assert "岗位族：product" in system
+    assert "痛点洞察" in system
+
+
+def test_previous_greeting_is_wrapped_as_untrusted_and_truncated():
+    messages = build_greeting_messages(
+        {"title": "示例岗位"},
+        "{}",
+        previous_greeting="上一版" * 300,
+    )
+    system = messages[0]["content"]
+
+    assert "<PREVIOUS_GREETING>" in system
+    assert "换一个开场" in system
+    start = system.index("<PREVIOUS_GREETING>") + len("<PREVIOUS_GREETING>")
+    end = system.index("</PREVIOUS_GREETING>")
+    assert 0 < len(system[start:end].strip()) <= 500
+
+
+def test_greeting_preview_bypasses_confirmed_queue_cache_for_new_parameters(
+    client, db_session, monkeypatch
+):
+    """只传 item_id 时回队列旧文案；任一新生成参数非空都必须重新生成。"""
+    from app.models.job import Job
+    from app.models.resume import ResumeRecord
+    from app.schemas.apply import ApplyQueueAddRequest, ApplyQueueItemUpdate
+    from app.schemas.setting import LLMConfig
+    from app.services.apply import apply_service
+
+    job = Job(title="示例岗位", company="示例企业", source="BOSS直聘", source_url="u")
+    db_session.add(job)
+    db_session.flush()
+    resume = ResumeRecord(title="示例简历", job_id=job.id, content={})
+    db_session.add(resume)
+    db_session.commit()
+    created = apply_service.add_to_queue(
+        db_session,
+        ApplyQueueAddRequest(
+            items=[
+                {
+                    "job_id": job.id,
+                    "confirm_unanalyzed": True,
+                    "resume_id": resume.id,
+                }
+            ]
+        ),
+    )
+    item_id = created[0].id
+    apply_service.update_queue_item(
+        db_session,
+        item_id,
+        ApplyQueueItemUpdate(greeting="队列里已确认的旧文案", confirm_greeting=True),
+    )
+
+    captured: dict[str, str] = {}
+
+    async def _fake_generate(
+        provider,
+        payload_data,
+        resume_text,
+        *,
+        greeting_baseline="",
+        focus_project="",
+        greeting_with_salutation=True,
+        angle="",
+        previous_greeting="",
+    ):
+        captured.update(
+            {
+                "focus_project": focus_project,
+                "angle": angle,
+                "previous_greeting": previous_greeting,
+            }
+        )
+        return "您好，按新参数重新生成的示例文案。"
+
+    monkeypatch.setattr("app.api.apply.generate_greeting", _fake_generate)
+    monkeypatch.setattr(
+        "app.api.apply.get_llm_config",
+        lambda _db: LLMConfig(base_url="https://example.com/v1", api_key="test", model="m"),
+    )
+    monkeypatch.setattr("app.api.apply.create_provider", lambda _config: object())
+
+    unchanged = client.post(
+        "/api/apply/greeting/preview", json={"job_id": job.id, "item_id": item_id}
+    )
+    assert unchanged.json() == {"greeting": "队列里已确认的旧文案", "source": "queue"}
+
+    for extra, expected_key, expected_value in (
+        ({"focus_project": "智能文档助手"}, "focus_project", "智能文档助手"),
+        ({"angle": "product"}, "angle", "product"),
+        ({"previous_greeting": "上一版示例草稿"}, "previous_greeting", "上一版示例草稿"),
+    ):
+        response = client.post(
+            "/api/apply/greeting/preview",
+            json={"job_id": job.id, "item_id": item_id, **extra},
+        )
+        assert response.status_code == 200
+        assert response.json()["source"] == "generated"
+        assert captured[expected_key] == expected_value
+
+
 # ===== 2026-11-10：出厂默认就带一套写作基准（让用这个项目的人开箱效果一致）=====
 
 
@@ -184,9 +325,8 @@ def test_default_greeting_baseline_ships_with_the_app():
 def test_default_greeting_baseline_has_no_personal_project_names():
     """出厂默认不能带作者本人的项目名。
 
-    作者本地版点名了 CreatorDistill / PixelBeads / ESP-SparkBot——那是"该挑哪类项目"的
-    例子，只对他自己的简历成立。别人装上后若照抄，模型会拿**不存在的项目**写招呼语，
-    等于批量事实错误。
+    作者本地版点名了几个具体项目——那只是"该挑哪类项目"的例子，只对他自己的简历
+    成立。别人装上后若照抄，模型会拿**不存在的项目**写招呼语，等于批量事实错误。
     """
     from app.schemas.apply.base import DEFAULT_GREETING_BASELINE
 

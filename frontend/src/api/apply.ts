@@ -204,6 +204,10 @@ export function previewGreeting(
     resume_id?: number;
     /** 本次指定第 3 句讲哪个项目（来自该简历的项目名）；不传 = 按 JD 自动挑。 */
     focus_project?: string;
+    /** 本次指定表达视角（`product` / `dev_auto` / `aigc` / `delivery`）；不传 = 按 JD 自动判断。 */
+    angle?: string;
+    /** 表单里已有的招呼语草稿：让模型在此基础上改写，而不是每次从零重写。 */
+    previous_greeting?: string;
   },
   signal?: AbortSignal,
 ): Promise<GreetingPreview> {

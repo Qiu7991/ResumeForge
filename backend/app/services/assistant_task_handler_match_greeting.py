@@ -26,7 +26,7 @@ from .assistant_task_handler_common import (
     stage_of,
     task_params,
 )
-from .job.job_match_context import match_source_texts
+from .job.job_match_context import match_source_texts, resume_prompt_text
 
 logger = logging.getLogger(__name__)
 
@@ -134,13 +134,23 @@ def greeting_read_step(db: Session, task: AgentTask, _step: AgentTaskStep) -> St
 def _greeting_one(db: Session, job: Job, provider: Any, template: str) -> str:
     from .job.job_match import generate_greeting, job_payload
 
+    config = apply_queue.get_apply_config(db)
     if provider is None:
-        config = apply_queue.get_apply_config(db)
         return (template or config.default_greeting or "").strip()
     payload = job_payload(job)
     resume = apply_queue.resolve_resume(db, job.id, None)
-    resume_text = f"{resume.title or ''}\n{resume.job_title or ''}" if resume is not None else ""
-    return run_async(generate_greeting(provider, payload, resume_text))
+    resume_text = (
+        resume_prompt_text(db, resume, job_payload_data=payload) if resume is not None else ""
+    )
+    return run_async(
+        generate_greeting(
+            provider,
+            payload,
+            resume_text,
+            greeting_baseline=config.greeting_baseline,
+            greeting_with_salutation=config.greeting_with_salutation,
+        )
+    )
 
 
 def _save_queue_greeting(db: Session, job: Job, greeting: str) -> bool:
