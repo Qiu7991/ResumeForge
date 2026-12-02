@@ -58,6 +58,9 @@ const settingsPage = {
   "settings.backup.intro":
     "Automatic backups, manual snapshots and privacy-related behavior. These control how your data is kept and what is never sent out, independently of the current dataset.",
   "settings.about.intro": "Version, updates, diagnostics and reminder behavior of the app itself.",
+  "settings.about.buildFull": "Built {time} · commit {commit}",
+  "settings.about.buildTime": "Built {time}",
+  "settings.about.buildCommit": "Commit {commit}",
   "settings.webform.title": "Web form filling",
   "settings.webform.hint": "How much the assistant may do while filling in web forms",
   // Title and extra copy for the language card (label / saveFailed live in core).
@@ -105,8 +108,6 @@ const settingsPage = {
   "settings.reset.key.apply_blocklist": "Application blocklist",
   "settings.reset.key.apply_greeting_templates": "Greeting templates",
   "settings.reset.key.analytics_weekly_goal": "Weekly application goal",
-  "settings.reset.key.tracker_probe_enabled": "Automatic status read-back",
-  "settings.reset.key.tracker_probe_page_url": "Application records page",
   "settings.reset.key.export_save_location": "Export save location",
   "settings.reset.key.auto_backup_interval_days": "Automatic backup interval",
   "settings.reset.key.batch_operation_config": "Batch operation parameters",

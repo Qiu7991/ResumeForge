@@ -12,6 +12,10 @@ const reminder = {
   "reminder.toast.deletedPartial": "Deleted {ok}; {failed} failed — try again",
   "reminder.toast.deletedOne": "Reminder deleted",
   "reminder.toast.deleteFailed": "Could not delete",
+  /** Toast after an archived plan is restored to active (#02). */
+  "reminder.toast.restored": "This reminder is restored",
+  /** Row action on an archived row: reactivate the plan (#02). */
+  "reminder.action.restore": "Restore",
 
   "reminder.confirm.deleteTitle": "Delete the selected reminders?",
   "reminder.confirm.deleteBody":
@@ -25,6 +29,9 @@ const reminder = {
   "reminder.filter.placeholder": "Filter by type",
   /** Time-range filter (T06): All / Overdue / Today / Later. */
   "reminder.filter.range.placeholder": "Time range",
+  /** Plan status filter (#02): active = has a pending occurrence; archived = finished/dismissed. */
+  "reminder.filter.status.active": "Active",
+  "reminder.filter.status.archived": "Archived",
   "reminder.filter.range.all": "All",
   "reminder.filter.range.overdue": "Overdue",
   "reminder.filter.range.today": "Today",
@@ -69,11 +76,46 @@ const reminder = {
   "reminder.detail.title": "Reminder details",
   "reminder.detail.track": "Application progress",
   "reminder.detail.job": "Job",
+  /** Source tag for a linked resume (R14): an uploaded resume renders as "External · file". */
+  "reminder.resume.externalTag": "External",
   "reminder.detail.resume": "Resume",
   "reminder.detail.createdAt": "Created",
   "reminder.detail.updatedAt": "Updated",
   "reminder.action.markDone": "Mark as done",
   "reminder.action.edit": "Edit",
+  /** #18: the only entry that deliberately opens the panel from the deep-link drawer. */
+  "reminder.action.viewAll": "View all reminders",
+
+  /** Plan status after CR-28 (`status` narrowed to active/archived). */
+  "reminder.status.active": "To do",
+  "reminder.status.archived": "Ended",
+
+  /** Recurrence: none = one-off; empty until means it repeats forever. */
+  "reminder.field.recurrence": "Repeat",
+  "reminder.recurrence.none": "Does not repeat",
+  "reminder.recurrence.daily": "Daily",
+  "reminder.recurrence.weekly": "Weekly",
+  "reminder.recurrence.monthly": "Monthly",
+  "reminder.field.recurrenceUntil": "Repeat until (optional)",
+  "reminder.hint.recurrenceUntil":
+    "Leave empty to repeat forever; no further occurrences after this date",
+  "reminder.required.recurrenceUntil": "The end date must be after this reminder time",
+
+  /** Snooze: presets are resolved in the user's local time zone by the backend. */
+  "reminder.snooze.action": "Snooze",
+  "reminder.snooze.fifteenMinutes": "In 15 minutes",
+  "reminder.snooze.oneHour": "In 1 hour",
+  "reminder.snooze.thisMorning": "Today at 09:00",
+  "reminder.snooze.tomorrowMorning": "Tomorrow at 09:00",
+  "reminder.snooze.tonight": "Tonight at 20:00",
+  "reminder.snooze.tomorrowEvening": "Tomorrow at 20:00",
+  "reminder.snooze.custom": "Custom time…",
+  "reminder.snooze.customTitle": "Snooze until",
+  "reminder.snooze.toast": "Snoozed until {time}",
+  "reminder.snooze.failed": "Could not snooze",
+
+  /** Toast after marking done: one-off ends, recurring schedules the next one. */
+  "reminder.toast.doneNext": "Done. Next one: {time}",
 } as const;
 
 export default reminder;

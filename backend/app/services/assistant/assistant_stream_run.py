@@ -26,8 +26,9 @@ from ..assistant_limits import (
 from ..assistant_run_trace import utcnow
 from ..assistant_tools import policy as tool_policy
 from ..assistant_tools import tool_definitions
-from ..llm.base import BaseLLMProvider, LLMError
+from ..llm.base import BaseLLMProvider
 from ..llm.tool_messages import assistant_tool_call_message
+from ..mcp import dispatch as mcp_dispatch
 from ..model_context_windows import configured_model_window
 from ..settings_service import (
     get_llm_config,
@@ -43,6 +44,9 @@ from .assistant_persistence import (
 )
 from .assistant_service import current_user_message_for_model, history_messages_for_model
 from .assistant_stream_budget import AssistantStreamBudget
+from .assistant_stream_finish import (
+    finish_success as _finish_success,  # noqa: F401  (re-export：turns 与边界测试从本模块取)
+)
 from .assistant_stream_run_state import MAX_REASONING_CONTEXT_CHARS as MAX_REASONING_CONTEXT_CHARS
 from .assistant_stream_run_state import StreamRun, _truncate_reasoning
 from .assistant_system_prompt import build_system_prompt_parts
@@ -123,6 +127,10 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             "user_message_id": run.user_message_id,
             "assistant_message_id": run.assistant_message_id,
             "conversation_title": run.generated_title,
+            # T29：回显**实际解析到**的简历引用（用户可能同时发了 `resume_id` 与
+            # `resume_ref`，也可能 ref 是旧写法 `r:12`）——客户端据此显示/校正 chip，
+            # 不必自己再猜一次"我发出去的到底指了哪一份"。没选简历时是 None。
+            "resume_ref": run.metadata.get("resume_ref") or None,
         }
     )
     # 历史与当前消息各算一次、两处复用：拼进 ``messages`` 的内容与「对话消息」桶
@@ -209,12 +217,16 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
         # 写类工具按需下发（AI 提速）：闲聊轮只带查询类工具，用户消息命中写入
         # 意图（或放宽模式）才全量下发——写工具的描述体积大，常驻每轮请求会
         # 白白拉长首字延迟。每轮循环重建时重新判定。
+        # MCP（台账 #28）：紧跟内置工具之后合并；"启用 ∩ 白名单 ∩ 只读"的筛选在 merge_into 里。
         tools = tool_policy.tools_for_turn(
-            tool_definitions(ctx),
+            mcp_dispatch.merge_into(run.factory, tool_definitions(ctx)),
             latest_user_text=run.payload.content or "",
             session_used_writes=False,
             relaxed=relaxed_now,
         )
+        # L-15b：被字符预算挡下的 MCP 工具数；只在 >0 时随用量回传，旧客户端/旧断言
+        # 不多出一个 0 字段。面板在 tools 桶旁据此如实提示。
+        mcp_omitted_tools = int(mcp_dispatch.mcp_tool_report(run.factory)["omitted"])
         # #6：本轮上下文用量（估算）。`messages` 与 `tools` 都定下来了才计量——
         # 每轮算一次，绝不在每个 delta 里重算（工具 schema 是最大的静态块）。
         context_usage = turn_usage(
@@ -226,6 +238,8 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             window_tokens=window_tokens,
             usage_actual=run.budget.last_prompt_tokens,
         )
+        if mcp_omitted_tools > 0:
+            context_usage["mcp_omitted_tools"] = mcp_omitted_tools
         messages, compaction_flags, context_usage = await compact_turn_context(
             messages,
             usage=context_usage,
@@ -391,52 +405,9 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
         yield format_sse({"type": "round_limit", "rounds": rounds_run})
 
 
-async def _finish_success(run: StreamRun) -> AsyncGenerator[str, None]:
-    """成功收尾：来源映射落库、空回复兜底、usage 汇总，最后下发 done 事件。"""
-    # 来源编号映射随助手这条消息一起落库：前端渲染正文里的 [来源N] 时按它解析，
-    # 而不是拿"去重后的参考来源"下标去对——那会跳错来源。即使这轮没有工具调用/
-    # 思考，只要工具搜到过来源，也要在结束前写回。
-    run.assistant_context["source_map"] = run.numberer.mapping()
-    await run_sync(
-        update_message_context,
-        run.assistant_message_id,
-        dict(run.assistant_context),
-        factory=run.factory,
-    )
-
-    content = "".join(run.parts)
-    if not content.strip():
-        if run.tool_records:
-            # 只调了工具、没输出正文：把做过的事说清楚，而不是报错。
-            content = "已完成：\n" + "\n".join(
-                f"- {record['summary'] or record['name']}" for record in run.tool_records
-            )
-        else:
-            raise LLMError("模型没有返回内容，请重试或更换模型")
-    # 用量总口径（§2.2-5）：token 缺失是 null（「未知」）不是 0；estimated_* 只在
-    # 估算开启时存在。
-    usage_payload = run.budget.usage_summary(provider=run.provider)
-    await run_sync(
-        close_run_trace,
-        run.trace,
-        run.assistant_context,
-        run.assistant_message_id,
-        run.factory,
-        status="ok",
-    )
-    saved = await run_sync(
-        finish_assistant_message,
-        run.assistant_message_id,
-        content=content,
-        status="complete",
-        factory=run.factory,
-        usage=usage_payload,
-    )
-    if saved is None:
-        raise RuntimeError("assistant message disappeared")
-    yield format_sse(
-        {"type": "done", "message": saved.model_dump(mode="json"), "usage": usage_payload}
-    )
+# `_finish_success`（成功收尾：来源映射落库、空回复兜底、usage 汇总、done 事件）
+# 已拆到 `assistant_stream_finish.py`；这里保留别名，`assistant_stream_turns` 与边界
+# 测试的 import / monkeypatch 锚点路径不变。
 
 
 async def _finalize_run(

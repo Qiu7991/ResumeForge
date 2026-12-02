@@ -60,4 +60,9 @@ describe("弹层层级梯度", () => {
     expect(layer.orbTooltip).toBeLessThan(layer.popupBase + ANT_MESSAGE_OFFSET);
     expect(layer.popupBase + ANT_NOTIFICATION_OFFSET).toBeGreaterThan(layer.orbTooltip);
   });
+
+  it("页头头像信息卡覆盖同级 Dropdown，层级低于弹层容器的子上下文起点", () => {
+    expect(layer.headerCard).toBeGreaterThan(layer.popupBase + 50);
+    expect(layer.headerCard).toBeLessThan(layer.popupBase + ANT_CONTAINER_OFFSET);
+  });
 });

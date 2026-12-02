@@ -170,15 +170,22 @@ def test_oversized_resume_is_rejected_before_calling_the_model():
 
 
 def test_real_sized_resume_is_accepted_by_the_revision_budget():
-    """真实量级的简历不能因预算过小而拒——这是把 12_000 提到 40_000 的直接原因。
+    """真实量级的简历不能因预算过小而拒。
 
-    实测用户简历：13KB（4 个项目）与 18KB（8 个项目）都曾报「内容过长」。
+    2.4.0 把静态 ``MAX_RESUME_CHARS`` 收口为按模型上下文窗口动态推导的
+    ``derive_resume_prompt_chars``：默认 128k 窗口推导为 32,000 字符起，
+    保底 12,000，上限 60,000。实测用户简历 13KB（4 个项目）与 18KB（8 个项目）
+    都必须能通过修订预算检查。
     """
+    from app.schemas.model_window import DEFAULT_CONTEXT_WINDOW
+    from app.services.resume.resume_prompt_budget import derive_resume_prompt_chars
     from app.services.resume.resume_revision import _resume_prompt_json
 
+    budget = derive_resume_prompt_chars(DEFAULT_CONTEXT_WINDOW)
+    assert budget >= 32_000
     for size in (13_000, 18_000):
         content = ResumeContent(name="张示例", summary="字" * size)
-        serialized = _resume_prompt_json(content)
+        serialized = _resume_prompt_json(content, max_chars=budget)
         assert serialized, f"约 {size} 字的简历应当能进入修订"
 
 

@@ -19,6 +19,7 @@ from app.services.assistant.assistant_context_usage import (
     conversation_text,
     message_text,
     tools_text,
+    turn_usage,
 )
 from app.services.llm.token_estimate import estimate_tokens
 from test_assistant import _create_conversation, _events, _send, _successful_provider
@@ -122,6 +123,37 @@ def test_bucket_text_builders_split_by_construction():
     assert connectors_text("", [], None) == ""
 
 
+def test_turn_usage_counts_message_level_skill_prompt_in_skills_bucket():
+    """18c：消息级技能提示词并进 ``skills`` 桶，否则面板技能段恒为 0。"""
+    skill_prompt = "技能提示词正文" * 10
+    usage = turn_usage(
+        prompt_parts={},
+        connectors_source="",
+        conversation_source="",
+        tools=None,
+        messages=[],
+        window_tokens=WINDOW,
+        usage_actual=None,
+        skill_prompt=skill_prompt,
+    )
+    buckets = _buckets(usage)
+    assert buckets["skills"]["tokens"] == estimate_tokens(skill_prompt)
+    # 其余桶仍为空。
+    for key in ("system", "tools", "conversation", "connectors"):
+        assert buckets[key]["tokens"] == 0
+
+
+def test_context_usage_out_carries_mcp_omitted_count():
+    """L-15b：被预算挡下的 MCP 工具数随用量载荷透传；旧消息缺省为 0。"""
+    from app.schemas.assistant import ContextUsageOut
+
+    assert ContextUsageOut.model_validate({"buckets": []}).mcp_omitted_tools == 0
+    assert (
+        ContextUsageOut.model_validate({"buckets": [], "mcp_omitted_tools": 4}).mcp_omitted_tools
+        == 4
+    )
+
+
 def test_context_usage_endpoint_returns_stored_usage(client, monkeypatch):
     """有落库的用量：原样返回（五桶齐全、窗口来自当前配置、partial 为假）。"""
     _configure_llm_with_window(client)
@@ -190,6 +222,8 @@ def test_stream_emits_context_usage_event(client, monkeypatch):
     events = _events(sent)
     usage_events = [event for event in events if event["type"] == "context_usage"]
     assert len(usage_events) == 1
+    # L-15b：没有被预算挡下的 MCP 工具时，不多出这个 0 字段。
+    assert "mcp_omitted_tools" not in usage_events[0]["usage"]
     assert [bucket["key"] for bucket in usage_events[0]["usage"]["buckets"]] == list(BUCKET_KEYS)
     assert usage_events[0]["usage"]["window"] == WINDOW
     # 事件在正文之前下发（第一轮拼装完就发），前端因此能立刻显示。

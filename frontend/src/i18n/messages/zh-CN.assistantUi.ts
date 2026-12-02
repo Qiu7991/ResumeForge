@@ -2,8 +2,9 @@
 /**
  * 求职助手：消息气泡、空态、会话侧栏、写入提案卡与分组弹窗（2026-10-28 迁移）。
  *
- * 覆盖 `features/assistant/` 下的展示文案：启动提问的**标签**（提示词正文是发给模型的
- * 指令，仍留在 `assistantTypes.ts`）、分时段问候、技能名摘要、消息正文的思考过程与来源、
+ * 覆盖 `features/assistant/` 下的展示文案：启动提问的标签与正文（#23 起正文也进本包：
+ * 8 个视角各 3 条，内联中文会被 cjkRatchet 的 product-copy 扫描判成新增界面文案）、
+ * 分时段问候、技能名摘要、消息正文的思考过程与来源、
  * 消息右键菜单与多选工具条、会话侧栏的筛选/操作/确认/Toast、写入提案卡的状态与按钮。
  *
  * 模块级常量表只存 key（`labelKey`），渲染处再 `t()`；本包不含任何协议值。
@@ -14,6 +15,73 @@ const assistantUi = {
   "assistantUi.starter.polishProjects": "优化项目经历",
   "assistantUi.starter.interviewRound": "准备一轮面试",
   "assistantUi.starter.findJobs": "查找招聘信息",
+  "assistantUi.starter.match.prompt": "请结合我选择的岗位和资料，分析我的匹配度，并给出准备建议。",
+  "assistantUi.starter.polish.prompt": "请帮我把我的项目经历改写得更贴合目标岗位，并保留真实事实。",
+  "assistantUi.starter.interview.prompt": "请根据目标岗位模拟一轮面试，并逐题给出回答思路。",
+  "assistantUi.starter.findJobs.prompt": "请帮我查找与目标方向相关的招聘信息，并优先给出官网链接。",
+  "assistantUi.starter.hrScan.one.label": "扫一眼能不能过",
+  "assistantUi.starter.hrScan.one.prompt":
+    "用 HR 六秒扫描的视角看这份简历：前 1/3 能读到哪些关键词，能不能过初筛？",
+  "assistantUi.starter.hrScan.two.label": "命中与缺失",
+  "assistantUi.starter.hrScan.two.prompt":
+    "对照目标岗位 JD，指出简历命中了哪些要求、缺了哪些，逐条引用原文。",
+  "assistantUi.starter.hrScan.three.label": "最该补的一条",
+  "assistantUi.starter.hrScan.three.prompt":
+    "这份简历最该补的是哪一条？给出改哪一段、补什么内容的具体建议。",
+  "assistantUi.starter.interviewer.one.label": "模拟一轮面试",
+  "assistantUi.starter.interviewer.one.prompt":
+    "按目标岗位的 JD 和我的简历模拟一轮面试，逐题给考察点和追问方向。",
+  "assistantUi.starter.interviewer.two.label": "最可能被追问",
+  "assistantUi.starter.interviewer.two.prompt":
+    "这份简历里哪几段最容易被面试官追问？指出证据薄弱的地方。",
+  "assistantUi.starter.interviewer.three.label": "回答哪里虚",
+  "assistantUi.starter.interviewer.three.prompt":
+    "我描述这段经历时最容易被判定为夸大的地方是哪些？引用简历原文说明。",
+  "assistantUi.starter.headhunter.one.label": "这个岗位值得投吗",
+  "assistantUi.starter.headhunter.one.prompt":
+    "用猎头视角判断这个岗位该不该投，给出投入产出和最该补的一项。",
+  "assistantUi.starter.headhunter.two.label": "先补什么最值",
+  "assistantUi.starter.headhunter.two.prompt":
+    "以我现在的简历，补哪一项技能或经历对投递回报最大？请说明依据。",
+  "assistantUi.starter.headhunter.three.label": "两个机会怎么选",
+  "assistantUi.starter.headhunter.three.prompt":
+    "帮我比较手上的两个机会，从投入产出和长期价值给出取舍建议。",
+  "assistantUi.starter.offerNegotiate.one.label": "评估这个 Offer",
+  "assistantUi.starter.offerNegotiate.one.prompt":
+    "帮我评估这个 Offer：先说清需要我补哪些数字，再给底线、目标、锚点三档。",
+  "assistantUi.starter.offerNegotiate.two.label": "怎么开口谈涨",
+  "assistantUi.starter.offerNegotiate.two.prompt":
+    "我想争取更高的 base，帮我准备一段可以直接说出口的话术和可能的回应。",
+  "assistantUi.starter.offerNegotiate.three.label": "哪些可谈项能换",
+  "assistantUi.starter.offerNegotiate.three.prompt":
+    "除了 base，还有哪些可谈项（职级、签字费、远程、期权）？按可谈性排序并说明怎么换。",
+  "assistantUi.starter.pipelineCoach.one.label": "这周做哪三件事",
+  "assistantUi.starter.pipelineCoach.one.prompt":
+    "看我的投递记录和提醒，排出这周最该做的三件事，每件挂到具体岗位。",
+  "assistantUi.starter.pipelineCoach.two.label": "哪些投递该跟进",
+  "assistantUi.starter.pipelineCoach.two.prompt":
+    "哪些投递该跟进了？按无回音天数排序，逐条给跟进动作。",
+  "assistantUi.starter.pipelineCoach.three.label": "漏斗最差哪一环",
+  "assistantUi.starter.pipelineCoach.three.prompt":
+    "看本周投递统计，指出漏斗最差的一环，并说明差在哪一步。",
+  "assistantUi.starter.overseas.one.label": "英文简历自检",
+  "assistantUi.starter.overseas.one.prompt":
+    "按英文简历的惯例检查我的简历：动词开头、量化、不该出现的信息，逐项指出位置。",
+  "assistantUi.starter.overseas.two.label": "JD 关键词对上了吗",
+  "assistantUi.starter.overseas.two.prompt":
+    "把这份英文 JD 里的关键词和我的简历对照，指出哪些词没出现、怎么补。",
+  "assistantUi.starter.overseas.three.label": "改成英文惯例",
+  "assistantUi.starter.overseas.three.prompt":
+    "把这条经历改成英文简历的写法：给原文、改写、理由和字数变化。",
+  "assistantUi.starter.reword.one.label": "帮我改一段经历",
+  "assistantUi.starter.reword.one.prompt":
+    "帮我改一段工作经历：先确认改哪一段，再给原文、改写和理由。",
+  "assistantUi.starter.reword.two.label": "项目描述改结果导向",
+  "assistantUi.starter.reword.two.prompt":
+    "把这段项目描述改成结果导向，保留原有事实和数字，并说明改动理由。",
+  "assistantUi.starter.reword.three.label": "自我评价压得更实",
+  "assistantUi.starter.reword.three.prompt":
+    "把我的自我评价压得更实在，去掉空话，不要加我没写过的事实。",
   "assistantUi.greeting.headline": "你好，我是投投",
   "assistantUi.greeting.lateNight": "夜已经深了，改完这一份就早点休息吧",
   "assistantUi.skillNames.separator": "、",
@@ -33,8 +101,32 @@ const assistantUi = {
   "assistantUi.group.description":
     "给这段对话归个类（例如「字节」「面试准备」）。留空表示移出分组。分组只影响侧栏的显示，不会动对话内容。",
   "assistantUi.group.placeholder": "分组名称",
+  "assistantUi.group.createTitle": "新建分组",
+  "assistantUi.group.createDescription": "输入分组名，当前打开的会话会移进去。",
+  "assistantUi.group.createEmptyTitle": "新建分组",
+  "assistantUi.group.createEmptyDescription": "先建一个空分组，之后可以往里放对话。",
+  "assistantUi.group.createEmptyAction": "新建分组",
+  "assistantUi.group.renameTitle": "重命名分组",
+  "assistantUi.group.renameDescription": "组内所有会话一起改名；与已有分组同名会合并。",
+  "assistantUi.group.renameAction": "重命名",
+  "assistantUi.group.mergeTitle": "「{name}」已存在",
+  "assistantUi.group.mergeContent": "两个分组合并后，组内会话都会保留。",
+  "assistantUi.group.mergeAction": "合并并重命名",
+  "assistantUi.group.dissolveTitle": "解散「{name}」？",
+  "assistantUi.group.dissolveContent": "组内 {count} 段对话不会被删除，只会回到未分组。",
+  "assistantUi.group.dissolve": "解散分组",
+  "assistantUi.group.needActive": "先打开一段对话，再新建分组",
+  "assistantUi.sidebar.group.noConversations": "这个分组还没有对话",
+  "assistantUi.sidebar.group.createInGroup": "在此组新建对话",
   "assistantUi.reasoning.title": "思考过程",
   "assistantUi.reasoning.truncated": "思考过程过长，这里只保留了前一部分。",
+  "assistantUi.process.done": "已完成",
+  "assistantUi.process.running": "进行中",
+  "assistantUi.process.steps": "{count} 个步骤",
+  "assistantUi.process.thinking": "思考",
+  "assistantUi.process.expandAria": "展开执行过程",
+  "assistantUi.process.collapseAria": "收起执行过程",
+  "assistantUi.process.changed": "已改动",
   "assistantUi.sources.header": "参考来源（{count}）",
   "assistantUi.attachments.notesSeparator": "；",
   "assistantUi.messageList.action.quote": "引用这条继续问",
@@ -49,12 +141,27 @@ const assistantUi = {
   /** 同上：空格保留。 */
   "assistantUi.messageList.aria.selectAssistant": "选择 助手的这条消息",
   "assistantUi.messageList.loadEarlier": "加载更早",
-  "assistantUi.messageList.total": "共 {count} 条消息",
   "assistantUi.messageList.thinking": "正在思考…",
   "assistantUi.messageList.streaming": "正在生成回答",
   "assistantUi.messageList.preparing": "正在准备回答",
+  "assistantUi.messageList.retry": "重试",
+  "assistantUi.messageList.retryWriteBlocked": "本轮已写入数据，不能直接重试",
+  "assistantUi.messageEdit.confirmTitle": "编辑并重跑",
+  "assistantUi.messageEdit.confirmBody": "删除这条及后续 {count} 条消息，再重新回答。{writeHint}",
+  "assistantUi.messageEdit.writeHint": "其中包含已写入数据的回答。",
+  "assistantUi.messageEdit.confirmOk": "删除并重跑",
+  "assistantUi.messageEdit.submit": "保存并重跑",
+  "assistantUi.messageEdit.aria.input": "编辑这条消息",
+  "assistantUi.messageEdit.deleteFailed": "没删掉旧消息，这次修改没有发送",
   /** T23：助手消息下方那一行可展开的记忆引用。 */
   "assistantUi.messageList.memory.used": "参考了 {count} 条记忆",
+  "assistantUi.messageList.roundStats.toolCalls": "{count} 次工具调用",
+  // 单位是记号不是散文（登记在 equalityExemptions）：一行紧凑的元信息里写「34 秒」会把
+  // 行宽撑开，也读不出「12 次工具调用 · 34s」这种一眼扫过的节奏。
+  "assistantUi.messageList.roundStats.seconds": "{count}s",
+  "assistantUi.messageList.roundStats.underSecond": "<1s",
+  "assistantUi.messageList.roundStats.minutesSeconds": "{minutes}m {seconds}s",
+  "assistantUi.messageList.roundStats.minutes": "{count} 分钟",
   "assistantUi.selectBar.selected": "已选 {count} 条",
   "assistantUi.selectBar.confirm.title": "删除选中的消息？",
   "assistantUi.selectBar.confirm.content":
@@ -91,17 +198,45 @@ const assistantUi = {
   "assistantUi.sidebar.deleteSelected": "删除所选",
   "assistantUi.sidebar.searchPlaceholder": "搜索标题或首条消息",
   "assistantUi.sidebar.searchAria": "搜索对话",
-  "assistantUi.sidebar.filter.all": "全部",
-  "assistantUi.sidebar.filter.favorite": "收藏",
-  "assistantUi.sidebar.filter.archived": "已归档",
+  "assistantUi.sidebar.searchOpenAria": "打开搜索",
+  "assistantUi.sidebar.searchCloseAria": "关闭搜索",
   "assistantUi.sidebar.loading": "正在加载对话…",
   "assistantUi.sidebar.empty": "暂无对话",
+  "assistantUi.sidebar.pinned": "置顶",
+  "assistantUi.sidebar.resizeAria": "调整侧栏宽度",
+  "assistantUi.sidebar.recent": "最近",
+  "assistantUi.sidebar.viewMore": "查看更多（{count}）",
+  "assistantUi.sidebar.collapse": "收起",
+  "assistantUi.sidebar.groups": "分组",
+  "assistantUi.sidebar.group.new": "新建分组",
+  "assistantUi.sidebar.group.newConversationAria": "在此分组新建对话",
+  "assistantUi.sidebar.group.collapseAllAria": "折叠全部分组",
+  "assistantUi.sidebar.group.expandAllAria": "展开全部分组",
+  "assistantUi.sidebar.group.empty": "还没有分组。把对话移进分组后会出现在这里。",
+  "assistantUi.sidebar.group.rename": "重命名",
+  "assistantUi.sidebar.group.dissolve": "解散分组",
+  "assistantUi.sidebar.group.moreAria": "分组「{name}」的操作",
+  "assistantUi.sidebar.time.justNow": "刚刚",
+  "assistantUi.sidebar.time.minutes": "{count} 分钟前",
+  "assistantUi.sidebar.time.hours": "{count} 小时前",
+  "assistantUi.sidebar.time.days": "{count} 天前",
+  "assistantUi.sidebar.row.info.updated": "最近更新 {time}",
+  "assistantUi.sidebar.row.info.messages": "{count} 条消息",
+  "assistantUi.sidebar.row.info.streaming": "正在生成回复",
+  "assistantUi.sidebar.row.info.idle": "空闲",
+  "assistantUi.sidebar.row.info.group": "分组「{name}」",
+  "assistantUi.sidebar.row.info.ungrouped": "未分组",
+  "assistantUi.sidebar.row.info.local": "本机",
+  "assistantUi.sidebar.row.done": "已完成",
   "assistantUi.sidebar.aria.selectConversation": "选择对话 {title}",
-  "assistantUi.sidebar.moreTooltip": "更多操作（也可以直接右键这条对话）",
-  "assistantUi.memory.off": "本次不记忆",
   "assistantUi.memory.offTooltip": "这段对话不读取也不写入助手记忆；已保存的记忆不会被删除",
-  "assistantUi.memory.offBadge": "这段对话不记忆",
-  "assistantUi.memory.offShort": "不记",
+  "assistantUi.memory.chip": "不记忆",
+  "assistantUi.memory.chipAria": "这段对话不记忆，点击可恢复",
+  "assistantUi.memory.resume": "恢复记忆",
+  "assistantUi.memory.newTemporary": "临时对话",
+  "assistantUi.memory.newTemporaryHint": "不读取也不写入记忆",
+  "assistantUi.memory.action.memoryOff": "本次不记忆",
+  "assistantUi.memory.action.memoryOn": "恢复记忆",
   "assistantUi.sidebar.moreAria": "更多对话操作",
   "assistantUi.sidebar.saveTitleTooltip": "保存标题（回车也可以）",
   "assistantUi.sidebar.saveTitleAria": "保存对话标题",
@@ -128,6 +263,7 @@ const assistantUi = {
   "assistantUi.sidebar.toast.exportFailed": "导出失败",
   "assistantUi.sidebar.toast.savedToMaterials": "已存进资料箱",
   "assistantUi.sidebar.toast.saveFailed": "存进资料箱失败",
+  "assistantUi.sidebar.toast.archived": "已归档，可在设置中管理",
   "assistantUi.proposalResult.status.executed": "已执行",
   "assistantUi.proposalResult.status.failed": "执行失败",
   "assistantUi.proposalResult.status.unknown": "结果未知",
@@ -168,19 +304,40 @@ const assistantUi = {
   "assistantUi.tasks.failedReason": "失败原因：{error}",
   "assistantUi.tasks.actionFailed": "任务操作失败",
   "assistantUi.tasks.waitingHint": "助手在等你确认后继续",
+  // #27 写前闸门：任务停在审批步骤时，给逐条 diff 与两个动作（确认才写入 / 放弃不改简历）。
+  "assistantUi.tasks.approval.hint": "确认后才会写入简历，放弃不改动",
+  "assistantUi.tasks.approval.title": "改了什么",
+  "assistantUi.tasks.approval.more": "还有 {count} 条",
+  "assistantUi.tasks.approval.approve": "确认写入",
+  "assistantUi.tasks.approval.abandon": "放弃任务",
+  "assistantUi.tasks.cost": "约 {calls} 次模型调用 / 约 {chars} 字输出",
+  "assistantUi.tasks.panel.title": "会诊结论",
+  "assistantUi.tasks.panel.average": "平均 {score} 分（{roles} 个视角）",
+  "assistantUi.tasks.panel.missing": "缺少视角：{roles}",
+  "assistantUi.tasks.panel.conflicts": "分歧 {count} 处",
   "assistantUi.tasks.steps": "步骤",
   /** 展开步骤后标在「当前这步」后面的小标签（全部完成时不出现）。 */
   "assistantUi.tasks.current": "当前",
   "assistantUi.tasks.source.reminder": "来源：提醒",
   "assistantUi.tasks.source.other": "来源：{source}",
+  // CR-20 提醒任务卡的专门行：上下文一行 + 两个动作（「知道了」= 取消这张卡）。
+  "assistantUi.tasks.reminder.from": "来自提醒",
+  "assistantUi.tasks.reminder.dueAt": "到期 {time}",
+  "assistantUi.tasks.action.acknowledge": "知道了",
+  "assistantUi.tasks.action.goTracker": "去求职进度",
   // #13A 消息操作（F37 起只剩右键菜单与窄档「⋯」，两处共用同一份列表）。
   "assistantUi.messageActions.more": "更多操作",
   "assistantUi.messageActions.copy": "复制",
   "assistantUi.messageActions.quote": "引用",
+  "assistantUi.messageActions.edit": "编辑",
   "assistantUi.messageActions.regenerate": "重新生成",
   "assistantUi.messageActions.delete": "删除",
   // F36 用户气泡里的「本轮引用」（岗位 / 简历）。
   "assistantUi.messageRefs.label": "本轮引用",
+  // Q23 实体引用缺省标题的默认名。
+  "assistantUi.entityRef.job": "岗位",
+  "assistantUi.entityRef.resume": "简历",
+  "assistantUi.entityRef.external": "外部简历",
   // #29B 助手长回答「存为知识条目」（回流入口之一）。
   "assistantUi.saveKnowledge.button": "存为知识条目",
   "assistantUi.saveKnowledge.modalTitle": "存为知识条目",
@@ -200,6 +357,12 @@ const assistantUi = {
   "assistantUi.steps.executed": "已执行 {count} 步 · 当前 {current}",
   "assistantUi.toolCalls.args": "参数",
   "assistantUi.toolCalls.noPublicArgs": "无公开参数",
+  "assistantUi.toolCalls.techDetails": "技术细节",
+  "assistantUi.toolCalls.fullResult": "完整返回",
+  "assistantUi.toolCalls.copyResult": "复制",
+  "assistantUi.toolCalls.copiedResult": "已复制",
+  "assistantUi.toolCalls.loadingResult": "正在加载完整返回…",
+  "assistantUi.toolCalls.loadResultFailed": "完整返回加载失败",
   "assistantUi.toolCalls.diffBefore": "旧值",
   "assistantUi.toolCalls.diffAfter": "新值",
   "assistantUi.toolCalls.diffAdded": "（新增）",
@@ -211,6 +374,20 @@ const assistantUi = {
   "assistantUi.toolCalls.undoDone": "已撤销这次修改",
   "assistantUi.toolCalls.undoFailed": "撤销失败，请稍后再试",
   "assistantUi.toolCalls.undoUnsupported": "该操作暂不支持撤销",
+  // #5 设置页：已归档会话管理卡片。
+  "assistantUi.archived.title": "归档会话",
+  "assistantUi.archived.empty": "还没有归档的会话",
+  "assistantUi.archived.loadFailed": "读取归档会话失败",
+  "assistantUi.archived.untitled": "未命名对话",
+  "assistantUi.archived.action.restore": "恢复",
+  "assistantUi.archived.action.delete": "删除",
+  "assistantUi.archived.confirm.deleteTitle": "删除这段对话？",
+  "assistantUi.archived.confirm.deleteBody":
+    "将从本机删除这段对话「{title}」，删除后不可恢复；取消则保留在归档列表。",
+  "assistantUi.archived.toast.restored": "已恢复到对话列表",
+  "assistantUi.archived.toast.deleted": "已删除这段对话",
+  "assistantUi.archived.restoreFailed": "恢复失败，请稍后再试",
+  "assistantUi.archived.deleteFailed": "删除失败，请稍后再试",
   "toolLabel.run_resume_quality_check": "质量检测",
   "toolLabel.check_ats_match": "ATS 检测",
   "toolLabel.get_resume_preflight": "检查简历",

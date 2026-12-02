@@ -1,31 +1,86 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 工具卡展开后的明细（#13C 参数 / #13D 写操作 diff + 撤销）。
+ * 工具卡展开后的明细（#13C 参数 / #13D 写操作 diff + 撤销 / Q14 去空卡 / Q15 技术细节抽屉）。
  *
- * 参数只渲染后端投影过的 args_preview（白名单键带值、值已截 120 字），不直接铺
- * arguments——那会把用户资料原样带进界面与导出。没有公开参数时显示「无公开参数」，
- * 不渲染一张空表。
+ * 参数只渲染后端投影过的 args_preview（白名单键及 *_id 带值、值已截 120 字），绝不直接铺
+ * arguments——那会把用户资料原样带进界面与导出。没有有值的参数且没有可展示返回时，
+ * 不再渲染「无公开参数」空卡。
+ *
+ * 参数与完整返回收进默认收起的「技术细节」抽屉；完整返回默认由列表/详情接口剥离并只给
+ * `has_result_text: true`，首次展开抽屉时按 `conversationId` 拉取 `?with_tool_results=1`
+ * 并按数据集和 `messageId` 缓存，避免重复请求。完整返回严格纯文本展示（`<pre>`），
+ * 防止把 MCP 外部文本当 Markdown/HTML 执行。
  *
  * 撤销语义必须说清：它恢复的是**整份简历**到写前留档的命名版本，不是只撤这个字段。
  * 所以二次确认文案显式写「整份简历恢复到版本 X」。只覆盖简历文档类写工具；其他
  * 写工具（profile/claims 等）只提示「该操作暂不支持撤销」。
  */
-import { UndoOutlined } from "@ant-design/icons";
+import { CheckOutlined, CopyOutlined, DownOutlined } from "@ant-design/icons";
 import { App, Button, Descriptions, Typography } from "antd";
-import { useState } from "react";
-import type { AssistantToolCall, AssistantToolWritePreview } from "../../../types";
-import { restoreVersion } from "../../resume/versions/versionsApi";
+import { useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { getAssistantConversation } from "../../../api/assistant";
+import { currentDatasetScope } from "../../../api/datasetScope";
+import type {
+  AssistantSurface,
+  AssistantToolArgPreview,
+  AssistantToolCall,
+  AssistantToolWritePreview,
+} from "../../../types";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
+import { copyText } from "../../../utils/clipboard";
+import ResumeUndoButton from "./ResumeUndoButton";
 
-function ArgsTable({ call }: { call: AssistantToolCall }) {
-  const args = call.args_preview ?? [];
-  // 没有白名单键（或老消息没有 args_preview）时不渲染空表：空表比一句话更费解。
-  if (!args.some((item) => item.value)) {
-    return (
-      <Typography.Text type="secondary">{t("assistantUi.toolCalls.noPublicArgs")}</Typography.Text>
-    );
+interface Props {
+  call: AssistantToolCall;
+  callIndex?: number;
+  conversationId?: number;
+  messageId?: number;
+}
+
+// 独立的数据集可使用相同的消息 ID。
+const toolResultCache = new Map<string, (string | undefined)[]>();
+// 同一会话的并发展开共用一次 ?with_tool_results=1 请求，避免连点或同消息多步重复发请求。
+const pendingConversationFetches = new Map<string, Promise<void>>();
+
+function messageResultKey(datasetScope: string | null, messageId: number): string {
+  return `${datasetScope ?? ""}:${messageId}`;
+}
+
+async function fetchConversationToolResults(
+  conversationId: number,
+  surface: AssistantSurface,
+  datasetScope: string | null,
+): Promise<void> {
+  const key = `${datasetScope ?? ""}:${surface}:${conversationId}`;
+  const existing = pendingConversationFetches.get(key);
+  if (existing) {
+    await existing;
+    return;
   }
+  const requestPromise = getAssistantConversation(conversationId, surface, {
+    with_tool_results: true,
+  })
+    .then((detail) => {
+      for (const msg of detail.messages ?? []) {
+        const msgCalls = msg.context?.tool_calls;
+        if (Array.isArray(msgCalls)) {
+          toolResultCache.set(
+            messageResultKey(datasetScope, msg.id),
+            msgCalls.map((item) => item.result_text),
+          );
+        }
+      }
+    })
+    .finally(() => {
+      pendingConversationFetches.delete(key);
+    });
+  pendingConversationFetches.set(key, requestPromise);
+  await requestPromise;
+}
+
+function ArgsTable({ args }: { args: AssistantToolArgPreview[] }) {
   return (
     <Descriptions
       size="small"
@@ -47,45 +102,10 @@ function ArgsTable({ call }: { call: AssistantToolCall }) {
   );
 }
 
-type UndoState = "idle" | "running" | "done";
-
 function WriteDiff({ preview }: { preview: AssistantToolWritePreview }) {
   useLocale();
-  const { message, modal } = App.useApp();
-  const [undoState, setUndoState] = useState<UndoState>("idle");
-  const version = preview.version_id;
-  const resumeId = preview.resume_id;
-  const canUndo = version !== null && resumeId !== null;
-  const undoDisabled = !canUndo || undoState === "running";
-
   const before = preview.before ?? t("assistantUi.toolCalls.diffAdded");
   const after = preview.after ?? t("assistantUi.toolCalls.diffAdded");
-
-  const handleUndo = () => {
-    if (version === null || resumeId === null) return;
-    modal.confirm({
-      title: t("assistantUi.toolCalls.undoConfirmTitle"),
-      // 这条文案是本批最容易被误解的一条：必须写明恢复的是整份简历，不是单个字段。
-      content: t("assistantUi.toolCalls.undoConfirmContent", { version }),
-      okText: t("assistantUi.toolCalls.undoConfirmOk"),
-      okButtonProps: { danger: true },
-      cancelText: t("common.action.cancel"),
-      onOk: async () => {
-        setUndoState("running");
-        try {
-          await restoreVersion(resumeId, version, preview.revision ?? undefined);
-          setUndoState("done");
-          message.success(t("assistantUi.toolCalls.undoDone"));
-        } catch (error) {
-          // 失败回滚 UI 状态：卡片回到「可撤销」，让用户可以再试一次。
-          setUndoState("idle");
-          message.error(
-            error instanceof Error ? error.message : t("assistantUi.toolCalls.undoFailed"),
-          );
-        }
-      },
-    });
-  };
 
   return (
     <div className="assistant-tool-call-write">
@@ -105,38 +125,101 @@ function WriteDiff({ preview }: { preview: AssistantToolWritePreview }) {
         <span className="assistant-tool-call-diff-value" title={after}>
           {after}
         </span>
-        {undoState === "done" ? (
-          <Typography.Text type="success" className="assistant-tool-call-undone">
-            {t("assistantUi.toolCalls.undoDone")}
-          </Typography.Text>
-        ) : (
-          <Button
-            type="link"
-            size="small"
-            icon={<UndoOutlined />}
-            loading={undoState === "running"}
-            disabled={undoDisabled || undefined}
-            onClick={handleUndo}
-          >
-            {t("assistantUi.toolCalls.undo")}
-          </Button>
-        )}
+        <ResumeUndoButton
+          resumeId={preview.resume_id}
+          versionId={preview.version_id}
+          revision={preview.revision}
+        />
       </div>
     </div>
   );
 }
 
-export default function MessageToolCallDetails({ call }: { call: AssistantToolCall }) {
+export default function MessageToolCallDetails({
+  call,
+  callIndex = 0,
+  conversationId,
+  messageId,
+}: Props) {
   useLocale();
+  const { message } = App.useApp();
+  const [techOpen, setTechOpen] = useState(false);
+  const [loadedResult, setLoadedResult] = useState<string>();
+  const [loadingResult, setLoadingResult] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== undefined) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const args = call.args_preview ?? [];
+  const hasPublicArgs = args.some((item) => Boolean(item.value));
+  const resolvedResult = call.result_text !== undefined ? call.result_text : loadedResult;
+  const hasResultText = Boolean(resolvedResult);
+  const showTechEntry = hasPublicArgs || hasResultText || call.has_result_text === true;
   const showUnsupported = !call.preview && call.changed === true;
+
+  if (!call.preview && !showUnsupported && !showTechEntry) {
+    return null;
+  }
+
+  const handleToggleTech = async (event: MouseEvent<HTMLButtonElement>) => {
+    const nextOpen = !techOpen;
+    setTechOpen(nextOpen);
+    if (!nextOpen) return;
+    if (call.result_text !== undefined || !call.has_result_text) return;
+    if (conversationId === undefined || messageId === undefined) return;
+
+    const datasetScope = currentDatasetScope();
+    const cacheKey = messageResultKey(datasetScope, messageId);
+    const cached = toolResultCache.get(cacheKey)?.[callIndex];
+    if (cached !== undefined) {
+      setLoadedResult(cached);
+      setLoadError(false);
+      return;
+    }
+
+    const surface: AssistantSurface = event.currentTarget.closest(".assistant-page--floating")
+      ? "floating"
+      : "page";
+    setLoadingResult(true);
+    setLoadError(false);
+    try {
+      await fetchConversationToolResults(conversationId, surface, datasetScope);
+      const result = toolResultCache.get(cacheKey)?.[callIndex];
+      setLoadedResult(result);
+      setLoadError(result === undefined);
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoadingResult(false);
+    }
+  };
+
+  const handleCopyResult = async () => {
+    if (!resolvedResult) return;
+    if (!(await copyText(resolvedResult))) {
+      setCopied(false);
+      void message.error(t("assistantUi.messageList.toast.copyFailed"));
+      return;
+    }
+    setCopied(true);
+    if (copyTimerRef.current !== undefined) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  const showResultSection = loadingResult || loadError || hasResultText;
+
   return (
     <div className="assistant-tool-call-details">
-      <div className="assistant-tool-call-section">
-        <Typography.Text strong className="assistant-tool-call-section-title">
-          {t("assistantUi.toolCalls.args")}
-        </Typography.Text>
-        <ArgsTable call={call} />
-      </div>
       {call.preview ? (
         <div className="assistant-tool-call-section">
           <WriteDiff preview={call.preview} />
@@ -146,6 +229,75 @@ export default function MessageToolCallDetails({ call }: { call: AssistantToolCa
         <Typography.Text type="secondary" className="assistant-tool-call-unsupported">
           {t("assistantUi.toolCalls.undoUnsupported")}
         </Typography.Text>
+      ) : null}
+      {showTechEntry ? (
+        <div className="assistant-tool-call-tech">
+          <Button
+            type="text"
+            size="small"
+            className="assistant-tool-call-tech-toggle"
+            aria-expanded={techOpen}
+            data-testid={`tool-call-tech-toggle-${callIndex}`}
+            onClick={handleToggleTech}
+          >
+            <span>{t("assistantUi.toolCalls.techDetails")}</span>
+            <DownOutlined
+              aria-hidden="true"
+              className={`assistant-process-chevron${techOpen ? " is-open" : ""}`}
+            />
+          </Button>
+          {techOpen && (
+            <div className="assistant-tool-call-tech-body">
+              {hasPublicArgs ? (
+                <div className="assistant-tool-call-tech-section">
+                  <Typography.Text strong className="assistant-tool-call-section-title">
+                    {t("assistantUi.toolCalls.args")}
+                  </Typography.Text>
+                  <ArgsTable args={args} />
+                </div>
+              ) : null}
+              {showResultSection ? (
+                <div className="assistant-tool-call-tech-section">
+                  <div className="assistant-tool-call-result-head">
+                    <Typography.Text strong className="assistant-tool-call-section-title">
+                      {t("assistantUi.toolCalls.fullResult")}
+                    </Typography.Text>
+                    {hasResultText ? (
+                      <Button
+                        type="text"
+                        size="small"
+                        className="assistant-tool-call-copy-btn"
+                        icon={
+                          copied ? (
+                            <CheckOutlined aria-hidden="true" />
+                          ) : (
+                            <CopyOutlined aria-hidden="true" />
+                          )
+                        }
+                        onClick={handleCopyResult}
+                      >
+                        {copied
+                          ? t("assistantUi.toolCalls.copiedResult")
+                          : t("assistantUi.toolCalls.copyResult")}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {loadingResult ? (
+                    <Typography.Text type="secondary" className="assistant-tool-call-result-status">
+                      {t("assistantUi.toolCalls.loadingResult")}
+                    </Typography.Text>
+                  ) : loadError ? (
+                    <Typography.Text type="danger" className="assistant-tool-call-result-status">
+                      {t("assistantUi.toolCalls.loadResultFailed")}
+                    </Typography.Text>
+                  ) : (
+                    <pre className="assistant-tool-call-result-pre">{resolvedResult}</pre>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
       ) : null}
     </div>
   );

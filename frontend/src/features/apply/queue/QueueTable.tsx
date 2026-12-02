@@ -19,7 +19,7 @@
  * 这里不写第二份判断；它只是「岗位」列的第二个标签，**没有**新增列，列宽与 `scroll.x`
  * 仍是 900（220+96+140+96+240+108）。
  */
-import { FileSearchOutlined, MoreOutlined, StarFilled } from "@ant-design/icons";
+import { FileSearchOutlined, MoreOutlined, PictureOutlined, StarFilled } from "@ant-design/icons";
 import { Badge, Button, Dropdown, Space, Table, Tag, Tooltip, Typography } from "antd";
 import type { BadgeProps, TableColumnsType } from "antd";
 import type { TableRowSelection } from "antd/es/table/interface";
@@ -27,6 +27,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useMemo, useState } from "rea
 import { t } from "../../../i18n";
 import { QUEUE_STATUS_LABEL_KEYS } from "../../../i18n/enum/apply";
 import { useLocale } from "../../../i18n/i18nContext";
+import { applyResumeLabel } from "../resumeLinkLabel";
 import { useContextMenu } from "../../context-menu/contextMenuContext";
 import HintDetail from "../../../components/common/HintDetail";
 import {
@@ -253,59 +254,83 @@ export function QueueTable({
       title: t("applyQueue.column.assets"),
       key: "assets",
       width: 300,
-      render: (_, item) => (
-        <Space orientation="vertical" size={2} style={{ width: "100%" }}>
-          <div className="apply-queue-assets">
-            <Tag className="apply-queue-resume-tag">
-              {item.resume_title || t("applyQueue.detail.noResume")}
-            </Tag>
-            {item.greeting ? (
-              <Typography.Text
-                type="secondary"
-                className="apply-queue-greeting apply-queue-greeting-edit"
-                role="button"
-                tabIndex={0}
-                title={`${item.greeting} · ${t("applyQueue.greeting.clickToEdit")}`}
-                aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
-                onClick={() => setEditing(item)}
-                onKeyDown={(event) => activateEdit(event, item)}
-                ellipsis
-              >
-                {firstLine(item.greeting)}
-              </Typography.Text>
-            ) : (
+      render: (_, item) => {
+        // T8：这一条单独选了配图才出角标（空数组 = 跟随设置里的默认图，不在这里显示，
+        // 否则"默认图"会被误读成"这条特意选了图"）。
+        const imageCount = (item.image_ids ?? []).length;
+        return (
+          <Space orientation="vertical" size={2} style={{ width: "100%" }}>
+            {/* 一行：简历名收成中性小标签，招呼语跟在后面单行省略。
+                原先上下两行、简历名还是蓝色实底，整列视觉重量比岗位列还高。 */}
+            <div className="apply-queue-assets">
+              <Tag className="apply-queue-resume-tag">
+                {applyResumeLabel(item, t("applyQueue.detail.defaultResume"))}
+              </Tag>
+              {imageCount > 0 && (
+                // 配图角标：只报张数，不带文件名（一列里塞文件名会把招呼语挤成省略号）。
+                // 悬停给出后果（"会补发这几张"），读屏走 aria-label——Tag 里的数字单独读
+                // 没有意义。
+                <Tooltip title={t("applyQueue.image.rowBadgeHint", { count: imageCount })}>
+                  <Tag
+                    className="apply-queue-image-tag"
+                    aria-label={t("applyQueue.image.rowAria", { count: imageCount })}
+                    icon={<PictureOutlined />}
+                  >
+                    {t("applyQueue.image.rowBadge", { count: imageCount })}
+                  </Tag>
+                </Tooltip>
+              )}
+              {item.greeting ? (
+                // 招呼语只放首行，全文与「点击编辑」都在 Tooltip 里（表格是扫视用的，
+                // 不是阅读区）；点击 / Enter / 空格直接打开编辑弹窗。
+                <Tooltip title={`${item.greeting} · ${t("applyQueue.greeting.clickToEdit")}`}>
+                  <Typography.Text
+                    type="secondary"
+                    className="apply-queue-greeting apply-queue-greeting-edit"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
+                    onClick={() => setEditing(item)}
+                    onKeyDown={(event) => activateEdit(event, item)}
+                    ellipsis
+                  >
+                    {firstLine(item.greeting)}
+                  </Typography.Text>
+                </Tooltip>
+              ) : (
+                <Tag
+                  color="orange"
+                  role="button"
+                  tabIndex={0}
+                  className="apply-queue-greeting-edit"
+                  title={t("applyQueue.greeting.unconfirmedHint")}
+                  aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
+                  onClick={() => setEditing(item)}
+                  onKeyDown={(event) => activateEdit(event, item)}
+                  style={{ marginInlineEnd: 0, width: "fit-content" }}
+                >
+                  {t("applyQueue.greeting.unconfirmed")}
+                </Tag>
+              )}
+            </div>
+            {item.greeting && item.greeting_confirmed !== true ? (
               <Tag
-                color="orange"
+                color="gold"
                 role="button"
                 tabIndex={0}
                 className="apply-queue-greeting-edit"
-                title={t("applyQueue.greeting.unconfirmedHint")}
+                title={t("applyQueue.greeting.pendingConfirmHint")}
                 aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
                 onClick={() => setEditing(item)}
                 onKeyDown={(event) => activateEdit(event, item)}
                 style={{ marginInlineEnd: 0, width: "fit-content" }}
               >
-                {t("applyQueue.greeting.unconfirmed")}
+                {t("applyQueue.greeting.pendingConfirm")}
               </Tag>
-            )}
-          </div>
-          {item.greeting && item.greeting_confirmed !== true ? (
-            <Tag
-              color="gold"
-              role="button"
-              tabIndex={0}
-              className="apply-queue-greeting-edit"
-              title={t("applyQueue.greeting.pendingConfirmHint")}
-              aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
-              onClick={() => setEditing(item)}
-              onKeyDown={(event) => activateEdit(event, item)}
-              style={{ marginInlineEnd: 0, width: "fit-content" }}
-            >
-              {t("applyQueue.greeting.pendingConfirm")}
-            </Tag>
-          ) : null}
-        </Space>
-      ),
+            ) : null}
+          </Space>
+        );
+      },
     },
     {
       title: t("applyQueue.column.actions"),

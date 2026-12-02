@@ -10,12 +10,21 @@
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 
 const jobMocks = vi.hoisted(() => ({ listJobs: vi.fn(), getJob: vi.fn() }));
 const resumeMocks = vi.hoisted(() => ({ listResumes: vi.fn(), getResume: vi.fn() }));
+// T29：助手改用统一的「内部 + 外部」选择器，外部那一路也要给一个空结果（否则会去打真网络）。
+const externalMocks = vi.hoisted(() => ({
+  listExternalResumes: vi.fn(),
+  getExternalResume: vi.fn(),
+}));
+const mcpMocks = vi.hoisted(() => ({ listMcpServers: vi.fn() }));
 
 vi.mock("../../../../api/jobs", () => jobMocks);
 vi.mock("../../../../api/resumes", () => resumeMocks);
+vi.mock("../../../../api/externalResumes", () => externalMocks);
+vi.mock("../../../../api/mcp", () => mcpMocks);
 
 import AddMenu from "./AddMenu";
 import type { AddMenuProps } from "./AddMenu";
@@ -30,15 +39,15 @@ function renderMenu(overrides: Partial<AddMenuProps> = {}) {
     sending: false,
     attachmentReads: 0,
     attachmentsCount: 0,
-    jobId: undefined,
-    resumeId: undefined,
+    jobIds: [],
+    resumeRefs: [],
     skillCatalog: [],
     selectedSkills: [],
     skillBudget: null,
     skillsLoaded: true,
     togglingSkillId: null,
-    onJobChange: vi.fn(),
-    onResumeChange: vi.fn(),
+    onJobIdsChange: vi.fn(),
+    onResumeRefsChange: vi.fn(),
     onToggleSkill: vi.fn(),
     onManageSkills: vi.fn(),
     onAddAttachment: vi.fn(),
@@ -47,9 +56,11 @@ function renderMenu(overrides: Partial<AddMenuProps> = {}) {
   return {
     props,
     ...render(
-      <AntdApp>
-        <AddMenu {...props} />
-      </AntdApp>,
+      <MemoryRouter>
+        <AntdApp>
+          <AddMenu {...props} />
+        </AntdApp>
+      </MemoryRouter>,
     ),
   };
 }
@@ -69,6 +80,13 @@ beforeEach(() => {
   jobMocks.getJob.mockResolvedValue(JOB);
   resumeMocks.listResumes.mockResolvedValue({ items: [RESUME], total: 1, page: 1, page_size: 50 });
   resumeMocks.getResume.mockResolvedValue(RESUME);
+  externalMocks.listExternalResumes.mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    page_size: 50,
+  });
+  mcpMocks.listMcpServers.mockResolvedValue({ servers: [] });
 });
 
 afterEach(() => {
@@ -142,12 +160,12 @@ describe("AddMenu 四组内容", () => {
     fireEvent.mouseDown(combobox);
     fireEvent.click(await screen.findByText(`${JOB.title} · ${JOB.company}`));
 
-    expect(props.onJobChange).toHaveBeenCalledWith(JOB.id, expect.anything());
+    expect(props.onJobIdsChange).toHaveBeenCalledWith([JOB.id], expect.anything());
     // 选完不用再点一次 `+`：面板仍在（这就是"不能把 Select 塞进 Menu item"的原因）。
     expect(screen.getByText(t("composerAddMenu.action.attach"))).toBeInTheDocument();
   });
 
-  it("选简历后回传 id", async () => {
+  it("选简历后回传复合引用", async () => {
     const { props } = renderMenu();
     fireEvent.click(trigger());
 
@@ -157,11 +175,37 @@ describe("AddMenu 四组内容", () => {
     fireEvent.mouseDown(combobox);
     fireEvent.click(await screen.findByText(RESUME.title));
 
-    expect(props.onResumeChange).toHaveBeenCalledWith(RESUME.id, expect.anything());
+    // T29：值域是复合串，不再是裸数字（两张表的 id 会撞号）。
+    expect(props.onResumeRefsChange).toHaveBeenCalledWith(
+      [`internal:${RESUME.id}`],
+      expect.anything(),
+    );
+  });
+
+  it("外部简历单独一组，选中回传 `external:<id>`", async () => {
+    externalMocks.listExternalResumes.mockResolvedValue({
+      items: [{ id: 9, name: "Uploaded CV", mime: "application/pdf", has_text: true }],
+      total: 1,
+      page: 1,
+      page_size: 50,
+    });
+    const { props } = renderMenu();
+    fireEvent.click(trigger());
+
+    const combobox = await screen.findByRole("combobox", {
+      name: t("assistantComposer.aria.resumeSelect"),
+    });
+    fireEvent.mouseDown(combobox);
+    // 两组都要在：只列内部简历就等于"外部简历在助手里选不到"。
+    expect(await screen.findByText(t("trackerForm.resume.group.internal"))).toBeInTheDocument();
+    expect(await screen.findByText(t("trackerForm.resume.group.external"))).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByText("Uploaded CV"));
+    expect(props.onResumeRefsChange).toHaveBeenCalledWith(["external:9"], expect.anything());
   });
 
   it("已选的岗位显示标题而不是 #id（深链带入的 id 靠 ensure 回查）", async () => {
-    renderMenu({ jobId: JOB.id });
+    renderMenu({ jobIds: [JOB.id] });
     fireEvent.click(trigger());
 
     expect(await screen.findByText(`${JOB.title} · ${JOB.company}`)).toBeInTheDocument();
@@ -190,6 +234,38 @@ describe("AddMenu 四组内容", () => {
 
     const label = await screen.findByText(t("composerAddMenu.action.attach"));
     expect(label.closest("button")).toBeDisabled();
+  });
+
+  it("shows enabled MCP server count and opens the connector drawer", async () => {
+    const server = (id: number, enabled: boolean) => ({
+      id,
+      name: `server-${id}`,
+      transport: "http" as const,
+      url: "",
+      command: "",
+      args: [],
+      env_keys: [],
+      enabled,
+      read_only: false,
+      command_line: "",
+      tools: [],
+      visible_tool_count: 1,
+      last_ok_at: null,
+      last_error: "",
+    });
+    mcpMocks.listMcpServers.mockResolvedValue({
+      servers: [server(1, true), server(2, true), server(3, false)],
+    });
+    renderMenu();
+    fireEvent.click(trigger());
+
+    const entry = await screen.findByRole("button", {
+      name: t("assistantTools.mcpEntry", { count: 2 }),
+    });
+    fireEvent.click(entry);
+    expect(await screen.findByText(t("assistantTools.mcpSection"), { exact: true })).toBeVisible();
+    expect(await screen.findByText("server-3")).toBeInTheDocument();
+    expect(document.querySelector(".assistant-tools-drawer")).toBeNull();
   });
 });
 

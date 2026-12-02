@@ -18,6 +18,7 @@ from ...models.job import Job
 from ...models.resume import ResumeRecord
 from ...schemas.assistant import AssistantMessageCreate
 from ...schemas.job import JobOut
+from .. import trash
 from ..profile.ai_profile import load_ai_consumed_profile
 from ..profile.profile_relevance import (
     build_job_prompt_text,
@@ -30,16 +31,36 @@ from ..profile.profile_service import (
     project_legacy_profile_from_consumed,
 )
 from ..resume.resume_inline_style import strip_style_markers
+from ..resume_ref import CODE_INVALID_REF, CODE_NOT_FOUND, ResolvedResume, resolve_resume_ref
 from .assistant_error_detail import AssistantInputError
 
-MAX_JOB_CONTEXT_CHARS = 6_000
+MAX_JOB_CONTEXT_CHARS = 16_000
 MAX_PROFILE_CONTEXT_CHARS = 10_000
-MAX_RESUME_CONTEXT_CHARS = 12_000
-# 本地上下文的**总预算**：单块上限相加（6k+12k+10k）在"岗位+简历+资料"全选时会把
-# 单轮 prompt 推高到 4 万字符量级（实测助手单轮 prompt 约 5.8 万 token，主因之一）。
-# 预算按 岗位 → 简历 → 资料 的顺序分配：先保岗位针对性，再保用户显式选中的简历，
-# 最后用剩余额度给资料。单块上限保持不变语义（某一类最多多少），总预算封顶无界增长。
-MAX_LOCAL_CONTEXT_CHARS = 24_000
+MAX_RESUME_CONTEXT_CHARS = 32_000
+# 引用写错 / 指向已删记录时的固定文案（`AssistantInputError.detail` 必须是字面量：
+# 异常文本会外发，不能把它变成"把用户输入拼进响应"的通道）。
+RESUME_REF_INVALID_DETAIL = (
+    "简历引用写法不对：应为 internal:12（内部简历）或 external:7（外部简历）"
+)
+RESUME_REF_MISSING_DETAIL = "选择的简历不存在或已被删除"
+# 本地上下文的**总预算**：按当前模型窗口自适应（见 ``load_local_context`` 的
+# ``context_window`` 参数）；无窗口信息时封顶 96k。岗位与简历按 40/60 拆分，
+# 类内再均分，单份不超过上面的单块常量。
+MAX_LOCAL_CONTEXT_CHARS = 96_000
+
+
+def context_budget(context_window: int | None) -> tuple[int, int, int]:
+    """#16：本地上下文总预算与岗位/简历拆分。
+
+    - 总预算封顶 ``MAX_LOCAL_CONTEXT_CHARS``；有模型窗口时取 ``min(封顶, 窗口 × 0.7)``；
+    - 岗位占 40%，简历占其余 60%；类内均分与单块常量的取小在调用处完成。
+    """
+    budget = MAX_LOCAL_CONTEXT_CHARS
+    if context_window:
+        budget = min(budget, int(context_window * 0.7))
+    job_budget = int(budget * 0.4)
+    resume_budget = budget - job_budget
+    return budget, job_budget, resume_budget
 
 
 def trim(value: str, max_chars: int) -> str:
@@ -76,6 +97,35 @@ def resume_context(record: ResumeRecord, *, max_chars: int = MAX_RESUME_CONTEXT_
     return f"[已选简历开始]\n{trim(serialized, max_chars)}\n[已选简历结束]"
 
 
+def resume_ref_context(
+    resolved: ResolvedResume, *, max_chars: int = MAX_RESUME_CONTEXT_CHARS
+) -> str:
+    """一张「已选简历」块，来源是 :func:`resolve_resume_ref` 的解析结果（T29）。
+
+    两种情况都用这一块：
+
+    - 外部简历（正文取自上传时本地提取的 ``external_resume.text``）；
+    - **记录在、但给不出正文**（扫描件没有文字层、空草稿）。
+
+    第二种为什么不报错：用户确实选了这一份，只是它读不出字。报 4xx 会让助手"看起来
+    坏了"，而模型据 ``available: false`` + ``reason`` 能给出"这份是扫描件，先做一次文本
+    检查或换一份带文字层的 PDF"这种真正有用的回答。反之如果这里塞一段空正文，模型会
+    自信地分析一片空白——那是最坏的结果。
+    """
+    payload: dict[str, Any] = {
+        "resume_ref": resolved.ref,
+        "kind": resolved.kind,
+        "name": resolved.name,
+    }
+    if resolved.ok:
+        payload["text"] = trim(resolved.text or "", max_chars)
+    else:
+        payload["available"] = False
+        payload["reason"] = resolved.reason
+    serialized = json.dumps(payload, ensure_ascii=False)
+    return f"[已选简历开始]\n{trim(serialized, max_chars)}\n[已选简历结束]"
+
+
 def profile_context(
     db: Session, *, relaxed: bool = False, max_chars: int = MAX_PROFILE_CONTEXT_CHARS
 ) -> str:
@@ -98,7 +148,11 @@ def profile_context(
 
 
 def load_local_context(
-    db: Session, payload: AssistantMessageCreate, *, relaxed: bool = False
+    db: Session,
+    payload: AssistantMessageCreate,
+    *,
+    relaxed: bool = False,
+    context_window: int | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     blocks: list[str] = []
     metadata: dict[str, Any] = {
@@ -109,7 +163,9 @@ def load_local_context(
         "web_search": payload.web_search,
         "sources": [],
     }
-    remaining = MAX_LOCAL_CONTEXT_CHARS
+    # #16：总预算按模型窗口自适应——窗口的 0.7 留给本地资料，封顶 96k；无窗口信息用封顶值。
+    budget, job_budget, resume_budget = context_budget(context_window)
+    remaining = budget
 
     def take(block: str) -> None:
         """按剩余额度收下这一块；超出总预算时截断，保证单轮 prompt 不随资料量无界增长。"""
@@ -119,14 +175,23 @@ def load_local_context(
         blocks.append(trim(block, remaining))
         remaining -= min(len(block), remaining)
 
-    if payload.job_id is not None:
-        job = db.get(Job, payload.job_id)
+    # #15：合并多份岗位与旧单值 job_id，去重并保持顺序；None 一并过滤。
+    job_ids = [
+        job_id
+        for job_id in dict.fromkeys([*(payload.job_ids or []), payload.job_id])
+        if job_id is not None
+    ]
+    job_titles: list[str] = []
+    job_item_budget = (
+        min(MAX_JOB_CONTEXT_CHARS, job_budget // len(job_ids)) if job_ids else 0
+    )
+    for index, job_id in enumerate(job_ids, start=1):
+        job = db.get(Job, job_id)
         if job is None:
             raise AssistantInputError(404, "选择的岗位不存在或已被删除")
         # 标题快照（F36）：context 里只有 id 时，岗位改名/删除后界面只能显示 `#12`。
         # 这里只在查到对象时补写展示字段，`job_id` 保持原样供跳转与重放使用。
-        metadata["job_title"] = job.title
-        metadata["job_company"] = job.company
+        job_titles.append(job.title)
         job_out = JobOut.model_validate(job)
         summary = {
             "id": job.id,
@@ -137,15 +202,85 @@ def load_local_context(
             "job_type": job.job_type,
             "posted_at": job.posted_at,
             "source_url": job.source_url,
-            "details": build_job_prompt_text(job_out, MAX_JOB_CONTEXT_CHARS),
+            "details": build_job_prompt_text(job_out, job_item_budget),
         }
-        take(f"[已选岗位开始]\n{json.dumps(summary, ensure_ascii=False)}\n[已选岗位结束]")
-    if payload.resume_id is not None:
+        body = json.dumps(summary, ensure_ascii=False)
+        if len(job_ids) > 1:
+            take(
+                f"[已选岗位 {index}/{len(job_ids)} 开始]\n{body}\n"
+                f"[已选岗位 {index}/{len(job_ids)} 结束]"
+            )
+        else:
+            take(f"[已选岗位开始]\n{body}\n[已选岗位结束]")
+    if job_ids:
+        metadata["job_ids"] = job_ids
+        metadata["job_titles"] = job_titles
+        # 旧单值键保留首值：前端既有 chip 与历史重放照旧可用。
+        metadata["job_id"] = job_ids[0]
+        metadata["job_title"] = job_titles[0]
+        first_job = db.get(Job, job_ids[0])
+        if first_job is not None:
+            metadata["job_company"] = first_job.company
+
+    # #15：合并多份简历引用与旧单值 resume_ref；空串过滤、去重保序。
+    # 先落到声明好的 list[str]：直接对字面量列表调 ``dict.fromkeys`` 时 pyright 解不出
+    # 元素类型（``_T`` 悬空），去重后每项都被推成 ``str | _T``；显式标注才收窄回 str。
+    raw_resume_refs: list[str] = [
+        *(payload.resume_refs or []),
+        (payload.resume_ref or "").strip(),
+    ]
+    resume_ref_values: list[str] = [ref for ref in dict.fromkeys(raw_resume_refs) if ref]
+    resume_titles: list[str] = []
+    resume_ref_snapshot: list[str] = []
+    resume_total = len(resume_ref_values) + (1 if payload.resume_id is not None else 0)
+    resume_item_budget = min(
+        MAX_RESUME_CONTEXT_CHARS, resume_budget // max(1, resume_total)
+    )
+    if payload.resume_id is not None and not resume_ref_values:
+        # 旧通道：只发单表 id 的客户端 / 旧会话重放走这里（行为与 T29 之前逐字相同）。
         resume = db.get(ResumeRecord, payload.resume_id)
         if resume is None:
-            raise AssistantInputError(404, "选择的简历不存在或已被删除")
+            raise AssistantInputError(404, RESUME_REF_MISSING_DETAIL)
         metadata["resume_title"] = resume.title
-        take(resume_context(resume, max_chars=min(MAX_RESUME_CONTEXT_CHARS, max(remaining, 0))))
+        resume_titles.append(resume.title)
+        take(resume_context(resume, max_chars=resume_item_budget))
+    for index, resume_ref_value in enumerate(resume_ref_values, start=1):
+        # T29：复合引用**优先**于 resume_id（旧客户端只发 resume_id，两条路各走各的）。
+        resolved = resolve_resume_ref(db, resume_ref_value, "text")
+        # 「写错」与「记录没了」是客户端错误（用户在界面上指了一个不存在的东西）；
+        # 「记录在但读不出正文」不是——那一段要交给模型如实转述（见 resume_ref_context）。
+        if resolved.code == CODE_INVALID_REF:
+            raise AssistantInputError(422, RESUME_REF_INVALID_DETAIL)
+        if resolved.code == CODE_NOT_FOUND:
+            raise AssistantInputError(404, RESUME_REF_MISSING_DETAIL)
+        resume_ref_snapshot.append(resolved.ref)
+        resume_titles.append(resolved.name)
+        budget = resume_item_budget
+        if resolved.ok and resolved.kind == "internal":
+            # 内部简历给完整文档（与只发 resume_id 时逐字同一份），模型做改写/定位都要它。
+            record = trash.get_live(db, ResumeRecord, resolved.id)
+            if record is None:
+                raise AssistantInputError(404, RESUME_REF_MISSING_DETAIL)
+            block = resume_context(record, max_chars=budget)
+        else:
+            block = resume_ref_context(resolved, max_chars=budget)
+        if len(resume_ref_values) > 1:
+            block = block.replace(
+                "[已选简历开始]", f"[已选简历 {index}/{len(resume_ref_values)} 开始]", 1
+            ).replace(
+                "[已选简历结束]", f"[已选简历 {index}/{len(resume_ref_values)} 结束]", 1
+            )
+        take(block)
+        if index == 1:
+            # 旧单值键保留首份：外部简历的 id 绝不写进 resume_id（两表撞号）。
+            metadata["resume_ref"] = resolved.ref
+            metadata["resume_kind"] = resolved.kind
+            metadata["resume_title"] = resolved.name
+            metadata["resume_id"] = resolved.id if resolved.kind == "internal" else None
+    if resume_titles:
+        metadata["resume_titles"] = resume_titles
+    if resume_ref_snapshot:
+        metadata["resume_refs"] = resume_ref_snapshot
     # 个人资料是助手的默认本地上下文，不再由前端开关控制。这样用户直接问“按我的资料…”
     # 时不会因为忘记勾选而得到一份脱离真实资料的回答。放宽模式时携带身份字段（见 profile_context）。
     take(
@@ -161,8 +296,11 @@ __all__ = [
     "MAX_LOCAL_CONTEXT_CHARS",
     "MAX_PROFILE_CONTEXT_CHARS",
     "MAX_RESUME_CONTEXT_CHARS",
+    "RESUME_REF_INVALID_DETAIL",
+    "RESUME_REF_MISSING_DETAIL",
     "trim",
     "resume_context",
+    "resume_ref_context",
     "profile_context",
     "load_local_context",
 ]

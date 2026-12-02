@@ -9,6 +9,7 @@ import type {
   TrackPayload,
   TrackRecord,
   TrackStats,
+  TrackStatus,
 } from "../types";
 import type { Page } from "../types/common";
 import { buildQuery, getFilenameFromDisposition, request, requestRaw } from "./client";
@@ -34,13 +35,21 @@ export function listTrackStats(
  * 分页列出求职进度（RF-08）：过滤与排序与旧列表完全一致，不受旧端点 500 条兜底上限约束。
  * **响应不含漏斗/统计字段**——统计（status_counts 等）仍走旧 `listTracks`（同一套筛选）。
  * `jobId`（RF-11）：岗位详情「该岗位的投递进度」深链带的过滤；缺省不过滤。
+ * `sort`/`order`（R13）：排序字段与方向。**必须由服务端排**——一页 20 条，本地排序
+ * 只能排当页，翻页就会出现"第 21 条跑到第 1 条前面"。缺省不传 = 阶段优先。
  */
 export function listTracksPage(
-  params: { status?: string; keyword?: string; jobId?: number } = {},
+  params: {
+    status?: string;
+    keyword?: string;
+    jobId?: number;
+    sort?: string;
+    order?: string;
+  } = {},
   page: number,
   pageSize: number,
 ): Promise<Page<Track>> {
-  // jobId → 后端的蛇形 job_id；余下的 status/keyword 原样透传。
+  // jobId → 后端的蛇形 job_id；余下的 status/keyword/sort/order 原样透传。
   const { jobId, ...rest } = params;
   return request(
     `/tracker/page${buildQuery({ ...rest, job_id: jobId, page, page_size: pageSize })}`,
@@ -57,6 +66,22 @@ export function createTrack(payload: TrackPayload): Promise<Track & { created: b
 
 export function updateTrack(id: number, payload: TrackPayload): Promise<Track> {
   return request(`/tracker/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+}
+
+/**
+ * 就地改状态（整改 #15）：只带要改成的状态（+ 可选的状态日期）。
+ *
+ * 为什么不用 `updateTrack`（PUT）：那是**整份替换**，要求 job_id / resume_id / channel /
+ * link / applied_at 全量回传——状态胶囊点一下就要把整条记录带上，既容易撞上"内外简历
+ * 互斥"校验，也会用本地旧快照覆盖别人刚改的字段。这个端点只碰 status（+ status_date）。
+ *
+ * 同状态是幂等的：后端直接返回、不写事件（连点两次同一格不是一次真实变化）。
+ */
+export function patchTrackStatus(id: number, status: TrackStatus, statusDate = ""): Promise<Track> {
+  return request(`/tracker/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status, status_date: statusDate }),
+  });
 }
 
 export function deleteTrack(id: number): Promise<void> {
@@ -116,84 +141,6 @@ export async function exportTracks(
   return { blob: await resp.blob(), filename };
 }
 
-// ===== 申请状态回读（R-15 C）=====
-
-export interface TrackProbeItem {
-  track_id: number;
-  company: string;
-  title: string;
-  url: string;
-  platform: string;
-  outcome: "changed" | "unchanged" | "skipped" | "failed";
-  before: string;
-  before_label: string;
-  after: string;
-  after_label: string;
-  note: string;
-}
-
-export interface TrackProbeResult {
-  items: TrackProbeItem[];
-  changed: number;
-  unchanged: number;
-  skipped: number;
-  failed: number;
-  ran: boolean;
-  due: boolean;
-}
-
-export interface TrackProbeSettings {
-  enabled: boolean;
-  has_cookie: boolean;
-  last_run: string;
-  due: boolean;
-  interval_hours: number;
-  /** 常用的投递记录页（空串 = 没配，只用逐条岗位页回读）。 */
-  page_url: string;
-}
-
-/**
- * 回读一批进度：抓取是串行的，单批最多 8 条。
- *
- * 超时给到 `analysis` 档（180s）：门户慢的时候一条能拖十几秒，
- * 默认 15s 会让整批直接判超时，而失败信息看起来像"功能坏了"。
- */
-export function probeTracks(trackIds: number[], limit = 8): Promise<TrackProbeResult> {
-  return request("/tracker/probe", {
-    method: "POST",
-    body: JSON.stringify({ track_ids: trackIds, limit }),
-    budget: "analysis",
-  });
-}
-
-/** 每日自动回读：未到期时后端返回 `ran: false`，不需要前端判断时间。 */
-export function probeDaily(): Promise<TrackProbeResult> {
-  return request("/tracker/probe/daily", { method: "POST", budget: "analysis" });
-}
-
-export function getProbeSettings(): Promise<TrackProbeSettings> {
-  return request("/tracker/probe/settings");
-}
-
-/**
- * 读**一次**用户提供的投递记录页，把页面上的进度分给各条记录。
- *
- * 与 `probeTracks` 的区别：那个是每条记录抓一个岗位页（N 次请求），这个只抓一次。
- * 页面上没找到的记录会以 `skipped` 返回，由调用方再逐条补。
- */
-export function probePage(url: string, trackIds: number[] = []): Promise<TrackProbeResult> {
-  return request("/tracker/probe/page", {
-    method: "POST",
-    body: JSON.stringify({ url, track_ids: trackIds }),
-    budget: "analysis",
-  });
-}
-
-/** 只改传了的字段；`cookie` / `page_url` 传空串即清除。 */
-export function saveProbeSettings(payload: {
-  enabled?: boolean;
-  cookie?: string;
-  page_url?: string;
-}): Promise<TrackProbeSettings> {
-  return request("/tracker/probe/settings", { method: "PUT", body: JSON.stringify(payload) });
-}
+// 申请状态回读（R-15 C）已整条移除：`probeTracks` / `probePage` / `probeDaily` /
+// `getProbeSettings` / `saveProbeSettings` 与其类型一并删除，取代它的是记录自带的
+// `Track.link`（见 `types/tracker.ts` 与 TrackFormModal 的「关联链接」字段）。

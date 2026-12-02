@@ -6,7 +6,7 @@
  * 所以"点得开"这件事必须有测试守着——它是这一页唯一的阅读入口。
  */
 import { App as AntdApp } from "antd";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Material } from "../types";
 import { t } from "../i18n";
@@ -102,7 +102,7 @@ describe("MaterialsPage", () => {
 
     expect(await screen.findByText("正文")).toBeInTheDocument();
     expect(screen.getByText("备注")).toBeInTheDocument();
-    expect(screen.getByText("入职时要带原件")).toBeInTheDocument();
+    expect(screen.getAllByText("入职时要带原件").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/2024 年通过考试/).length).toBeGreaterThan(0);
   });
 
@@ -204,11 +204,11 @@ describe("MaterialsPage", () => {
     expect(await screen.findByText("资料-1")).toBeInTheDocument();
     expect(screen.queryByText("护士执业资格证")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByTitle("2")[0]);
+    fireEvent.click(within(screen.getAllByTitle("2")[0]).getByText("2"));
 
     await waitFor(() => {
       expect(apiMocks.listMaterialsPage).toHaveBeenLastCalledWith(
-        { keyword: "", category: "" },
+        { keyword: "", category: "", sort: "updated" },
         2,
         18,
       );
@@ -236,16 +236,16 @@ describe("MaterialsPage", () => {
     renderPage();
 
     expect(await screen.findByText("资料-1")).toBeInTheDocument();
-    fireEvent.click(screen.getAllByTitle("2")[0]);
+    fireEvent.click(within(screen.getAllByTitle("2")[0]).getByText("2"));
     await screen.findByText("护士执业资格证");
 
-    const searchInput = screen.getByPlaceholderText("搜索标题、正文或备注");
+    const searchInput = screen.getByPlaceholderText("搜索标题、正文、备注或附件内容");
     fireEvent.change(searchInput, { target: { value: "证书" } });
     fireEvent.keyDown(searchInput, { key: "Enter", code: "Enter", keyCode: 13 });
 
     await waitFor(() => {
       expect(apiMocks.listMaterialsPage).toHaveBeenLastCalledWith(
-        { keyword: "证书", category: "" },
+        { keyword: "证书", category: "", sort: "updated" },
         1,
         18,
       );

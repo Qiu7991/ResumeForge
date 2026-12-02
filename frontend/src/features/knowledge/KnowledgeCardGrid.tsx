@@ -165,9 +165,7 @@ export default function KnowledgeCardGrid({
                     </div>
                   )}
                   <div className="knowledge-card-meta">
-                    {entry.source ? (
-                      <Typography.Text type="secondary">{entry.source}</Typography.Text>
-                    ) : null}
+                    {entry.source ? <Tag>{entry.source}</Tag> : null}
                     <Typography.Text type="secondary">
                       {formatDateTime(entry.updated_at)}
                     </Typography.Text>

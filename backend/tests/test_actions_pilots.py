@@ -24,6 +24,7 @@ from typing import Literal, get_args, get_origin
 import pytest
 from app.models.assistant import AssistantSkill
 from app.models.reminder import Reminder
+from app.schemas.skill import MAX_SKILL_PROMPT_CHARS
 from app.services.actions import ERROR_SEMANTICS, ActionError, to_tool_schema
 from app.services.actions.pilots import pilot_actions
 from app.services.assistant_tools import execute_tool, get_tool
@@ -109,7 +110,8 @@ def test_tool_parameters_are_generated_from_input_model(name):
     assert tool.parameters["required"] == expected_required, name
 
 
-EXPECTED_ENUM_FIELDS = {"list_claims": 1, "create_reminder": 2, "update_skill": 0}
+EXPECTED_ENUM_FIELDS = {"list_claims": 1, "create_reminder": 3, "update_skill": 0}
+# create_reminder 由 2 变 3（CR-28 新增 recurrence：none/daily/weekly/monthly）。
 
 
 @pytest.mark.parametrize("name", PILOT_NAMES)
@@ -156,7 +158,9 @@ def test_hardcoded_limits_match_shared_constants():
     assert f"单文件不超过 {MAX_ASSISTANT_SKILL_FILE_CHARS} 字符" in description
     assert f"合计不超过 {MAX_ASSISTANT_SKILL_TOTAL_CHARS} 字符" in description
     # T14：提示词也有上限，且必须与 schemas/skill.py 一致（test_skill_limits_guard 复核）。
-    assert "提示词不超过 4000 字符" in description
+    # 数字从常量拼，不写死：`0a202f7d` 把阈值从 4000 放宽到 12000 时，这条断言曾因为
+    # 里面躺着一个字面量而变红——它本该是"跟着常量走"的护栏，不是第二个真源。
+    assert f"提示词不超过 {MAX_SKILL_PROMPT_CHARS} 字符" in description
 
 
 # ----------------------------- a. 非法输入：两侧同表 -----------------------------
@@ -348,6 +352,12 @@ def test_three_route_response_shapes_unchanged(client):
         "note",
         "created_at",
         "updated_at",
+        # CR-28：重复规则与结束条件随创建即回（none 也显式给出，前端不必猜）。
+        "recurrence",
+        "recurrence_until",
+        # R14：外部简历关联与标题回显（与 resume_id 互斥）随创建即回。
+        "external_resume_id",
+        "external_resume_name",
     }
 
     created = client.post(

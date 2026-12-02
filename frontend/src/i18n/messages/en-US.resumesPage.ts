@@ -23,6 +23,29 @@ const resumesPage = {
 
   "resumesPage.sort.reset": "Restore default sort",
 
+  // Grouped view (by job, CR-33 / 2026-11-26).
+  "resumesPage.list.column.titleJob": "Job / Resume",
+  "resumesPage.list.group.versionCount": "{count} versions",
+  "resumesPage.list.group.latestVersion": "latest {title}",
+  "resumesPage.list.group.deliveryCount": "{count} times",
+  "resumesPage.list.group.expandVersions": "Expand {count} versions",
+  "resumesPage.list.group.collapseVersions": "Collapse versions",
+  "resumesPage.list.group.openJob": "Open in Job Board",
+  "resumesPage.list.group.selectWhole": "Select all {count} resumes in this job",
+  "resumesPage.list.group.selectVersion": "Select version {index}: {title}",
+  // Multi-version group favorite aggregate badge (L-04): none / partial / all; read-only, not tabbable.
+  "resumesPage.list.group.favoriteBadge.none": "No favorites yet",
+  "resumesPage.list.group.favoriteBadge.all": "All favorited ({count}/{total})",
+  "resumesPage.list.group.favoriteBadge.partial":
+    "{count} / {total} · {count} of {total} versions favorited · expand to favorite individually",
+  "resumesPage.list.group.selectionSummary":
+    "{count} resumes selected ({groups} whole jobs included)",
+  "resumesPage.list.group.selectionSummaryPlain": "{count} resumes selected",
+  "resumesPage.list.totalGroups": "{groups} jobs · {resumes} resumes",
+  "resumesPage.list.sort.identity": "Sort by job title (general resumes by resume title)",
+  "resumesPage.list.sort.updated": "Sort by the latest update in each group",
+  "resumesPage.list.sort.delivery": "Sort by how many times this job was applied to",
+
   "resumesPage.selectAll.tooltip":
     "Select all {count} matching resumes in one click (across pages, not just this page)",
   "resumesPage.selectAll.button": "Select all resumes ({count} total)",
@@ -32,6 +55,7 @@ const resumesPage = {
   "resumesPage.selectAll.done":
     "Selected all {count} Resumes matching the current filter (all pages)",
   "resumesPage.batch.actions": "Bulk actions",
+  "resumesPage.batch.selected": "{count} selected",
   "resumesPage.batch.export": "Export selected",
   "resumesPage.batchDelete.button": "Delete selected",
   "resumesPage.batchDelete.title": "Delete the selected resumes?",
@@ -66,15 +90,70 @@ const resumesPage = {
   "resumesPage.external.entry": "External resumes",
   "resumesPage.external.entryWithCount": "External resumes {count}",
   "resumesPage.external.subtitle":
-    "Read-only snapshots you cannot edit; usable for mock interviews and text checks",
+    "The original file and its text stay on this machine; edit it in place (each change saves a new version) and use it in the apply queue, job matching and mock interviews",
   "resumesPage.external.tag": "External",
   "resumesPage.external.upload": "Upload external resume",
+  "resumesPage.external.addFromJob": "Add external resume",
+  "resumesPage.external.addedToJob": "Added “{name}” and linked it to “{job}”",
+  "resumesPage.external.addedToJobNoText":
+    "Added “{name}” and linked it to “{job}”, but no text was extracted",
+  "resumesPage.external.openList": "View",
   "resumesPage.external.empty": "No external resumes yet",
   "resumesPage.external.emptyHint":
-    "Upload a PDF / Word / TXT / Markdown resume you created elsewhere: preview the original, run text checks and reuse it in mock interviews",
+    "Upload a PDF / Word / TXT / Markdown resume you created elsewhere: preview and edit it (each change saves a new version), run text checks, and use it for applying, job matching and mock interviews",
   "resumesPage.external.chars": "{count} chars",
   "resumesPage.external.noText": "No text extracted",
-  "resumesPage.external.jobTag": "Related job: {job}",
+  "resumesPage.external.extractedChars": "{count} characters extracted",
+  "resumesPage.external.scanStatus": "No text extracted · scanned or image-only PDF",
+  "resumesPage.external.kindOther": "Other",
+  "resumesPage.external.column.file": "File",
+  "resumesPage.external.column.job": "Target job",
+  "resumesPage.external.jobMissing": "Job deleted",
+  "resumesPage.external.associateJob": "Set target job",
+  "resumesPage.external.jobLink.fallbackTitle": "Target job #{id} (may have been deleted)",
+  "resumesPage.external.jobLink.unlink": "Unlink",
+  "resumesPage.external.jobLink.set": "+ Set target job",
+  "resumesPage.external.jobLink.popoverTitle": "Set target job",
+  "resumesPage.external.jobLink.popoverHint":
+    "Suggestions and text checks compare against the job JD",
+  "resumesPage.external.jobLink.singleValueHint":
+    "A resume targets one job; picking a new one replaces the current",
+  "resumesPage.external.jobLink.searchPlaceholder": "Search job title / company",
+  "resumesPage.external.jobLink.empty": "No matching jobs",
+  "resumesPage.external.jobLink.goJobs": "Go to job board",
+  "resumesPage.external.jobLink.failed": "Could not save the target job, please try again",
+  /** #9: guide block on the suggestions tab when no job is linked (no request is sent). */
+  "resumesPage.external.suggestions.noJobDescription":
+    "Pick a target job first; suggestions compare against its JD",
+  "resumesPage.external.suggestions.noJobAction": "Set target job",
+  "resumesPage.external.column.created": "Uploaded",
+  "resumesPage.external.column.updated": "Last updated",
+  "resumesPage.external.column.actions": "Actions",
+  "resumesPage.external.favorite": "Favorite",
+  "resumesPage.external.unfavorite": "Remove from favorites",
+  "resumesPage.external.favoriteFailed": "Could not save the favorite state, please try again",
+  "resumesPage.external.note.label": "Note",
+  "resumesPage.external.note.display": "Note: {note}",
+  "resumesPage.external.note.add": "Add a note",
+  "resumesPage.external.note.edit": "Edit note",
+  "resumesPage.external.note.placeholder":
+    'What this file is for, e.g. "the version sent to the client"',
+  "resumesPage.external.note.saved": "Note saved",
+  "resumesPage.external.note.failed": "Could not save the note, please try again",
+  "resumesPage.external.note.tooLong": "A note can be at most {max} characters",
+  "resumesPage.external.rename.action": "Rename",
+  "resumesPage.external.rename.title": "Rename external resume",
+  "resumesPage.external.rename.label": "File name",
+  "resumesPage.external.rename.empty": "The name cannot be empty",
+  "resumesPage.external.rename.invalidChars": 'The name cannot contain / \\ : * ? " < > |',
+  "resumesPage.external.rename.tooLong": "A name can be at most {max} characters",
+  "resumesPage.external.rename.done": 'Renamed to "{name}"',
+  "resumesPage.external.rename.failed": "Could not rename, please try again",
+  "resumesPage.external.exportOriginal": "Export original",
+  "resumesPage.external.batchDelete.title": "Delete the {count} selected external resumes?",
+  "resumesPage.external.batchDelete.done": "Deleted {count} external resumes",
+  "resumesPage.external.batchDelete.partial": "Deleted {done}; {failed} could not be deleted",
+  "resumesPage.external.batchDelete.failed": "Bulk delete failed, try again",
   "resumesPage.external.preview": "Preview original",
   "resumesPage.external.viewText": "View text",
   "resumesPage.external.check": "Text check",
@@ -87,16 +166,21 @@ const resumesPage = {
   "resumesPage.external.restored": "Restored “{name}”",
   "resumesPage.external.restoreFailed": "Could not restore it; restore it from the Trash manually",
   "resumesPage.external.loadFailed": "Could not load external resumes",
+  // Deep link `?resume=<id>` that cannot be opened (missing / trashed / malformed):
+  // one dismissible notice telling the user what to do next.
+  "resumesPage.external.deepLinkMissing": "This external resume can't be opened",
+  "resumesPage.external.deepLinkMissingHint":
+    "It may have been deleted or moved to the Trash. Pick another one from the list below.",
   "resumesPage.external.uploadTitle": "Upload external resume",
   "resumesPage.external.uploadName": "Display name",
   "resumesPage.external.uploadNamePlaceholder": "Defaults to the file name",
-  "resumesPage.external.uploadJob": "Related job (optional)",
-  "resumesPage.external.uploadJobPlaceholder": "Pick the job this resume targets",
+  "resumesPage.external.uploadJob": "Target job (optional)",
+  "resumesPage.external.uploadJobPlaceholder": "Pick the target job",
   "resumesPage.external.uploadDrop": "Drop a file here or click to choose",
-  "resumesPage.external.uploadHint": "PDF / Word / TXT / Markdown, up to 10 MB each",
+  "resumesPage.external.uploadHint": "PDF / Word / TXT / Markdown / images, up to 10 MB each",
   "resumesPage.external.uploadRequired": "Choose a resume file first",
   "resumesPage.external.uploadUnsupported":
-    "This file type is not supported; use PDF / Word / TXT / Markdown",
+    "This file type is not supported; use PDF / Word / TXT / Markdown / image",
   "resumesPage.external.uploading": "Uploading and extracting text…",
   "resumesPage.external.uploaded": "Uploaded “{name}”",
   "resumesPage.external.uploadedNoText": "Saved “{name}” but no text was extracted",
@@ -108,6 +192,7 @@ const resumesPage = {
   "resumesPage.external.originalUnsupported":
     "This format cannot be previewed in the browser; download it and open it locally",
   "resumesPage.external.downloadOriginal": "Download original",
+  "resumesPage.external.openInNewWindow": "Open in new window",
   "resumesPage.external.textEmpty": "No text was extracted from this file",
   "resumesPage.external.textTruncated": "Only the first part of the text is stored",
   "resumesPage.external.checkHint":
@@ -116,6 +201,8 @@ const resumesPage = {
   "resumesPage.external.checkStatusWarn": "Needs attention",
   "resumesPage.external.checkStatusInfo": "FYI",
   "resumesPage.external.checkNoText": "No text was extracted, so there is nothing to check",
+  "resumesPage.external.revisionCheckNotice":
+    "Viewing a historical revision; the check report is based on the current version",
   "resumesPage.external.checkLoading": "Checking…",
   "resumesPage.external.checkFailed": "Text check failed",
   "resumesPage.external.checkPlaceholder": "Unfinished placeholders",
@@ -138,12 +225,13 @@ const resumesPage = {
     "{matched} of {target} target keywords covered ({ratio}%)",
   "resumesPage.external.checkKeywordsMissing": "Missing: {words}",
   "resumesPage.external.lineWithText": "Line {line}: {text}",
-  "resumesPage.external.searchPlaceholder": "Search name, job or company",
+  "resumesPage.external.searchPlaceholder": "Search file name, job or body text",
   "resumesPage.external.total": "{count} resumes",
   "resumesPage.external.filteredTotal": "{count} matching resumes",
+  "resumesPage.external.sortFallbackCreated":
+    "The last-updated column is hidden on narrow screens; sorted by upload time",
   "resumesPage.external.noMatches": "No matching external resumes",
   "resumesPage.external.clearFilters": "Clear filters",
-  "resumesPage.external.limited": "Showing the latest {count}; search to find other resumes",
   "resumesPage.external.uploadFiltersCleared": "Filters cleared to show the uploaded resume",
 } as const;
 

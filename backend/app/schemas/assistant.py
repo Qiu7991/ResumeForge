@@ -1,156 +1,28 @@
 # SPDX-License-Identifier: Apache-2.0
 """AI 求职助手请求、会话和消息结构。"""
 
-import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
-from .assistant_compaction import ContextCompactionStateOut
-from .material import MAX_MATERIAL_TITLE_CHARS
-
-MAX_ASSISTANT_MESSAGE_CHARS = 20_000
-MAX_ATTACHMENT_DATA_CHARS = 7_100_000
-ConversationSurface = Literal["page", "floating"]
-
-
-class AssistantAttachmentInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(min_length=1, max_length=255)
-    mime_type: str = Field(default="", max_length=100)
-    data: str = Field(min_length=1, max_length=MAX_ATTACHMENT_DATA_CHARS)
-
-    @field_validator("name")
-    @classmethod
-    def normalize_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value or any(ord(char) < 32 for char in value):
-            raise ValueError("附件名称无效")
-        return value
-
-
-# 思考强度的**常见取值**（不含"不发送"的空串）：`none`=明确关闭、low/medium/high=档位，
-# `minimal`/`xhigh`/`max` 见各家的推理模型文档。**它只是建议，不是白名单**——各家的档位
-# 词汇不一样，所以界面上允许自定义，这里只约束格式。
-REASONING_EFFORT_SUGGESTIONS = ("none", "low", "medium", "high")
-
-# 自定义档位的格式：ASCII 标识符风格，长度 ≤32。放行的是"服务商自创的词"（xhigh、max…），
-# 挡住的是空白、中文、超长串这类一定发不出去的值。
-REASONING_EFFORT_PATTERN = r"^[A-Za-z0-9._-]*$"
-MAX_REASONING_EFFORT_CHARS = 32
-
-
-def normalize_reasoning_effort(value: str) -> str:
-    """校验并归一化思考强度；空串表示"不发送该参数"（沿用服务商默认）。"""
-    effort = str(value or "").strip()
-    if not effort:
-        return ""
-    if len(effort) > MAX_REASONING_EFFORT_CHARS:
-        raise ValueError(f"思考强度不能超过 {MAX_REASONING_EFFORT_CHARS} 个字符")
-    if not re.fullmatch(REASONING_EFFORT_PATTERN, effort):
-        raise ValueError("思考强度只能包含字母、数字、点、下划线和连字符")
-    return effort
-
-
-#: T25 界面上下文里 selected.type 的白名单（与后端重查表一一对应）。
-CLIENT_SELECTION_TYPES = (
-    "job",
-    "resume",
-    "material",
-    "claim",
-    "knowledge",
-    "tracker",
-    "reminder",
-    "interview_experience",
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
 )
 
+from .assistant_compaction import ContextCompactionStateOut
+from .assistant_message import (  # noqa: F401  (re-export：既有调用方仍走 schemas.assistant)
+    AssistantAttachmentInput,
+    AssistantClientContext,
+    AssistantClientSelection,
+    AssistantMessageCreate,
+)
+from .material import MAX_MATERIAL_TITLE_CHARS
 
-class AssistantClientSelection(BaseModel):
-    """用户选中对象的**结构化标识**：只收 type+id，不收标题/正文（T25）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    type: Literal[
-        "job",
-        "resume",
-        "material",
-        "claim",
-        "knowledge",
-        "tracker",
-        "reminder",
-        "interview_experience",
-    ]
-    id: int = Field(ge=1)
-
-
-class AssistantClientContext(BaseModel):
-    """当前界面上下文（T25）：route/view 也只是线索，标题一律由服务端重查。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    route: str = Field(default="", max_length=160)
-    view: str = Field(default="", max_length=64)
-    selected: AssistantClientSelection | None = None
-
-
-class AssistantMessageCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    content: str = Field(default="", max_length=MAX_ASSISTANT_MESSAGE_CHARS)
-    job_id: int | None = Field(default=None, ge=1)
-    resume_id: int | None = Field(default=None, ge=1)
-    # 保留字段是为了兼容旧版客户端，但现在助手默认读取本地完整个人资料，前端不再提供
-    # 关闭开关。无论旧客户端传 false 还是新客户端省略，都在校验后归一为 True。
-    include_profile: bool = True
-    web_search: bool = False
-    # 写入授权（RF-01）：用户对**本次请求**显式同意助手写库的唯一通道，默认 False
-    # （只读问答，行为与历史版本一致）。True 时写工具直接执行；False 时写工具转为
-    # 待确认提案（REST 端点批准后才执行）。模型文本声称"用户已确认"改变不了它。
-    allow_write: bool = False
-    # T11 数据权限的「读」轴请求级覆盖：None = 沿用全局设置（旧客户端零改动），
-    # True/False = 本次请求覆盖。流式路径每轮工具循环必须认这个覆盖，否则覆盖会被静默忽略。
-    relaxed_mode: bool | None = None
-    compaction_threshold_tokens: int | None = Field(default=None, ge=1, le=2_000_000)
-    # 有思考模式的大模型可以在这里调整推理强度；不支持该参数的服务商会被忽略。
-    # 取值可以自定义（各家档位词汇不同），格式见 `normalize_reasoning_effort`。
-    reasoning_effort: str = Field(default="", max_length=MAX_REASONING_EFFORT_CHARS)
-
-    @field_validator("reasoning_effort")
-    @classmethod
-    def check_reasoning_effort(cls, value: str) -> str:
-        return normalize_reasoning_effort(value)
-
-    # 「引用某条消息追问」：指向同一会话里的某条消息，模型会在引用上下文中作答。
-    quoted_message_id: int | None = Field(default=None, ge=1)
-    attachments: list[AssistantAttachmentInput] = Field(default_factory=list, max_length=4)
-    # T24：本条消息要使用的技能（**消息级**，只作用于这一次发送，发送后前端清空）。
-    # 上限（8 个）由服务层 ``validate_conversation_skill_ids`` 校验并给出中文提示；
-    # 这里只留一个防滥用的硬上限（200 远大于 8）。
-    skill_ids: list[int] = Field(default_factory=list, max_length=200)
-    # 本次请求的界面语言（`zh-CN` / `en-US` 这类 BCP 47 标记）。**前端可选传**：
-    # 不传就是空串，旧客户端零改动。它不是简历输出语言，只服务 #35 数据边界审计的
-    # `language` 一列；权威值仍是用户显式保存的界面语言（`PUT /api/settings/locale`），
-    # 这里只是"用户还没保存过界面语言"时的一次补充。
-    locale: str = Field(default="", max_length=16)
-    # T25 共享应用状态：用户在哪一页、选中了哪条记录。**前端输入不可信**——后端会按
-    # 当前数据集重查对象并取服务端标题（见 api/assistant_client_context.py）。
-    client_context: AssistantClientContext | None = None
-
-    @field_validator("locale")
-    @classmethod
-    def strip_locale(cls, value: str) -> str:
-        # 审计日志按 `language=<值>` 直接 grep，前后的空白会破坏这个契约。
-        return (value or "").strip()
-
-    @model_validator(mode="after")
-    def require_content_or_attachment(self):
-        self.content = self.content.strip()
-        self.include_profile = True
-        if not self.content and not self.attachments:
-            raise ValueError("请输入问题或添加附件")
-        return self
+ConversationSurface = Literal["page", "floating"]
 
 
 AssistantPermissionLevel = Literal["read_only", "read_full", "write_confirm", "write_full"]
@@ -179,6 +51,20 @@ class ChatConversationCreate(BaseModel):
     # 上限由服务层校验（>8 → 422 中文提示，见 services/assistant/assistant_skills.py）。
     # 这里只留一个防滥用的硬上限（200 远大于 8，路由仍会给出中文错误）。
     skill_ids: list[int] = Field(default_factory=list, max_length=200)
+    # #22：草稿态先选好的视角随建会话一起写入（与技能同构）。
+    # 空串 = 通用；白名单校验在服务层（未知 id → 422 中文提示）。不传即默认空，
+    # 老客户端因此完全不受影响（schema 是 extra="forbid"，只增不改）。
+    persona_id: str = Field(default="", max_length=32)
+    # L-12：建会话时直接归入某个分组（空组里的「在此组新建对话」）；空串 = 未分组。
+    # 清洗口径与 ChatConversationUpdate.group_name 一致（折叠空白 + 截断 64）。
+    group_name: str = Field(default="", max_length=64)
+    # L-13：创建即临时对话（不读写助手记忆）；首条消息懒创建时前端从草稿 store 取。
+    memory_off: bool = False
+
+    @field_validator("group_name")
+    @classmethod
+    def group_name_must_be_clean(cls, value: str) -> str:
+        return " ".join(value.split())[:64]
 
 
 class ChatConversationUpdate(BaseModel):
@@ -344,6 +230,8 @@ class ChatMessageOut(BaseModel):
     # 引用的消息 id（被引用消息删除后为 None，但 context.quoted 里仍有快照）。
     quoted_message_id: int | None = None
     attachments: list[ChatAttachmentOut] = Field(default_factory=list)
+    # Q15：默认接口投影会剥离 context.tool_calls[*].result_text 并补 has_result_text=True；
+    # 传 ?with_tool_results=1 时原样保留 result_text 供前端「技术细节」抽屉按需展开。
     context: dict[str, Any] = Field(default_factory=dict)
     # superseded（#13A）：被「重新生成」取代的旧回答。DB 保留、供审计/导出回看，
     # 但会话消息列表与模型历史都会过滤它，所以正常响应里不会出现这个值。
@@ -374,6 +262,18 @@ class ChatConversationBrief(BaseModel):
     message_count: int = 0
     created_at: datetime
     updated_at: datetime
+
+    @field_serializer("updated_at")
+    def _serialize_updated_at(self, value: datetime | None) -> str | None:
+        """对外时间统一带时区（#13）：naive 按 UTC 补齐后再 isoformat。
+
+        已有偏移的时间原样输出，不重复补时区（幂等）；None 透传。
+        """
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value.isoformat()
 
 
 class ChatConversationDetail(ChatConversationBrief):
@@ -462,5 +362,7 @@ class ContextUsageOut(BaseModel):
     # true = 旧消息没有落过用量，这里只有 system / conversation 两桶是估算出来的。
     partial: bool = False
     usage_actual: int | None = None
+    # L-15b：本轮被 MCP 工具声明字符预算挡下、未下发给模型的工具数；0 = 没有被挡。
+    mcp_omitted_tools: int = 0
     # 压缩状态（#10）：null = 这个会话从来没压缩过。
     compaction: ContextCompactionStateOut | None = None

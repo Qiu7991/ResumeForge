@@ -13,6 +13,9 @@
 const applyUi = {
   "applyUi.recordDetail.title": "投递记录详情",
   "applyUi.recordDetail.time": "时间",
+  // T30：「这一条用哪份简历」里外部简历的前缀（队列行 / 详情 / 记录列共用一处）。
+  // 后面固定接「 · 文件名」，与提醒卡（R14）的写法一致，用户不会遇到两种说法。
+  "applyUi.resume.externalTag": "外部",
   "applyUi.recordDetail.taskBatch": "任务 / 批次",
   "applyUi.recordDetail.defaultGreeting": "（默认招呼语）",
   "applyUi.recordDetail.failureDetail": "失败信息（含页面 URL / 标题）",
@@ -150,9 +153,18 @@ const applyUi = {
   "applyUi.loginStatus.button": "登录状态",
   "applyUi.loginStatus.title": "登录状态",
   "applyUi.loginStatus.intro":
-    "投递浏览器、网申浏览器与门户 Cookie 是三处彼此独立的登录态，任何一处掉线都只影响它自己。",
+    "投递浏览器与网申浏览器是两处彼此独立的登录态，任何一处掉线都只影响它自己。",
   "applyUi.loginStatus.probeHint":
     "检测会真的拉起对应浏览器并访问一次站点，所以只在你点的时候才跑。",
+  // 整改 #16：`probeHint` 与 `siteHint` 合成一句（两句都在说"检测怎么跑"）。
+  // 上面两条键保留在语言包里（中英成对，删一条会与 en 侧失配），只是不再渲染。
+  "applyUi.loginStatus.probeAndSiteHint":
+    "检测会打开目标网页，等页面就绪后判断登录状态。网申站点逐项检测。",
+  // 站点表格四列（整改 #16）。
+  "applyUi.loginStatus.column.site": "站点",
+  "applyUi.loginStatus.column.status": "状态",
+  "applyUi.loginStatus.column.checked": "上次检测",
+  "applyUi.loginStatus.column.action": "操作",
   "applyUi.loginStatus.status.ok": "正常",
   "applyUi.loginStatus.status.expired": "已失效",
   "applyUi.loginStatus.status.unknown": "无法判断",
@@ -162,20 +174,36 @@ const applyUi = {
   "applyUi.loginStatus.never": "还没检测过",
   "applyUi.loginStatus.action.check": "检测",
   "applyUi.loginStatus.action.relogin": "重新登录",
+  "applyUi.loginStatus.action.more": "更多来源操作",
   "applyUi.loginStatus.action.checkAll": "全部检测",
   "applyUi.loginStatus.action.paste": "粘贴 Cookie",
   "applyUi.loginStatus.cookiePlaceholder": "粘贴门户 Cookie（留空并保存 = 清除）",
   "applyUi.loginStatus.cookieSave": "保存并复检",
   "applyUi.loginStatus.cookieSaved": "Cookie 已保存并复检",
-  "applyUi.loginStatus.opened": "已在浏览器里打开登录页，登录完关掉窗口再点一次检测",
+  "applyUi.loginStatus.opened": "已打开登录页，登录后点检测",
   "applyUi.loginStatus.rateLimited": "刚检测过，{seconds} 秒后可以再检测",
-  "applyUi.loginStatus.unknownHint": "拿不到登录特征时显示「无法判断」，不会误报成「已失效」。",
-  "applyUi.loginStatus.checkAllHint": "全部检测是**串行**的：同时拉起两个浏览器会互相抢焦点。",
+  "applyUi.loginStatus.unknownHint":
+    "「无法判断」= 页面上没有账号标记，或该站点没有「登录后才可见」的页面。想确认就点「重新登录」登一次再检测。",
+  "applyUi.loginStatus.localOnlyHint": "登录状态只保存在本机；换电脑或重装后需要重新登录。",
+  "applyUi.loginStatus.keepSessionNotice":
+    "本机会话 Cookie 最长续期 {days} 天，实际登录时长由站点决定。换电脑或重装后需重新登录。",
+  // ===== 账号备注（原条目 8 A1）=====
+  "applyUi.loginStatus.accountLabel": "账号备注",
+  "applyUi.loginStatus.accountLabel.empty": "未填写",
+  "applyUi.loginStatus.accountLabel.edit": "编辑账号备注",
+  // 紧凑外观（站点点表格里那条文字按钮）：没填就说「添加备注」，填了就显示备注本身。
+  "applyUi.loginStatus.accountLabel.add": "添加备注",
+  "applyUi.loginStatus.accountLabel.value": "备注：{note}",
+  "applyUi.loginStatus.accountLabel.save": "保存",
+  "applyUi.loginStatus.accountLabel.saved": "已保存账号备注",
+  "applyUi.loginStatus.accountLabel.hint": "你自己填的备注，不会自动跟随账号变化",
+  "applyUi.loginStatus.checkAllHint": "全部检测依次检查投递浏览器和列表中的网申站点。",
   "applyUi.loginStatus.progress": "正在检测 {done}/{total}",
   "applyUi.loginStatus.siteHint": "网申浏览器按站点逐项检测：一个站点掉线不影响其它站点。",
   "applyUi.loginStatus.siteTruncated": "还有 {count} 个站点未列出（按最近使用只显示前 12 个）。",
   "applyUi.loginStatus.site.check": "检测",
   "applyUi.loginStatus.site.relogin": "重新登录",
+  "applyUi.loginStatus.site.more": "更多站点操作",
   "applyUi.loginStatus.noProbe.apply": "先选择一个投递站点，再回来检测。",
   "applyUi.loginStatus.noProbe.webform": "先在网申填表里打开一个网址，再回来检测。",
   "applyUi.loginStatus.noProbe.track": "先配置投递记录页，再回来检测。",

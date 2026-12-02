@@ -31,6 +31,9 @@ from ...schemas.assistant import (
 )
 from .. import trash
 from .assistant_compaction_store import compaction_state_out, load_compaction
+from .assistant_conversation_groups import apply_conversation_group
+from .assistant_message_projection import project_chat_messages
+from .assistant_personas import new_conversation_persona
 from .assistant_skills import (
     PERSONA_SKILL_PREFIX,
     PendingSkillError,
@@ -41,7 +44,6 @@ from .assistant_skills import (
 )
 
 logger = logging.getLogger(__name__)
-
 DEFAULT_TITLE = "新对话"
 WELCOME_TITLE = "开始使用求职助手"
 # 「重新生成」把旧回答标记成 superseded（#13A）：DB 保留，但列表/历史/计数都当它
@@ -74,8 +76,7 @@ def welcome_message() -> str:
         text = _WELCOME_PROMPT_PATH.read_text(encoding="utf-8").strip()
     except OSError:
         text = "你好，我是求职通的求职助手。可以在下方输入框直接提问，或先关联岗位、简历和资料。"
-    # 时间感知：欢迎对话只创建一次，这里是"首次打开的当地时间"——深夜/凌晨创建时
-    # 附一句休息提醒，让投投的开场也知道看时候（与主助手 _local_time_note 同口径）。
+    # 时间感知：欢迎对话只创建一次，这里是"首次打开的当地时间"，附一句休息提醒（与主助手同口径）。
     now = datetime.now().astimezone()
     if now.hour >= 23 or now.hour < 5:
         return f"{text}\n\n对了——现在已经很晚了，忙完这一阵就早点休息。"
@@ -129,17 +130,19 @@ def _to_brief(conversation: ChatConversation, message_count: int = 0) -> ChatCon
 
 def create_conversation(payload: ChatConversationCreate, db: Session) -> ChatConversationBrief:
     title = " ".join(payload.title.split()) or DEFAULT_TITLE
-    # T14：技能先校验（超过 8 个 / id 不存在 → 422），再与会话在同一次 commit 里写入。
-    # 先校验是为了不建出"会话建了、技能没写"的半成品；同事务是为了"创建即带技能"这条
-    # 验收（GET /conversations/{id}/skills 立刻能看到）不依赖第二次请求补写。
+    # T14：技能与视角都在创建前校验（超 8 个 / id 不存在 → 422）；同一次 commit 落库，创建即带技能。
     try:
         validate_conversation_skill_ids(db, payload.skill_ids)
+        persona_id = new_conversation_persona(payload.persona_id, welcome=payload.welcome)
     except PendingSkillError as exc:
-        # #31D/#31F：待验证技能不可启用（新建会话时同样拦）。
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    conversation = ChatConversation(title=title[:120], surface=payload.surface)
+    conversation = ChatConversation(
+        title=title[:120], surface=payload.surface,
+        persona_id=persona_id, memory_off=payload.memory_off,
+    )
+    apply_conversation_group(conversation, payload.group_name, db, payload.surface)
     db.add(conversation)
     db.flush()
     if payload.skill_ids:
@@ -147,14 +150,10 @@ def create_conversation(payload: ChatConversationCreate, db: Session) -> ChatCon
     message_count = 0
     if payload.welcome:
         conversation.title = title[:120] if title != DEFAULT_TITLE else WELCOME_TITLE
-        db.add(
-            ChatMessage(
-                conversation_id=conversation.id,
-                role="assistant",
-                content=welcome_message(),
-                status="complete",
-            )
-        )
+        db.add(ChatMessage(
+            conversation_id=conversation.id, role="assistant",
+            content=welcome_message(), status="complete",
+        ))
         message_count = 1
     db.commit()
     db.refresh(conversation)
@@ -215,6 +214,7 @@ def read_conversation(
     db: Session,
     surface: ConversationSurface = "page",
     message_limit: int = 0,
+    with_tool_results: bool = False,
 ) -> ChatConversationDetail:
     """会话详情；``message_limit > 0`` 时只下发最新 N 条（B5 按需加载）。
 
@@ -257,7 +257,7 @@ def read_conversation(
     compaction_payload = compaction_state_out(load_compaction(db, conversation_id))
     return ChatConversationDetail(
         **brief.model_dump(),
-        messages=[ChatMessageOut.model_validate(row) for row in rows],
+        messages=project_chat_messages(rows, with_tool_results=with_tool_results),
         messages_total=messages_total,
         has_earlier=has_earlier,
         compaction=ContextCompactionStateOut.model_validate(compaction_payload)
@@ -273,6 +273,7 @@ def read_earlier_messages(
     limit: int,
     db: Session,
     surface: ConversationSurface = "page",
+    with_tool_results: bool = False,
 ) -> tuple[list[ChatMessageOut], bool]:
     """取 ``before_id`` 之前（更旧）的最新 ``limit`` 条消息，返回 (消息, 是否还有更早的)。
 
@@ -288,7 +289,7 @@ def read_earlier_messages(
     remaining = query.count()
     rows = query.order_by(ChatMessage.id.desc()).limit(limit).all()
     rows.reverse()
-    return [ChatMessageOut.model_validate(row) for row in rows], remaining > len(rows)
+    return project_chat_messages(rows, with_tool_results=with_tool_results), remaining > len(rows)
 
 
 def conversation_messages(db: Session, conversation_id: int) -> list[ChatMessage]:
@@ -360,13 +361,11 @@ def update_conversation(
         if payload.archived:
             conversation.pinned = False
     if payload.group_name is not None:
-        conversation.group_name = payload.group_name
+        apply_conversation_group(conversation, payload.group_name, db, surface)
     if payload.memory_off is not None:
         # 只切换"以后读不读/写不写"，不动 assistant_memory 里的任何一行。
         conversation.memory_off = payload.memory_off
-    # 标记变化不改变会话的时间排序，取消置顶后仍回到原位置。
-    if payload.title is not None:
-        conversation.updated_at = utcnow()
+    # 本接口只改元数据，任何字段都不更新 updated_at；时间只由消息写入推进（assistant_persistence.py）。
     db.commit()
     db.refresh(conversation)
     count = _message_counts(db, [conversation.id]).get(conversation.id, 0)
@@ -411,15 +410,10 @@ def fork_conversation(
         ]
         if attachment_names:
             content = f"{content}\n\n（原对话附件：{'、'.join(attachment_names)}）".strip()
-        db.add(
-            ChatMessage(
-                conversation_id=conversation.id,
-                role=row.role,
-                content=content,
-                status="complete",
-                model=row.model,
-            )
-        )
+        db.add(ChatMessage(
+            conversation_id=conversation.id, role=row.role, content=content,
+            status="complete", model=row.model,
+        ))
     db.commit()
     db.refresh(conversation)
     return read_conversation(conversation.id, db, _as_surface(source.surface))

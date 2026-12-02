@@ -24,10 +24,6 @@ const apiMocks = vi.hoisted(() => ({
   parseTracks: vi.fn(),
   applyTracks: vi.fn(),
   exportTracks: vi.fn(),
-  getProbeSettings: vi.fn(),
-  probeTracks: vi.fn(),
-  probeDaily: vi.fn(),
-  saveProbeSettings: vi.fn(),
 }));
 
 vi.mock("../api/tracker", () => apiMocks);
@@ -120,7 +116,7 @@ describe("TrackImportModal", () => {
           current_status: "interview",
         },
       ],
-      parse_engine: "local",
+      parse_engine: "ai",
       notes: [],
     });
     apiMocks.applyTracks.mockResolvedValue({
@@ -158,7 +154,7 @@ describe("TrackImportModal", () => {
     };
     apiMocks.parseTracks.mockResolvedValue({
       items: [{ record, action: "created", reason: "新增", current_status: "" }],
-      parse_engine: "local",
+      parse_engine: "ai",
       notes: [],
     });
     apiMocks.applyTracks.mockResolvedValue({ items: [], created: 1, updated: 2, unchanged: 0 });

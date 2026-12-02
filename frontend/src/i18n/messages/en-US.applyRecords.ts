@@ -33,6 +33,9 @@ const applyRecords = {
   "applyRecords.error.retryFailedBatch": "Batch retry failed",
   "applyRecords.error.deleteFailed": "Delete failed",
   "applyRecords.error.batchDeleteFailed": "Batch delete failed, try again",
+  // #36：the record behind the home-page deep link has been deleted.
+  "applyRecords.error.recordMissing": "This application record no longer exists",
+  "applyRecords.error.recordLoadFailed": "Failed to load the application record. Please try again.",
 
   "applyRecords.stale.title": "{count} applications without a reply for 7+ days",
   "applyRecords.stale.body":
@@ -44,8 +47,12 @@ const applyRecords = {
   "applyRecords.stale.done": "Marked {count} applications as in progress",
   "applyRecords.stale.partial": "{ok} recorded, {failed} failed - try again",
   "applyRecords.action.track": "Update progress",
+  "applyRecords.action.viewTrack": "View progress",
   "applyRecords.track.hint":
-    "Records an entry in Job tracker (reused when it already exists), where you can update the stage",
+    "Records an entry in Job tracker (reused when it already exists); this row can then take you there",
+  "applyRecords.track.hintLinked": "Already in Job tracker - open it",
+  "applyRecords.track.view": "View",
+  "applyRecords.track.linked": "In Job tracker",
   "applyRecords.toast.tracked": "Recorded this application in Job tracker",
   "applyRecords.toast.trackUpdated": "Updated this application in Job tracker",
   "applyRecords.error.trackFailed": "Could not record it in Job tracker, try again",

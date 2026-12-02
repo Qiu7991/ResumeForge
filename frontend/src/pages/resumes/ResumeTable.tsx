@@ -4,14 +4,13 @@
  * 受控组件——数据、批量选择、收藏防连点与各入口的打开动作全部由 ResumesPage 经 props
  * 传入（navigate 留页面）；行操作清单（primary/secondary/context）随表格一起下沉。
  */
-import { StarFilled, StarOutlined } from "@ant-design/icons";
 import { Button, Space, Table, Tag, Tooltip, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import type { SortOrder } from "antd/es/table/interface";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { HTMLAttributes } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { RowActions, RowContextMenu, type RowActionItem } from "../../components/common/RowActions";
+import { RowActions, type RowActionItem } from "../../components/common/RowActions";
 import type { BatchSelection } from "../../hooks/useBatchSelection";
 import { useToast } from "../../hooks/useToast";
 import { RESUME_ENHANCEMENT_LEVELS, enhancementLevelDescriptionKey } from "../../config";
@@ -27,64 +26,22 @@ import {
   type ResumeSortState,
 } from "../../utils/resumeSort";
 import { copyMenuFor } from "./resumeRowCopyActions";
+import { buildFavoriteColumn } from "./resumeFavoriteColumn";
+import FavoritePendingProvider from "./FavoritePendingProvider";
+import SelectionModeProvider from "./SelectionModeProvider";
 import {
   batchSelectAction,
   primaryActionsFor,
   secondaryActionsFor,
   type RowActionDeps,
 } from "./resumeTableActions";
-
-interface ContextMenuRowProps extends HTMLAttributes<HTMLTableRowElement> {
-  record?: ResumeBrief;
-  /** 批量选择模式下右键菜单收起，与行内操作保持一致。 */
-  selecting: boolean;
-  /** 进入多选模式（「批量选择」菜单项的动作），页面传入的 useCallback 稳定引用。 */
-  enterSelecting: () => void;
-  /** 多选态的整行右键菜单：与工具条的「批量操作」下拉同一组动作。 */
-  batchActions: RowActionItem[];
-  deps: RowActionDeps;
-}
-
-/** 带右键菜单的表格行：props 全是稳定引用（antd 的 tr 属性 + record + deps），
- * 用 React.memo 让页面级 state 变化不触发整表行级重渲染。 */
-const ContextMenuRow = memo(function ContextMenuRow({
-  record,
-  selecting,
-  enterSelecting,
-  batchActions,
-  deps,
-  ...rest
-}: ContextMenuRowProps) {
-  // 必须在提前 return 之前调用（Hook 顺序），`record` 为空时用不上也无妨。
-  const toast = useToast();
-  useLocale();
-  if (!record) return <tr {...rest} />;
-  // 「复制」子菜单：右键与行内「⋯」共用同一个 builder，字段与提示完全一致。
-  const copyMenu = copyMenuFor(record, toast);
-  return (
-    <RowContextMenu
-      items={
-        selecting
-          ? batchActions
-          : [
-              batchSelectAction(enterSelecting),
-              ...primaryActionsFor(record, deps),
-              // 把标题 / 目标岗位 / 公司 / 备注 / 整行拿出去（贴招聘表单、发内推、粘进表格）。
-              copyMenu,
-              ...secondaryActionsFor(record, deps),
-            ]
-      }
-    >
-      <tr {...rest} />
-    </RowContextMenu>
-  );
-});
+import ContextMenuRow from "./resumeTableRow";
 
 interface Props {
   data: Page<ResumeBrief> | undefined;
   loading: boolean;
   batch: BatchSelection<number>;
-  favoriteResumeId: number | null;
+  pendingFavoriteIds: ReadonlySet<number>;
   page: number;
   setPage: Dispatch<SetStateAction<number>>;
   pageSize: number;
@@ -113,7 +70,7 @@ export default function ResumeTable({
   data,
   loading,
   batch,
-  favoriteResumeId,
+  pendingFavoriteIds,
   page,
   setPage,
   pageSize,
@@ -170,6 +127,8 @@ export default function ResumeTable({
       setDiffResult,
       toggleFavorite,
       remove,
+      // 岗位跳转（R25）：岗位名是纯文本，去岗位广场只走右键/「⋯」里的 `open_job`。
+      openJob: (jobId: number) => navigate(`/jobs?job_id=${jobId}`),
     }),
     [
       setPreviewId,
@@ -182,11 +141,30 @@ export default function ResumeTable({
       setDiffResult,
       toggleFavorite,
       remove,
+      navigate,
     ],
   );
 
   const primaryActions = (record: ResumeBrief): RowActionItem[] =>
     primaryActionsFor(record, actionDeps);
+
+  /**
+   * 「批量选择」的完整语义：进多选 + 把点中的那一行勾上。
+   *
+   * 这一项只出现在具体某一行的右键/「⋯」里，所以它永远有一个"主语"。进去之后那一行
+   * 还空着，用户下一步只能自己再找一遍刚才那一行——折叠表的版本行同理（R3 的验收
+   * 口径就是"点击后该 id 在 selectedIds"），三处（平铺 / 折叠 / 卡片）保持同一行为。
+   *
+   * 引用稳定（`batch` 的两个动作都是 useCallback）：行组件是 memo 化的，每次渲染换一个
+   * 新函数会让整表行级重渲染。
+   */
+  const enterSelectingRow = useCallback(
+    (id: number) => {
+      batch.enterSelecting();
+      batch.selectPage([id], true);
+    },
+    [batch.enterSelecting, batch.selectPage],
+  );
 
   /** rowKey → record：行渲染 O(1) 取值，替代对 items 的逐条 find（O(n²)）。 */
   const itemsByRowKey = useMemo(() => {
@@ -206,44 +184,8 @@ export default function ResumeTable({
   const sortTooltip = (label: string) => ({ title: t("resumes.list.sort", { label }) });
 
   const columns: TableColumnsType<ResumeBrief> = [
-    {
-      title: t("resumes.list.column.favorite"),
-      key: "favorite",
-      width: 64,
-      align: "center",
-      render: (_, record) => (
-        <Tooltip
-          title={record.favorite ? t("resumes.list.unfavorite") : t("resumes.list.favoriteAdd")}
-        >
-          <Button
-            type="text"
-            aria-label={
-              record.favorite ? t("resumes.list.favoriteRemove") : t("resumes.list.favoriteAdd")
-            }
-            loading={favoriteResumeId === record.id}
-            // 选择模式下星标一并禁用（条目 01）：单条收藏与"对所选批量操作"是两条语义，
-            // 勾选态下还能点星标，用户会以为收藏作用于选中的那一批。
-            disabled={favoriteResumeId !== null || batch.selecting}
-            icon={
-              record.favorite ? (
-                <StarFilled
-                  style={{
-                    // 禁用态不保留强调色：按钮变灰、星还是金黄色，看着仍然像可以点。
-                    color:
-                      favoriteResumeId !== null || batch.selecting
-                        ? undefined
-                        : "var(--rf-favorite)",
-                  }}
-                />
-              ) : (
-                <StarOutlined />
-              )
-            }
-            onClick={() => void toggleFavorite(record)}
-          />
-        </Tooltip>
-      ),
-    },
+    // 收藏列走共享定义（#15）：列宽 48、居中、零内边距、按钮本体都与折叠表同一份。
+    buildFavoriteColumn<ResumeBrief>((record) => record),
     {
       title: t("resumes.list.column.title"),
       dataIndex: "title",
@@ -279,18 +221,17 @@ export default function ResumeTable({
       sortDirections: sortDirectionsFor("job"),
       showSorterTooltip: sortTooltip(t("resumes.list.column.job")),
       ellipsis: { showTitle: false },
+      /**
+       * 岗位名是**纯文本**（R25）。原来是 `Button type="link"` 套着蓝 Tag → `/jobs?job_id=N`：
+       * 想看清岗位名叫什么的人点一下就整页被带走，而岗位名本身是个标签、不像链接。
+       * 跳转没有消失，它在右键/「⋯」菜单里（`secondaryActionsFor` 的 `open_job`）。
+       */
       render: (_, record) => (
         <Space wrap size={[4, 4]}>
           {record.job_id ? (
-            <Button
-              type="link"
-              className="table-text-link"
-              onClick={() => navigate(`/jobs?job_id=${record.job_id}`)}
-            >
-              <Tag color="blue" className="resume-job-tag">
-                {record.job_title || "-"}
-              </Tag>
-            </Button>
+            <Tag color="blue" className="resume-job-tag">
+              {record.job_title || "-"}
+            </Tag>
           ) : (
             // 无岗位记录的 job_title 存的是求职意向，不能当岗位名显示，
             // 否则通用简历看起来就是一份岗位简历。
@@ -399,7 +340,7 @@ export default function ResumeTable({
         <RowActions
           primary={primaryActions(record)}
           more={[
-            batchSelectAction(batch.enterSelecting),
+            batchSelectAction(() => enterSelectingRow(record.id)),
             // 行内「⋯」也要能复制：只在右键里的话，不知道能右键的人永远找不到。
             copyMenuFor(record, toast),
             ...secondaryActionsFor(record, actionDeps),
@@ -412,60 +353,82 @@ export default function ResumeTable({
 
   return (
     <div ref={tableWrapRef}>
-      <Table
-        rowKey="id"
-        // 10 列宽度之和 = 64+220+200+100+150+180+110+160+160+150 = 1494。
-        // 必须写 ≥ 各列之和：写小了会把 220 的标题列与 180 的备注列**压扁**（不是横滚）。
-        scroll={{ x: 1494 }}
-        columns={columns}
-        dataSource={data?.items ?? []}
-        loading={loading}
-        rowSelection={
-          batch.selecting
-            ? {
-                selectedRowKeys: [...batch.selectedIds],
-                onChange: (keys) => batch.setSelected(keys as number[]),
-              }
-            : undefined
-        }
-        components={{
-          body: {
-            // 整行右键即可重命名、收藏或删除，不必先找到右侧的按钮。
-            // record 用 Map 以 rowKey 查找（列表里逐条 find 是 O(n²)），行组件 memo 化。
-            row: (props: HTMLAttributes<HTMLTableRowElement>) => {
-              const rowKey = String((props as { "data-row-key"?: string })["data-row-key"] ?? "");
-              return (
-                <ContextMenuRow
-                  {...props}
-                  record={itemsByRowKey.get(rowKey)}
-                  selecting={batch.selecting}
-                  enterSelecting={batch.enterSelecting}
-                  batchActions={batchActions}
-                  deps={actionDeps}
-                />
-              );
-            },
-          },
-        }}
-        pagination={{
-          current: page,
-          pageSize,
-          total: data?.total ?? 0,
-          showSizeChanger: true,
-          showTotal: (total) => t("resumes.list.total", { total }),
-          onChange: (nextPage, nextPageSize) => {
-            setPage(nextPage);
-            setPageSize(nextPageSize);
-          },
-        }}
-        // 排序交给服务端：只把"排序动作"翻译成页面状态，翻页/筛选各走各的。
-        onChange={(_pagination, _filters, sorter, extra) => {
-          if (extra.action !== "sort") return;
-          const active = Array.isArray(sorter) ? sorter[0] : sorter;
-          const columnKey = String(active?.columnKey ?? active?.field ?? "");
-          onSortChange(nextSortState(columnKey, active?.order as SortOrder | null | undefined));
-        }}
-      />
+      <FavoritePendingProvider pendingIds={pendingFavoriteIds} onToggle={toggleFavorite}>
+        <SelectionModeProvider selecting={batch.selecting}>
+          <Table
+            rowKey="id"
+            // 10 列宽度之和 = 48+220+200+100+150+180+110+160+160+150 = 1478（#15 收藏列 64 → 48）。
+            // 必须写 ≥ 各列之和：写小了会把 220 的标题列与 180 的备注列**压扁**（不是横滚）。
+            scroll={{ x: 1478 }}
+            columns={columns}
+            dataSource={data?.items ?? []}
+            loading={loading}
+            rowSelection={
+              batch.selecting
+                ? {
+                    /**
+                     * 跨页勾选不丢（R4，真 bug）：`onChange` 只回传 dataSource 里存在的 key，
+                     * 用它做 `setSelected(keys)` 会在翻页后把别的页的选区整批扔掉
+                     * （探针：selectedRowKeys=[1,2,3]、本页只有 [1,2]，取消 1 号 → 回传 [2]）。
+                     * `preserveSelectedRowKeys` 保住 antd 内部状态，真正干活的是下面两个
+                     * **增量**回调：它们只说"哪一行、变勾还是变不勾"，合并交给 `selectPage`。
+                     */
+                    preserveSelectedRowKeys: true,
+                    selectedRowKeys: [...batch.selectedIds],
+                    onSelect: (record, selected) => batch.selectPage([record.id], selected),
+                    onSelectAll: (selected, _rows, changeRows) => {
+                      // 取消全选清整页：半选的条目不在 `changeRows` 里，只清它就会留残局。
+                      const targets = selected ? changeRows : (data?.items ?? []);
+                      batch.selectPage(
+                        targets.map((item) => item.id),
+                        selected,
+                      );
+                    },
+                  }
+                : undefined
+            }
+            components={{
+              body: {
+                // 整行右键即可重命名、收藏或删除，不必先找到右侧的按钮。
+                // record 用 Map 以 rowKey 查找（列表里逐条 find 是 O(n²)），行组件 memo 化。
+                row: (props: HTMLAttributes<HTMLTableRowElement>) => {
+                  const rowKey = String(
+                    (props as { "data-row-key"?: string })["data-row-key"] ?? "",
+                  );
+                  return (
+                    <ContextMenuRow
+                      {...props}
+                      record={itemsByRowKey.get(rowKey)}
+                      selecting={batch.selecting}
+                      enterSelecting={enterSelectingRow}
+                      batchActions={batchActions}
+                      deps={actionDeps}
+                    />
+                  );
+                },
+              },
+            }}
+            pagination={{
+              current: page,
+              pageSize,
+              total: data?.total ?? 0,
+              showSizeChanger: true,
+              showTotal: (total) => t("resumes.list.total", { total }),
+              onChange: (nextPage, nextPageSize) => {
+                setPage(nextPage);
+                setPageSize(nextPageSize);
+              },
+            }}
+            // 排序交给服务端：只把"排序动作"翻译成页面状态，翻页/筛选各走各的。
+            onChange={(_pagination, _filters, sorter, extra) => {
+              if (extra.action !== "sort") return;
+              const active = Array.isArray(sorter) ? sorter[0] : sorter;
+              const columnKey = String(active?.columnKey ?? active?.field ?? "");
+              onSortChange(nextSortState(columnKey, active?.order as SortOrder | null | undefined));
+            }}
+          />
+        </SelectionModeProvider>
+      </FavoritePendingProvider>
     </div>
   );
 }

@@ -1,0 +1,205 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* 「事件行」（整改 #13）：页头通知中心与启动提醒弹窗共用的一行。
+ *
+ * 2026-11-27 整改 #01：动作组从副行提到行级操作列；箭头按条件放（有动作 → 操作列末位，
+ * 无动作 → 标题行内）。
+ *
+ * 2026-11-26 用户第二次拍板后是**纯文字行**：
+ * - 没有左缘色条（任何状态下都不出现）：这里没有 ::before / border-left / inset 阴影；
+ * - 没有图标槽：类型靠标题文字区分；
+ * - 状态只由字重（未读 600）、未读圆点与「逾期 N 天」红字表达。
+ * EventRow.test.tsx 会读这份文件，断言左侧装饰那三种写法一个都不存在。 */
+
+.rf-event-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 4px;
+  color: inherit;
+  border-bottom: 1px solid var(--rf-border-subtle);
+  border-radius: 6px;
+  outline: none;
+}
+
+.rf-event-row:last-child {
+  border-bottom: 0;
+}
+
+/* hover 只换整行底色：不加左边框、不加阴影（否则又会读成"左侧色条"）。
+   #f7f9fc ≈ 白底上 3.5% 的信息蓝，与设计给的色值同色系；用 color-mix 是为了
+   深色模式自动跟着底色走，而不是把一块浅蓝固定在深底上。 */
+.rf-event-row.is-clickable {
+  cursor: pointer;
+}
+
+.rf-event-row.is-clickable:hover,
+.rf-event-row.is-clickable:focus-within {
+  background: color-mix(in srgb, var(--rf-info) 3.5%, var(--rf-surface));
+}
+
+/* 键盘焦点环落在标题按钮上（不是整行）：它才是那个可聚焦的交互元素。 */
+.rf-event-open {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rf-event-open:focus-visible {
+  outline: 2px solid var(--rf-info);
+  outline-offset: 1px;
+}
+
+.rf-event-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 标题行：未读圆点 + 单行省略的标题 + 行尾箭头（无动作行时）。
+   标题文字吃掉剩余宽度，箭头因此贴在标题行（= 行内容）右缘。 */
+.rf-event-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  color: var(--rf-text-body);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.rf-event-row.is-unread .rf-event-title {
+  font-weight: 600;
+}
+
+.rf-event-title-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 未读标记：标题前 6px 品牌色圆点（已读时整段不渲染）。 */
+.rf-event-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  background: var(--rf-brand);
+  border-radius: 50%;
+}
+
+/* 副行：相对时间 / 说明在左，逾期红字在右。12px 三级灰——「已自动跳过」是信息不是错误，
+   红色语义只留给「逾期 N 天」。动作组已提到行级操作列，不再占副行宽度。 */
+.rf-event-subline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--rf-text-tertiary);
+  font-size: 12px;
+}
+
+.rf-event-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rf-event-overdue {
+  flex: 0 0 auto;
+  color: var(--rf-danger);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 右缘侧槽（Q10）：逾期红字与行级操作列叠放在同一网格单元格右下角，
+   默认态显示逾期红字、隐藏动作组；悬停/焦点进入行内时原位淡入动作组取代逾期文案，
+   避免行宽/行高跳动。无动作行不渲染此槽位，箭头与逾期保持旧布局不变。 */
+.rf-event-side {
+  display: grid;
+  justify-items: end;
+  align-items: end;
+  align-self: end;
+  flex: none;
+}
+
+.rf-event-side > * {
+  grid-area: 1 / 1;
+}
+
+/* 行级操作列：按钮间距 4px。
+   默认收起（opacity 0 + pointer-events: none）：hover / 键盘聚焦到行内 / 触屏（无 hover）时可见。
+   这条收起规则只挂在 `.has-actions` / `.rf-event-side` 下——通知中心行没有操作列，
+   箭头是唯一可点提示，不能被动作的隐藏规则连带藏掉。 */
+.rf-event-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.rf-event-side .rf-event-overdue {
+  opacity: 1;
+  transition: opacity 0.15s ease;
+}
+
+.rf-event-side .rf-event-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.rf-event-row.has-actions:hover .rf-event-side .rf-event-overdue,
+.rf-event-row.has-actions:focus-within .rf-event-side .rf-event-overdue {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rf-event-row.has-actions:hover .rf-event-side .rf-event-actions,
+.rf-event-row.has-actions:focus-within .rf-event-side .rf-event-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .rf-event-side .rf-event-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .rf-event-side .rf-event-overdue {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* 右缘箭头：低对比常驻，hover 变深——这是"能点"的唯一视觉承诺。
+   不用品牌色：这一页有六条一样的行，箭头亮起来会抢标题。
+   有动作行时箭头排在操作列末位并与侧槽贴底对齐；无动作行时在标题行内。 */
+.rf-event-arrow {
+  flex: 0 0 auto;
+  align-self: center;
+  color: #ccd4df;
+  font-size: 16px;
+  line-height: 20px;
+  transition: color 0.15s ease;
+}
+
+.rf-event-row.has-actions .rf-event-arrow {
+  align-self: end;
+}
+
+.rf-event-row.is-clickable:hover .rf-event-arrow,
+.rf-event-row.is-clickable:focus-within .rf-event-arrow {
+  color: #8a94a6;
+}

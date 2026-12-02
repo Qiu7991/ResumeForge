@@ -95,6 +95,7 @@ const interviewPage = {
   "interviewPage.setup.resumePlaceholderNoJob": "先选关联岗位，再来挑简历",
   "interviewPage.setup.resumeRequired": "请选择关联简历",
   "interviewPage.setup.scopeHint": "面试官只会看到你选定的这两份材料，其它资料不会进入面试。",
+  "interviewPage.setup.scopeHintAria": "岗位材料说明",
   "interviewPage.setup.typeLabel": "面试类型",
   "interviewPage.setup.difficultyLabel": "难度",
   "interviewPage.setup.styleLabel": "面试官风格",
@@ -107,6 +108,7 @@ const interviewPage = {
   "interviewPage.setup.roundsRequired": "轮数需在 3–12 之间",
   "interviewPage.setup.roundsExtra":
     "「自动」由面试官按你的表现决定何时收尾；「指定轮数」由你定 3–12 轮。",
+  "interviewPage.setup.roundsHintAria": "轮数说明",
   "interviewPage.setup.focusLabel": "考察重点（选填）",
   "interviewPage.setup.focusExtra": "例如：用户增长、跨部门协作、成本控制",
   "interviewPage.setup.focusPlaceholder": "留空则按面试类型通用考察",
@@ -193,8 +195,13 @@ const interviewPage = {
   "interviewPage.setup.resumeGroup.external": "外部简历（上传的）",
   // 没有正文的外部简历在下拉里就禁用（方案 25C）：短标记给选项文案，长句子给悬停提示。
   "interviewPage.setup.resumeNoTextBadge": "无正文",
-  "interviewPage.setup.resumeNoText": "这份简历没有提取到文字，请上传原件",
-  // 外部简历按岗位只打标签、不过滤（方案 25D）：列表接口没有 job_id 参数。
+  "interviewPage.setup.resumeNoText":
+    "这份没有提取到正文（多为扫描件），进不了面试：到简历中心打开它，做一次文本检查或补录正文后再来选",
+  // 同上，但**常驻可见**：禁用项只有悬停才出提示，而"灰的为什么点不了"是每个扫描件都会撞上的问题。
+  "interviewPage.setup.resumeNoTextHelp":
+    "灰掉的那几份没有正文（多为扫描件）：先在简历中心为它做文本检查或补录正文，就能用于模拟面试。",
+  "interviewPage.setup.resumeNoTextAria": "简历材料说明",
+  // 外部简历跨岗位可见：命中当前岗位的项只加「关联此岗位」标签，不过滤（方案 25D）。
   "interviewPage.setup.resumeJobTag": "关联此岗位",
   // 「当前材料」：选完外部简历后下拉是空的（材料走"导入文件"那一侧），必须显式说清现在用的是哪份。
   "interviewPage.setup.currentMaterial.record": "当前材料：本应用的简历《{name}》",

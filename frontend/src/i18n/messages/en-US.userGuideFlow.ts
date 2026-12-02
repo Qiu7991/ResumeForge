@@ -13,7 +13,7 @@ const userGuideFlow = {
   "userGuideFlow.resume.step1.title": "Build a Resume",
   "userGuideFlow.resume.step1.heading": "Generate for a Job, or write a general one",
   "userGuideFlow.resume.step1.description":
-    "Enter the Resume flow from a Job, preview it, change just the spot you clicked or rewrite broadly with “Manual editing”, then keep a history record and export.",
+    "Enter the Resume flow from a Job, preview it, change just the spot you clicked or rewrite broadly with “Manual editing”, then keep a history record and export. The same center also holds Resumes made elsewhere: open the original or extracted text, read Job-tailored suggestions, recognize text from scanned files into a new version, and clean up old revisions in the history list.",
   "userGuideFlow.resume.step1.point1.lead": "Three ways in",
   "userGuideFlow.resume.step1.point1.text":
     "“AI generate” in this page's header is not tied to a Job and produces a general Resume (it takes the sections in the Current Plan, without filtering by direction); “New Resume” is the hand-written entry pre-filled from the Current Plan, and its tabs show only that Plan's sections; AI generation entered from a Job detail filters the Profile by that Job and lets you choose how much polish to apply.",
@@ -34,7 +34,7 @@ const userGuideFlow = {
     "The dialog shows a stage bar — “Organize material → Select material → Call the model → Validate and repair → Done” — and a live “N characters received” count. There is no percentage, because the model emits text token by token and the total length is unknown.",
   "userGuideFlow.resume.step1.point7.lead": "You can close the dialog",
   "userGuideFlow.resume.step1.point7.text":
-    "Close it while generating and the task continues in the background; when it finishes a “Resume generated” notification opens the result directly. Only “Cancel generation” really stops it, and a cancelled run saves no half-finished output.",
+    "Generation continues after you close the dialog. Select the task name in the top task bar or Background tasks to return to its page and view progress. The completion notification opens the result.",
   "userGuideFlow.resume.step1.point8.lead": "Length and font size",
   "userGuideFlow.resume.step1.point8.text":
     "Before generating you can pick a maximum length (1–3 A4 pages) and a font size (5–18px in 0.1px steps; below 8px you are warned it may not print legibly), defaulting to one page at the standard size; “Font” next to it picks a downloaded or imported font for this Resume (the built-in Source Han Sans must be downloaded in Settings first).",
@@ -109,7 +109,7 @@ const userGuideFlow = {
     "In “Manual editing”, **select the text to change → right-click → “AI polish”**: write the instruction → generate → the result is shown first, and only “Replace selection” writes it back; only the selected passage is sent to the model. Close it if you do not like the result — the original text stays untouched.",
   "userGuideFlow.resume.step1.point30.lead": "You are told when it's done",
   "userGuideFlow.resume.step1.point30.text":
-    "Tasks that wait on a model — Resume generation, Job reading, match analysis, Job improvement suggestions — explain themselves before starting and offer “Continue in background” while running, so closing the window still finishes (suggestions can be cancelled at any time); at the end **a dialog and a chime** tell you (the sound can be turned off in Settings → Updates & help → Reminders and sounds).",
+    "Tasks that wait on a model — Resume generation, Job reading, match analysis, Job improvement suggestions — explain themselves before starting and offer “Continue in background” while running, so closing the window still finishes (suggestions can be cancelled at any time); at the end **a dialog and a chime** tell you (the sound can be turned off in Settings → Notifications).",
   "userGuideFlow.resume.step1.point31.lead": "Writing boost",
   "userGuideFlow.resume.step1.point31.text":
     "While editing a Resume, **select a passage → right-click → “Writing boost”**: STAR quantification, a phrasing generator (Resume / STAR / spoken versions), multi-style polishing and Chinese-English translation. The result **writes back into the passage you selected** (where right-clicking lands on a non-editable spot the action becomes “Copy”); you can also compare any two Resumes with “Version comparison” (purely local, no model call).",
@@ -151,7 +151,7 @@ const userGuideFlow = {
     "Each delivery record can **download its archive**; “Delivery archive” in the Resume center can also find historical records by title, company and source after the original Resume is deleted. Files are regenerated from the frozen content and parameters, so they may differ slightly — the UI says so and shows a historical fingerprint.",
   "userGuideFlow.resume.step1.point44.lead": "Batch selection",
   "userGuideFlow.resume.step1.point44.text":
-    "**Right-click** an item in lists such as the Resume center, Candidate Jobs, assistant conversations or messages, past interviews, deep dives, reminders, question banks, fill records, knowledge base, material library, Fact ledger, interview experiences, referrals and Apply record details, and choose “Batch select” to multi-select; one confirmation deletes them all (they go to Trash and can be restored).",
+    "**Right-click** an item in lists such as the Resume center, Candidate Jobs, assistant conversations or messages, past interviews, deep dives, reminders, question banks, fill records, knowledge base, material library, Fact ledger, interview experiences, referrals and Apply record details, and choose “Batch select” to multi-select; one confirmation deletes them all (they go to Trash and can be restored). The Resume center also keeps a “Select several” button above the list; selecting no longer makes the table jump, and favoriting only disables the star you clicked.",
   "userGuideFlow.resume.step1.actionLabel": "Open the Resume center",
   // ── Step 1 · Job assistant (assistantSteps.ts) ──
   "userGuideFlow.assistant.step1.title": "Job assistant",
@@ -196,10 +196,13 @@ const userGuideFlow = {
     "The “⋮” on a conversation in the left list (or a right-click) renames it, pins it, copies a share link, continues it in a new conversation, archives or deletes it, and exports it as Markdown or saves it to the material library.",
   "userGuideFlow.assistant.step1.point13.lead": "Messages",
   "userGuideFlow.assistant.step1.point13.text":
-    "Right-click any message to open the menu: quote (and keep asking with it), copy (always the full text), regenerate (last assistant answer only) and delete all live there — there is no action bar under the message any more. Long answers collapse automatically — click “Show full text” to read everything; to delete several at once, right-click any message, choose “Batch select”, tick them and click “Delete selected”.",
+    "Right-click any message for quote, copy, edit, regenerate or delete; a failed answer offers “Retry”. While answering, Enter queues up to 3, stopping keeps the queue.",
   "userGuideFlow.assistant.step1.point14.lead": "Thinking",
   "userGuideFlow.assistant.step1.point14.text":
     "Models with a thinking mode let you set “Thinking effort” on the right of the input; when it is on, a collapsed “Thinking process” appears below the reply. The current **model name (read-only)** is also shown left of the send button: hover it to see the record name and “switch at the top”; use the header dropdown to change models and this label follows.",
+  "userGuideFlow.assistant.step1.point15.lead": "Multi-step tasks",
+  "userGuideFlow.assistant.step1.point15.text":
+    "When it batch-rewrites a resume or reviews a job, it first lists the steps and estimated model calls; before writing it stops at “Waiting for you”, shows each before/after pair, and writes only once after you confirm. Panel reviews stay under “Finished” on the assistant page so you can reopen the report anytime.",
   "userGuideFlow.assistant.step1.actionLabel": "Open the Job assistant",
   // ── Step 2 · Material library, knowledge base and Workbench (assistantSteps.ts) ──
   "userGuideFlow.assistant.step2.title": "Material library, knowledge base and Workbench",
@@ -227,13 +230,16 @@ const userGuideFlow = {
     "The “⋮” on the right of an assistant conversation exports it as Markdown or saves the whole conversation to the material library in one click.",
   "userGuideFlow.assistant.step2.point7.lead": "Skills",
   "userGuideFlow.assistant.step2.point7.text":
-    "A “Skill” in the Workbench is a prompt plus optional knowledge files; create, edit and import them here. **Enabling moved into the conversation** (it applies to that conversation only; a new conversation starts with none; at most 8). Prompts are capped at 4,000 characters, and knowledge files at 10 files / 20,000 characters each / 60,000 characters in total.",
+    "A “Skill” in the Workbench is a prompt plus optional knowledge files; create, edit and import them here. **Enabling moved into the conversation** (it applies to that conversation only; a new conversation starts with none; at most 8). Prompts are capped at 12,000 characters, and knowledge files at 30 files / 20,000 characters each / 60,000 characters in total.",
   "userGuideFlow.assistant.step2.point8.lead": "Layout presets",
   "userGuideFlow.assistant.step2.point8.text":
     "The Workbench's “Layout presets” lists the built-in presets; “Custom preset” only asks for parameters (line height, page margins, block spacing, accent color) — no code; this is the fastest way to squeeze into one page. The entry points for custom templates and importing HTML are gone, and existing templates still render as they are.",
   "userGuideFlow.assistant.step2.point9.lead": "Let the assistant build one",
   "userGuideFlow.assistant.step2.point9.text":
     "The layout preset page has “Ask the Job assistant to build one”, so the assistant can create or edit a **preset** — you still save it in the Workbench; the assistant changes only the parameters you mention and cannot clear ones you already set.",
+  "userGuideFlow.assistant.step2.point10.lead": "Overview, quiz, review",
+  "userGuideFlow.assistant.step2.point10.text":
+    "The header's “Interview overview” sums up research, interview reviews, Q&A and follow-ups per company on one printable page; “Quiz yourself” flips through Q&A cards. The detail dialog marks whether the source still exists (Source to add / Source deleted); the “Review queue” reviews entries one by one as Remember it / Needs rewrite / Skip.",
   "userGuideFlow.assistant.step2.actionLabel": "Open the material library",
   // ── Step 1 · Backup and updates (dataBackupSteps.ts) ──
   "userGuideFlow.dataBackup.step1.title": "Backup and updates",
@@ -263,7 +269,7 @@ const userGuideFlow = {
     "At the bottom of Settings → Data & storage you can see how much disk each part of the data directory uses; database snapshots left in backups/ during a migration are listed too — unwanted ones can be moved, one by one and after confirmation, into a recycle folder inside the local data directory, where the file manager can always find them again. The system never cleans them up automatically.",
   "userGuideFlow.dataBackup.step1.point8.lead": "API keys",
   "userGuideFlow.dataBackup.step1.point8.text":
-    "A backup includes model API keys by default; clear “Include model API keys in the backup” before exporting if you do not want them; after restoring, test the connection in the model settings; backups from older versions still import, and a new package with keys / fonts (formats 5 and 6) warns older versions to upgrade — export and import within the same major version when migrating.",
+    "A backup includes model API keys by default; clear “Include model API keys in the backup” before exporting if you do not want them; after restoring, test the connection in the model settings; backups from older versions still import, and a new package with keys / fonts (formats 6 and 7) warns older versions to upgrade — export and import within the same major version when migrating.",
   "userGuideFlow.dataBackup.step1.point9.lead": "Trim the sidebar",
   "userGuideFlow.dataBackup.step1.point9.text":
     "Settings → Appearance & language → “Interface and navigation” turns off sidebar modules you do not use, and “Restore default display” undoes it in one click; hiding only folds the entry away. The same group also holds a “Desktop tray icon” switch (off by default; off follows the in-app theme) and “Start when you sign in” (reads the system startup entry and greys out when it cannot).",

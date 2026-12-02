@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* 页头通知中心（CR-25）：铃铛 + 下拉列表。与后台任务面板同一形态（320–360px 浮层），
+   所以排布逻辑放在这里而不是组件内联：浮层宽度、行高、分组标题都需要与页头其它入口一致。 */
+
+.notification-bell-button {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 8px;
+}
+
+/* 铃铛是线性图标（整改 #14），18px 与页头其它图标同族：原先自绘的 16px 实心 path
+   比旁边几个线性图标重一档，红角标压上去也显得"角标直径 ≈ 铃铛宽度"。 */
+.notification-bell-button .notification-bell-icon {
+  font-size: 18px;
+}
+
+.notification-panel {
+  width: 340px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.notification-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rf-border-subtle);
+}
+
+.notification-panel-state {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0;
+}
+
+.notification-group-title {
+  padding: 8px 0 4px;
+  color: var(--rf-text-tertiary);
+  font-size: 12px;
+}
+
+/* 条目行（整改 #13）：通知中心与启动提醒弹窗共用「事件行」
+   （components/common/EventRow + event-row.css）。原先这里那套 `.notification-row*`
+   （flex 行 + 未读圆点 + 灰副行）已经搬到共用组件，继续留一份会变成"第二处排版实现"。
+   本文件只保留浮层本身与分组标题。 */
+
+.notification-panel-list {
+  display: flex;
+  flex-direction: column;
+}

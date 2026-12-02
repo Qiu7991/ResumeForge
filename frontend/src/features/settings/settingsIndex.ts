@@ -2,7 +2,7 @@
 /**
  * 设置项的**搜索索引**：卡片标题 + 分组名 + 少量口头词别名。
  *
- * 为什么单独一张表：35 张卡分布在十组里，用户找"音色"时不会先记住它在「语音与面试」；
+ * 为什么单独一张表：36 张卡分布在十一组里，用户找"音色"时不会先记住它在「语音与面试」；
  * 索引是唯一能搜到它的地方。表是纯数据，匹配逻辑是纯函数，两者都不碰 DOM。
  *
  * 别名的口径：**只给标题里没有用户口头词的卡**（目前 10 张）。标题已经含"搜索""记忆"
@@ -119,9 +119,13 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: "privacy", section: "backup", titleKey: "settingsUi.privacy.title" },
   // 更新与帮助
   { id: "update", section: "about", titleKey: "update.card.title" },
-  { id: "announcement", section: "about", titleKey: "announcement.settings.title" },
+  // R20：原有一条 `{ id: "announcement" }`（独立的「公告提醒」卡）。那个开关已并进
+  // 「软件更新」卡，页面上不再有独立的一张卡，索引项留着就会"选中后跳到空白"。
+  // 搜「更新」仍能命中上面这一条，开关就在那张卡里。
   { id: "diagnostics", section: "about", titleKey: "settingsUi.help.title" },
   { id: "reminders", section: "about", titleKey: "settingsUi.reminderPopup.title" },
+  // 通知（CR-29）
+  { id: "notifications", section: "notifications", titleKey: "notificationsSettings.nav" },
 ];
 
 /** 一条索引项在一门语言下的全部可搜文字（卡片标题 + 分组名 + 别名）。 */

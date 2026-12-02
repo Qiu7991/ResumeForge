@@ -2,19 +2,29 @@
 /**
  * 编辑某条队列条目的招呼语与简历；招呼语可先按岗位生成一版再改。
  * （自 ApplyQueuePanel 拆出，逐字搬运，行为等价；App.useApp() 原本就在本组件内调用。）
+ *
+ * T30：简历下拉换成 `useResumeRefSelect`——**一个下拉、两组选项**（内部简历 / 外部简历），
+ * 外部项带 PDF/DOCX 徽标，与提醒关联简历（R14）同一口径。值域是复合串
+ * `internal:12` / `external:7`（两张表 id 会撞号，裸数字分不清来源），提交时用
+ * `resumeRefIds` 拆回 `resume_id` / `external_resume_id` 两个互斥字段。
  */
 import { App, Button, Form, Modal, Select, Space, Spin, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { previewGreeting, updateQueueItem } from "../../../api/apply";
+import { getApplyGreetingImage } from "../../../api/applyExtras";
 import { getJob } from "../../../api/jobs";
 import { getResume } from "../../../api/resumes";
 import AbortButton from "../../../components/common/AbortButton";
 import { errorText, useAbortableRequest } from "../../../hooks/useAbortableRequest";
-import { useResumeSearchSelectForJob } from "../../../hooks/remoteSearchOptions";
+import { useApi } from "../../../hooks/useApi";
+import { useResumeRefSelect } from "../../../hooks/useResumeRefSelect";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import { HintedTextArea } from "../../../components/common/MaxLengthHint";
-import type { ApplyQueueItem } from "../../../types";
+import type { ApplyGreetingImage, ApplyQueueItem } from "../../../types";
+import { GREETING_IMAGE_MAX_FALLBACK } from "../../../types";
+import { encodeResumeRef, resumeRefIds, resumeRefValue } from "../../../types/resumeRef";
+import GreetingImagePicker from "../GreetingImagePicker";
 import { GreetingTemplatePicker } from "./GreetingTemplatePicker";
 import ResumeFitHint from "../insights/ResumeFitHint";
 
@@ -36,6 +46,14 @@ function projectNamesOf(content: unknown): string[] {
   return names;
 }
 
+/** 编辑表单的形状：招呼语、简历（复合值），以及 T8 的「这一条的配图」。 */
+interface EditorValues {
+  greeting: string;
+  /** `internal:12` / `external:7`；空 = 按默认规则为该岗位找简历。 */
+  resume_ref?: string;
+  image_ids?: number[];
+}
+
 export function QueueItemEditor({
   item,
   onClose,
@@ -48,10 +66,12 @@ export function QueueItemEditor({
   const { message } = App.useApp();
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后弹窗停在旧文案。
   useLocale();
-  const [form] = Form.useForm<{ greeting: string; resume_id?: number }>();
-  // 简历下拉改为远程搜索（P0-1）：候选限定该岗位关联过的简历，
-  // 编辑器挂载即打开，挂载时回查已选值并预拉第一页候选。
-  const resumeSelect = useResumeSearchSelectForJob(item.job_id);
+  const [form] = Form.useForm<EditorValues>();
+  // 简历下拉（T30）：并行查内部 / 外部两端、分组显示，编辑器挂载即打开，
+  // 挂载时回查已选值并预拉第一页候选。
+  const resumeSelect = useResumeRefSelect();
+  // T8：配图候选与上限来自接口（上限的权威值在后端 attachments，不在前端写死）。
+  const { data: imageData } = useApi<ApplyGreetingImage>(getApplyGreetingImage, []);
   // 招呼语是现场生成的一小段文案，但同样要等模型回包：等着的时候可以停。
   const greetingRequest = useAbortableRequest();
   const generating = greetingRequest.loading;
@@ -63,7 +83,7 @@ export function QueueItemEditor({
   const [jd, setJd] = useState<{ description: string; requirements: string } | null>(null);
   // 这条招呼语第 3 句讲哪个项目：有全项目简历时，自动挑未必合心意（例如总是挑到 AIGC），
   // 这里给一个显式选择。只影响这次生成，不写回简历。
-  const watchedResumeId = Form.useWatch("resume_id", form) as number | undefined;
+  const watchedResumeRef = Form.useWatch("resume_ref", form) as string | undefined;
   const [projects, setProjects] = useState<string[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [focusProject, setFocusProject] = useState<string | undefined>(undefined);
@@ -87,12 +107,18 @@ export function QueueItemEditor({
   };
 
   useEffect(() => {
-    form.setFieldsValue({ greeting: item.greeting, resume_id: item.resume_id ?? undefined });
+    form.setFieldsValue({
+      greeting: item.greeting,
+      resume_ref: resumeRefValue(item),
+      // 行内配图（T8）：空数组就是"没单独选"（保存时原样回传，后端照旧存空）。
+      image_ids: item.image_ids ?? [],
+    });
   }, [form, item]);
 
   useEffect(() => {
-    // 已选简历的保显示（P0-1）：按 id 回查补进候选，再预拉第一页候选。
-    void resumeSelect.ensure(item.resume_id);
+    // 已选简历的保显示：按复合值回查补进候选（外部简历同样回查），拿不到就退回记录上的
+    // 名字快照，再预拉第一页候选。
+    void resumeSelect.ensure(resumeRefValue(item), item.resume_title);
     void resumeSelect.reload();
     // 编辑目标在本组件生命周期内不变，只在挂载时执行一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -101,7 +127,11 @@ export function QueueItemEditor({
   // 项目候选取自「当前选中的简历」：换简历后选项跟着换，旧选择不在新列表里就清掉，
   // 避免把别的简历里的项目名发给模型。
   useEffect(() => {
-    const resumeId = watchedResumeId ?? item.resume_id ?? null;
+    // 复合值 → 内部简历 id：选了外部简历时 `resume_id` 为 null，项目候选随之清空
+    // （外部简历的文档不在本库里，取不到项目名）。
+    const watchedIds = resumeRefIds(watchedResumeRef);
+    const resumeId =
+      watchedResumeRef !== undefined ? watchedIds.resume_id : (item.resume_id ?? null);
     if (resumeId == null) {
       setProjects([]);
       setFocusProject(undefined);
@@ -125,14 +155,15 @@ export function QueueItemEditor({
     return () => {
       cancelled = true;
     };
-  }, [watchedResumeId, item.resume_id]);
+  }, [watchedResumeRef, item.resume_id]);
 
   const generateGreeting = async () => {
     // 先落到局部常量：闭包里读 `item.job_id` 会丢掉上面的判空收窄（TS 不跨回调保留）。
     const jobId = item.job_id;
     if (jobId == null) return;
     // 下拉里刚选的简历可能还没保存：一起传过去，招呼语才和将要用那份简历一致。
-    const resumeId = form.getFieldValue("resume_id") as number | undefined;
+    const selectedIds = resumeRefIds(form.getFieldValue("resume_ref") as string | undefined);
+    const resumeId = selectedIds.resume_id ?? undefined;
     const outcome = await greetingRequest.run((signal) =>
       previewGreeting(
         {
@@ -164,18 +195,27 @@ export function QueueItemEditor({
 
   const save = async () => {
     const values = await form.validateFields();
+    // 复合值 → 两个互斥的 id 字段。**两个键都要给**：只给外部 id 会让库里已存的内部 id
+    // 留着，合并后变成"两个都关联"（后端 422）；两键都给 null 才是"改回默认"。
+    const ids = resumeRefIds(values.resume_ref);
     setSaving(true);
     try {
       const greeting = values.greeting ?? "";
       // 换简历时，只有「文案也跟着变了」（重新生成或手改）才算用户确认了眼前这段字；
       // 只是换了简历、文案原样带回来，仍然打回未确认，避免把对旧简历写的文案发出去。
-      const resumeChanged = (values.resume_id ?? null) !== (item.resume_id ?? null);
+      const resumeChanged =
+        (ids.resume_id ?? null) !== (item.resume_id ?? null) ||
+        (ids.external_resume_id ?? null) !== (item.external_resume_id ?? null);
       const greetingChanged = greeting !== item.greeting;
       const saved = await updateQueueItem(item.id, {
         greeting,
         // 保存 = 用户看过这段字：显式确认，批量生成的草稿也在这里转正。
         confirm_greeting: !(resumeChanged && !greetingChanged),
-        ...(values.resume_id ? { resume_id: values.resume_id } : {}),
+        resume_id: ids.resume_id,
+        external_resume_id: ids.external_resume_id,
+        // 总是带上 `image_ids`（含空数组）：空数组的语义是"这条不单独选图"，
+        // 后端必须能把它和"没提交这个字段"区分开——否则清空选择不生效。
+        image_ids: values.image_ids ?? [],
       });
       if (values.greeting && saved.greeting_confirmed === false) {
         message.warning(t("applyQueue.toast.resumeChangedGreeting"));
@@ -211,13 +251,15 @@ export function QueueItemEditor({
         <ResumeFitHint
           queueId={item.id}
           onApply={(resumeId) => {
-            form.setFieldValue("resume_id", resumeId);
+            // 推荐项一定是内部简历：复合值固定为 `internal:<id>`。
+            const ref = encodeResumeRef({ kind: "internal", id: resumeId });
+            form.setFieldValue("resume_ref", ref);
             // 把推荐项补进下拉候选，否则选择框里只会显示一个裸 id。
-            void resumeSelect.ensure(resumeId);
+            void resumeSelect.ensure(ref);
           }}
         />
         <Form.Item
-          name="resume_id"
+          name="resume_ref"
           label={t("applyQueue.detail.resume")}
           extra={t("applyQueue.editor.resumeHint")}
         >
@@ -260,6 +302,26 @@ export function QueueItemEditor({
         >
           {/* 从招呼语标签点进来时光标直接落在这里；7–16 行自适应，长招呼语不用一直滚。 */}
           <HintedTextArea autoSize={{ minRows: 7, maxRows: 16 }} maxLength={1000} autoFocus />
+        </Form.Item>
+        {/* T8 行内覆盖：这一条岗位单独选图。留空 = 跟随设置里的默认图片——
+            两者是不同状态，所以空槽明写"跟随默认"，不给"未选择"这种含糊说法。
+            R21：这里只选"这一条要发的"，缩略图可点开灯箱、× 只移除不删库；
+            删库入口只在投递设置里（`GreetingImageMultiSelect` 不渲染任何删除按钮）。 */}
+        <Form.Item
+          name="image_ids"
+          label={t("applyQueue.image.editorLabel")}
+          extra={t("applyQueue.image.editorExtra", {
+            count: imageData?.max_count ?? GREETING_IMAGE_MAX_FALLBACK,
+          })}
+        >
+          <GreetingImagePicker
+            mode="multiple"
+            maxCount={imageData?.max_count ?? GREETING_IMAGE_MAX_FALLBACK}
+            maxImageBytes={imageData?.max_image_bytes}
+            options={imageData?.options ?? []}
+            placeholder={t("applyQueue.image.editorPlaceholder")}
+            ariaLabel={t("applyQueue.image.editorLabel")}
+          />
         </Form.Item>
       </Form>
       {/* 写招呼语时对照 JD：收起时只占一行链接，展开后是可滚动的只读正文。 */}

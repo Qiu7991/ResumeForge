@@ -4,6 +4,12 @@
 from __future__ import annotations
 
 from ..config import get_settings
+from .browser.boss_keepalive import KEY_BOSS_KEEPALIVE
+from .browser.session_cookie_keepalive import (
+    DEFAULT_SESSION_COOKIE_DAYS,
+    KEY_KEEP_SESSION_COOKIES,
+    KEY_SESSION_COOKIE_DAYS,
+)
 from .settings_default_types import SettingDefault
 
 REGISTRY_ENTRIES: tuple[SettingDefault, ...] = (
@@ -116,6 +122,46 @@ REGISTRY_ENTRIES: tuple[SettingDefault, ...] = (
         default=False,
         note="提醒到期自动建卡，默认关：只建卡、不执行写操作",
     ),
+    # CR-22：到期通知与「任务卡」开关**解耦**。提醒是产品承诺的功能，默认开——
+    # 关掉它才需要用户显式动作；任务卡是否生成是另一件事，仍由上一行决定。
+    SettingDefault(
+        key="notify_reminder_due",
+        scope="assistant",
+        default=True,
+        note="提醒到点通知（inbox + 通道），默认开；关闭后扫描不写任何通知",
+    ),
+    # CR-29：通知分组其余五个开关。口径是「要你做决定的默认打断，只告知结果的默认安静」：
+    # 等待确认会卡住任务推进 → 默认开；任务/批次完成只是结果 → 默认关，回来看铃铛即可。
+    SettingDefault(
+        key="notify_task_waiting",
+        scope="assistant",
+        default=True,
+        note="有任务等你确认时写一条通知（决策类，默认打断）",
+    ),
+    SettingDefault(
+        key="notify_task_done",
+        scope="assistant",
+        default=False,
+        note="任务完成提示（结果类，默认安静；inbox 仍由铃铛体现）",
+    ),
+    SettingDefault(
+        key="notify_batch_done",
+        scope="assistant",
+        default=False,
+        note="投递/采集批次完成提示（结果类，默认安静）",
+    ),
+    SettingDefault(
+        key="notify_sound",
+        scope="assistant",
+        default=True,
+        note="完成提示音；与通知通道分开，关掉通知不必连声音一起关",
+    ),
+    SettingDefault(
+        key="notify_quiet_hours",
+        scope="assistant",
+        default=False,
+        note="静默时段（22:00–08:00）：不弹窗、不出声，inbox 照常记录；默认关",
+    ),
     # —— 卡：网申填表（scope=webform）——
     SettingDefault(
         key="webform_relaxed_mode",
@@ -162,6 +208,52 @@ REGISTRY_ENTRIES: tuple[SettingDefault, ...] = (
         note="空清单 = 不屏蔽任何公司/关键词",
     ),
     SettingDefault(key="apply_greeting_templates", scope="apply", default=[]),
+    # —— T8 招呼语配图（scope=apply）——
+    # 两个键都 ``resettable=False``，理由与 T1 的登录保持三键同一口径：它们不是"改错了要
+    # 回去"的参数，而是用户对**外发内容**的明确意愿。发图不可撤回、且比文本更容易被站点
+    # 判成营销，一键「恢复默认」把它悄悄关掉（或悄悄改回某张图）都不该是默认动作。
+    # 注意：``resettable=True`` 还要求 ``tests/test_settings_defaults.py::_READERS`` 登记
+    # 真实读取口（那份守卫逐键遍历）；本卡不改那个文件，因此这里保持不可重置。
+    SettingDefault(
+        key="apply.greeting_image_enabled",
+        scope="apply",
+        default=False,
+        resettable=False,
+        note="T8 兜底总开关：默认关（发图是主动外发内容，必须用户显式打开）",
+    ),
+    SettingDefault(
+        key="apply.greeting_image_id",
+        scope="apply",
+        default=None,
+        resettable=False,
+        note="T8 全局默认图（user_file.id）；空 = 没有默认图。行内选择优先于它",
+    ),
+    # —— 卡：专用浏览器登录保持（T1：L1 会话续期 + K2 BOSS 保活）——
+    # 三个键刻意 resettable=False：``browser.keep_session_cookies`` 的键名里带 "cookie"，
+    # 会被 SECRET_KEY_MARKERS 判成密钥类（导入期硬校验要求这类键不可重置）；另外两个
+    # 与它同一张卡、同一口径，一起排除在「恢复默认」之外——它们不是"改错了要回去"的
+    # 参数，而是用户主动表达"我就要长期登录 / 我就要它别再访问 BOSS"的意愿。
+    SettingDefault(
+        key=KEY_KEEP_SESSION_COOKIES,
+        scope="browser",
+        default=True,
+        resettable=False,
+        note="L1 会话 Cookie 续期总开关；默认开＝用户要的行为",
+    ),
+    SettingDefault(
+        key=KEY_SESSION_COOKIE_DAYS,
+        scope="browser",
+        default=DEFAULT_SESSION_COOKIE_DAYS,
+        resettable=False,
+        note="续期天数只接受 30/90/365；读端越界一律落回 90",
+    ),
+    SettingDefault(
+        key=KEY_BOSS_KEEPALIVE,
+        scope="apply",
+        default=True,
+        resettable=False,
+        note="K2：每天后台访问一次 BOSS 首页保活；关闭后零 CDP 调用",
+    ),
     # —— 卡：投递跟踪（scope=tracking）——
     SettingDefault(
         key="analytics_weekly_goal",
@@ -170,16 +262,8 @@ REGISTRY_ENTRIES: tuple[SettingDefault, ...] = (
         default={"target": 0},
         note="0 = 没设目标（不显示进度压力）",
     ),
-    SettingDefault(key="tracker.probe.enabled", scope="tracking", default=False),
-    SettingDefault(key="tracker.probe.page_url", scope="tracking", storage="text", default=""),
-    SettingDefault(
-        key="tracker.probe.cookie",
-        scope="tracking",
-        storage="text",
-        default="",
-        resettable=False,
-        note="登录凭据：永不出现在接口响应里，也不随快照导出",
-    ),
+    # （T2 已删「申请状态回读」整条链路：tracker.probe.enabled / page_url / cookie 三个
+    #  键由 T1 在同一批里代删，守卫见 test_settings_defaults 的 registry 断言。）
     # —— 卡：备份与导出（scope=backup）——
     SettingDefault(
         key="export_save_location",

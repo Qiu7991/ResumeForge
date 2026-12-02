@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...models.claim import CLAIM_CATEGORIES
-from ...models.reminder import REMINDER_KIND_OTHER, REMINDER_STATUS_PENDING
+from ...models.reminder import REMINDER_KIND_OTHER, REMINDER_STATUS_ACTIVE
 from ...schemas.claim import ClaimListOut
 from ...schemas.job import JobOut
 from ...schemas.reminder import (
@@ -94,14 +94,25 @@ class CreateReminderInput(ReminderCreate):
         max_length=MAX_REMINDER_TITLE_CHARS,
         description="提醒内容，必填",
     )
-    remind_at: datetime = Field(..., description="提醒时间，ISO 格式，如 2026-09-20T10:00:00，必填")
+    remind_at: datetime = Field(
+        ...,
+        description=(
+            "提醒时间，必填。填**用户本地时间**，ISO 格式，如 2026-09-20T10:00:00；"
+            "带时区（如 +08:00 或 Z）也可以，不带时区按本机时区解释。"
+        ),
+    )
     kind: ReminderKind = Field(default=REMINDER_KIND_OTHER, description="提醒类型，默认 other")
     status: ReminderStatus = Field(
-        default=REMINDER_STATUS_PENDING, description="提醒状态，默认 pending"
+        default=REMINDER_STATUS_ACTIVE, description="提醒状态，默认 active"
     )
     track_id: int | None = Field(default=None, ge=1, description="可选，关联求职进度记录 id")
     job_id: int | None = Field(default=None, ge=1, description="可选，关联岗位 id")
     resume_id: int | None = Field(default=None, ge=1, description="可选，关联简历 id")
+    #: R14：外部简历与 ``resume_id`` 互斥（同时给 → 422）。补一条描述只影响工具 schema，
+    #: 字段本身继承自 ``ReminderCreate``，路由侧唯一真源不变。
+    external_resume_id: int | None = Field(
+        default=None, ge=1, description="可选，关联外部简历（上传的原件）id；与 resume_id 二选一"
+    )
     note: str = Field(default="", max_length=MAX_REMINDER_NOTE_CHARS, description="备注，可选")
 
 
@@ -325,24 +336,21 @@ def pilot_actions() -> dict[str, ActionSpec]:
     create_reminder = ActionSpec(
         name="create_reminder",
         description=(
-            "新增一条日历提醒（面试、测评截止、催 HR 回复等）。"
-            "只在用户明确要求「帮我记个提醒」时调用；remind_at 必填，ISO 格式。"
+            "新增一条日历提醒（面试/截止/催 HR）。用户明确要求时才调用；remind_at 必填，ISO 格式。"
         ),
         input_model=CreateReminderInput,
         permission=Permission.REVERSIBLE_WRITE,
         run=_run_create_reminder,
         preview=_preview_create_reminder,
         service_entry="reminder_service.create_reminder",
-        http=HttpRoute(
-            "POST", "/api/reminders", ReminderOut, status_code=201, tags=("reminders",)
-        ),
+        http=HttpRoute("POST", "/api/reminders", ReminderOut, status_code=201, tags=("reminders",)),
     )
     update_skill = ActionSpec(
         name="update_skill",
         description=(
             "修改一个技能的提示词、名称、适用场景或知识文件（只传要改的字段）。"
             "传 files 会**整体替换**该技能现有的知识文件（不是追加）；不传 files 则不动已有文件。"
-            "限制：提示词不超过 4000 字符；知识文件最多 10 个文件、单文件不超过 20000 字符、"
+            "限制：提示词不超过 12000 字符；知识文件最多 30 个文件、单文件不超过 20000 字符、"
             "合计不超过 60000 字符。"
         ),
         input_model=UpdateSkillInput,

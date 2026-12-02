@@ -27,6 +27,8 @@ import provenance from "./en-US.provenance";
 import proview from "./en-US.proview";
 import research from "./en-US.research";
 import external from "./en-US.external";
+// External resume in-app editing and version history (issue #5).
+import externalEdit from "./en-US.externalEdit";
 import ocrScan from "./en-US.ocrScan";
 import voiceMemo from "./en-US.voiceMemo";
 import responsive from "./en-US.responsive";
@@ -74,6 +76,7 @@ import trackerForm from "./en-US.trackerForm";
 import interviewExperience from "./en-US.interviewExperience";
 import jobMatchBatch from "./en-US.jobMatchBatch";
 import assistantComposer from "./en-US.assistantComposer";
+import assistantDone from "./en-US.assistantDone";
 import assistantPermission from "./en-US.assistantPermission";
 import composerAddMenu from "./en-US.composerAddMenu";
 import reasoningChip from "./en-US.reasoningChip";
@@ -96,6 +99,8 @@ import shortcutSettings from "./en-US.shortcutSettings";
 import settingsReset from "./en-US.settingsReset";
 import shortcutsCard from "./en-US.shortcutsCard";
 import backgroundTasks from "./en-US.backgroundTasks";
+import notifications from "./en-US.notifications";
+import notificationsSettings from "./en-US.notificationsSettings";
 import referenceFile from "./en-US.referenceFile";
 import knowledgeForm from "./en-US.knowledgeForm";
 import jobForm from "./en-US.jobForm";
@@ -146,7 +151,6 @@ import assistantLimits from "./en-US.assistantLimits";
 import contactSeparator from "./en-US.contactSeparator";
 import skillColumns from "./en-US.skillColumns";
 import photoFrame from "./en-US.photoFrame";
-import trackProbe from "./en-US.trackProbe";
 import assistantUi from "./en-US.assistantUi";
 import componentsMisc from "./en-US.componentsMisc";
 import componentsMisc2 from "./en-US.componentsMisc2";
@@ -274,6 +278,7 @@ const enUS = {
   ...interviewExperience,
   ...jobMatchBatch,
   ...assistantComposer,
+  ...assistantDone,
   ...assistantPermission,
   ...composerAddMenu,
   ...reasoningChip,
@@ -296,6 +301,8 @@ const enUS = {
   ...settingsReset,
   ...shortcutsCard,
   ...backgroundTasks,
+  ...notifications,
+  ...notificationsSettings,
   ...referenceFile,
   ...knowledgeForm,
   ...jobForm,
@@ -346,7 +353,6 @@ const enUS = {
   ...contactSeparator,
   ...skillColumns,
   ...photoFrame,
-  ...trackProbe,
   ...assistantUi,
   ...componentsMisc,
   ...componentsMisc2,
@@ -397,6 +403,8 @@ const enUS = {
   ...interviewVoice,
   /** Company interview notes block on the interview page (issue #29D). */
   ...interviewKnowledge,
+  /** External resume editing and version history (issue #5). */
+  ...externalEdit,
 } as const satisfies Record<keyof ZhCNMessages, string>;
 
 export default enUS;

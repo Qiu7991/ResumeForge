@@ -41,6 +41,16 @@ export function trashManualBackup(name: string): Promise<{ name: string; trash_p
   return request(`/backups/manual/${encodeURIComponent(name)}`, { method: "DELETE" });
 }
 
+/** 在文件管理器里打开备份目录或数据目录；只接受这两个固定目标。 */
+export function revealBackupDirectory(
+  target: "backups" | "data",
+): Promise<{ ok: boolean; directory: string }> {
+  return request("/backups/manual/reveal", {
+    method: "POST",
+    body: JSON.stringify({ target }),
+  });
+}
+
 /** 清理类别（R19）：后端 `cleanup.CATEGORY_KEYS` 的镜像，用作 `categories` 参数取值。
  *
  * 日志只有一类 `logs`：曾与 `old-logs` 并存（后者指向无人写入的 `runtime/logs`，
@@ -149,5 +159,60 @@ export function revealCleanupFile(path: string): Promise<{ ok: boolean }> {
   return request("/stats/storage/cleanup-reveal", {
     method: "POST",
     body: JSON.stringify({ path }),
+  });
+}
+
+/** #19 细分条目：名称 / 相对路径 / 体积 / 修改时间 / 是否可删 / 备注（cache/profile 等）。 */
+export interface StorageBreakdownItem {
+  name: string;
+  path: string;
+  size: number;
+  mtime: string;
+  deletable: boolean;
+  note: string;
+}
+
+export interface StorageBreakdown {
+  category: string;
+  items: StorageBreakdownItem[];
+}
+
+/** 按分类拉取细分条目（懒加载：展开某一行时才请求）。 */
+export function getStorageBreakdown(category: string): Promise<StorageBreakdown> {
+  return request(`/stats/storage/breakdown?category=${encodeURIComponent(category)}`);
+}
+
+export interface StorageDeleteResult {
+  moved: string[];
+  failed: { path: string; reason: string }[];
+}
+
+/** 批量移入清理区：服务端只移动到 `.cleanup-trash/<时间戳>/`，绝不硬删。 */
+export function deleteStoragePaths(paths: string[]): Promise<StorageDeleteResult> {
+  return request("/stats/storage/delete", {
+    method: "POST",
+    body: JSON.stringify({ paths }),
+  });
+}
+
+export interface PurgeTrashResult {
+  removed: number;
+  freed_bytes: number;
+}
+
+/** 彻底清空清理区（用户在界面上显式发起的释放操作）。 */
+export function purgeStorageTrash(): Promise<PurgeTrashResult> {
+  return request("/stats/storage/purge-trash", { method: "POST" });
+}
+
+export type BrowserCacheKind = "apply" | "webform";
+
+/** 清受控浏览器缓存：运行中后端回 409；只删四个缓存子目录，不碰登录态。 */
+export function clearBrowserCache(
+  kind: BrowserCacheKind,
+): Promise<{ kind: string; cleared: string[] }> {
+  return request("/stats/storage/browser-cache", {
+    method: "POST",
+    body: JSON.stringify({ kind }),
   });
 }

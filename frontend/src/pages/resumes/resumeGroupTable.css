@@ -1,0 +1,335 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* 「岗位分区列表」（方案 A + R1 排版返工，2026-11-26）：
+   表头 = 浅底 + 品牌色、组行 = 分区标题（白底 + 上分隔线）、选满的行才有蓝底与左竖条、
+   行距 58/64、展开过渡 240ms。颜色只用 --rf-* 语义 token（深色模式自动跟随），
+   所有规则都以 `.resume-group-table` 限定作用域。 */
+
+/* ## 水平内边距只有一份（2026-11-26 逐列对齐返工的落点；#13 提到 12px）
+ *
+ * 组行的文字位置由 `td` 的内边距决定，版本行的文字位置由每格自己的内边距决定。
+ * 两边各写一个数字时，任何一次改字号/改 antd 密度都会让两边差出半个字符；
+ * 上一版更糟：版本行根本不吃 `td` 的内边距，改用 `column-gap` + 列表缩进，
+ * 尾随列整体左移 16–32px（940 视口实测「最近更新」列 576 vs 608）。
+ *
+ * 所以这里把 12px 提成变量（#13 从 8 → 12）：父表 `th`/`td` 的 `padding-inline` 与
+ * 版本行每一格的 `padding-inline`（`resumeVersions.css`）读的是同一个 `--rf-group-cell-pad-x`。
+ * 列宽常量随之内边距同步 +8（`resumeGroupLayout.ts`），内容盒宽度保持不变。
+ */
+/* 批量栏槽位（L-10-A）：只在选择态渲染（空闲态整条返回 null）。
+   #17 保留这个类名，截图脚本与旧度量仍按它取槽高。 */
+.resume-batch-slot {
+  min-height: 40px;
+}
+
+.resume-group-table {
+  --rf-group-cell-pad-x: 12px;
+  /* 展开/收起过渡时长：`ResumeGroupedTable.tsx` 的 EXPAND_DURATION_MS 与它同值，
+     收起动画结束后才真正卸载（antd 默认一收就卸载，动画跑不完）。 */
+  --rf-group-expand-duration: 240ms;
+}
+
+.resume-group-table .ant-table-thead > tr > th.ant-table-cell,
+.resume-group-table .ant-table-tbody > tr > td.ant-table-cell {
+  padding-inline: var(--rf-group-cell-pad-x);
+}
+
+/* ## 表头（R1 第一条 + 第二条）
+ *
+ * 原来这里是 `transparent` + 12px + 三级灰 + 500：读起来是一排浮动小字，与岗位广场的
+ * 「浅底 + 品牌深蓝」完全两套。antd token 本来就是 `headerBg=surfaceAlt` /
+ * `headerColor=brand`（`theme/appTheme.ts`），是这段覆盖把它抹掉了。
+ *
+ * 排序箭头（第二条）：antd 的 `.ant-table-column-sorters` 是 `justify-content: space-between`，
+ * 身份列是唯一不写宽度的列，于是箭头被推到整列右端（1440 下离标题 700px）。
+ * 改成 `flex-start` 并让标题不再抢剩余空间，箭头就贴在标题后面。 */
+.resume-group-table .ant-table-thead > tr > th {
+  background: var(--rf-surface-alt);
+  color: var(--rf-brand);
+  font-weight: 600;
+  font-size: 13px;
+  height: 48px;
+  border-bottom: 1px solid var(--rf-border-strong);
+}
+
+.resume-group-table .ant-table-column-sorters {
+  justify-content: flex-start;
+  /* 不再额外交 gap：antd 的 `.ant-table-column-sorter` 自带 `margin-inline-start: 4px`，
+     再叠 6px 会把「投递次数」这一列（96px − 24px 内边距 = 72px）挤到换行——
+     实测表头因此长到 66px，直接违反 44–48px 那一档。 */
+  gap: 0;
+}
+
+.resume-group-table .ant-table-column-sorters .ant-table-column-title {
+  /* 不吸收剩余空间：否则 `flex-start` 也会被一个 1fr 的标题吃掉，箭头跑回右端。 */
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* 展开行装的是版本清单：它要横跨整行，横向内边距清零（否则四列的竖线全线错开一个
+   内边距），纵向也清零——留白交给裁剪容器内的清单自己出。
+   两轴分开写而不是 `padding: 0`：横向清零是**布局契约**（`resumeVersionRowAlign.test.ts`
+   逐字断言 `padding-inline: 0`），写成简写会让"横向到底清没清"重新变成不可读的推断。 */
+.resume-group-table .ant-table-tbody > tr.ant-table-expanded-row > td.ant-table-cell {
+  padding-block: 0;
+  padding-inline: 0;
+}
+
+/* ## 组行 = 分区标题（R1 第三条）
+ *
+ * 原来多版本组行是 `surface-alt` 浅蓝底 + 左侧 3px 蓝条，而"已勾选"用的是
+ * `brandTint`（`theme/appTheme.ts` 的 `rowSelectedBg`）——两者几乎同色，于是每个多版本
+ * 岗位都像被选中了。现在：
+ * - 分区标题：白底 + 上分隔线，靠**结构**分区，不靠底色；
+ * - 选满的行：`brandTint` 底（L-10-B 去掉了原来的品牌色左竖条，只留底色）；
+ * - 半选的行：只有勾选框的半选态，**不加底色**。 */
+.resume-group-table .ant-table-tbody > tr.rf-group-row > td,
+.resume-group-table .ant-table-tbody > tr.rf-group-single > td {
+  background: var(--rf-surface);
+  border-top: 1px solid var(--rf-border);
+}
+
+/* 第一行不加上分隔线：表头自己有一条更重的下边框，两条叠在一起是 2px 的毛边。 */
+.resume-group-table .ant-table-tbody > tr:first-child > td {
+  border-top-color: transparent;
+}
+
+/* ## 行距交给 antd 的密度档（#13，2026-11-27）
+ *
+ * 上一版在这里写死 `height: 58px / 64px !important` + `padding-block: 9px / 12px !important`
+ * 来钉住"组行 58 / 单行 64"。用户实测反馈行内边距太窄（文字贴着上下边框），而 `!important`
+ * 又让 antd 的密度档完全失效。
+ *
+ * 现在表格用 `size="large"`（`ResumeGroupedTable.tsx`），内边距与字号由 antd 给，实测
+ * 组行与单版本行都落在 **约 72px**（身份区两行 38px + 上下各 16px + 字号差）。真机读数见
+ * `shots/13/after.png` 与报告里的 `getBoundingClientRect` 实测值。
+ */
+
+.resume-group-table .ant-table-tbody > tr.rf-group-row:hover > td,
+.resume-group-table .ant-table-tbody > tr.rf-group-single:hover > td {
+  background: var(--rf-fill-quaternary);
+}
+
+/* 选满的行：只留 brand-tint 底色（L-10-B：原先的左侧品牌竖条已去掉）。 */
+.resume-group-table .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: var(--rf-brand-tint);
+}
+
+.resume-group-table .ant-table-tbody > tr.ant-table-row-selected:hover > td {
+  background: color-mix(in srgb, var(--rf-brand-tint) 88%, var(--rf-brand));
+}
+
+/* ## 自绘展开按钮（R1 第五条）
+ *
+ * 独立的 44px 箭头列已去掉（`showExpandColumn: false`）：它在表头留一格空槽，两侧
+ * 还各有一条分隔线，是"首列表头右缘与身份格左缘之间那道白带"的来源。箭头挪进身份格，
+ * 用纯 CSS 三角形——不引图标、不额外增加一个可聚焦元素之外的东西。
+ *
+ * 尺寸 20px 是"可点区域"：视觉三角只有 5×8，靠 padding 撑出 44px 的最小触达面积
+ * 属于行内小控件，这里取 20px 与 antd 的 small 图标按钮同档。 */
+.rf-group-expand {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rf-text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.rf-group-expand:hover {
+  background: var(--rf-fill-secondary);
+}
+
+.rf-group-expand:focus-visible {
+  outline: 2px solid var(--rf-focus-visible);
+  outline-offset: 1px;
+}
+
+.rf-group-expand-icon {
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform var(--rf-group-expand-duration) ease;
+}
+
+/* 展开时箭头转向下：方向与"内容在下方"一致，不必再读一次 `aria-expanded`。 */
+.rf-group-expand[aria-expanded="true"] .rf-group-expand-icon {
+  transform: rotate(90deg);
+}
+
+/* 单版本组的箭头占位：不留位的话，同列里带箭头与不带箭头的岗位名左缘差 26px。 */
+.rf-group-expand-placeholder {
+  flex: 0 0 20px;
+}
+
+/* ## 展开过渡（R1 第六条）
+ *
+ * `grid-template-rows: 0fr → 1fr` 是唯一能在"内容高度未知"时做过渡的写法；内层必须
+ * `min-height: 0` + `overflow: hidden`，否则 0fr 的那一行仍被内容撑开（`min-height: auto`）。
+ *
+ * 用 `animation` 而不是 `transition`：antd 在 `expandedRowKeys` 变化时会重建这个节点，
+ * 收起时新节点一出生就是 closed，没有"前一帧"可供 transition 插值（实测 402 → 0 只用
+ * 一帧）。两条 keyframes + `both` 与"节点是否重建"无关，两个方向都能真跑满 240ms。
+ * 卸载时机由 `ResumeGroupedTable` 的 `closingKeys` 接管（`animationend` + 定时器兜底）。 */
+.rf-group-versions-clip {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+
+.rf-group-versions-clip[data-state="open"] {
+  animation: rf-group-versions-in var(--rf-group-expand-duration) ease both;
+}
+
+/* settled：早已展开的组（含首屏从 localStorage 恢复的）。不挂动画，高度静态钉在 1fr——
+   否则收藏乐观更新让 antd 重建展开行节点时，入场动画会从 0fr 重播（L-03 塌陷回弹）。 */
+.rf-group-versions-clip[data-state="settled"] {
+  grid-template-rows: 1fr;
+}
+
+.rf-group-versions-clip[data-state="closed"] {
+  animation: rf-group-versions-out var(--rf-group-expand-duration) ease both;
+}
+
+@keyframes rf-group-versions-in {
+  from {
+    grid-template-rows: 0fr;
+  }
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
+@keyframes rf-group-versions-out {
+  from {
+    grid-template-rows: 1fr;
+  }
+  to {
+    grid-template-rows: 0fr;
+  }
+}
+
+.rf-group-versions-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 选区摘要（R1 第四条）：批量栏说"已选 N 项"，这张表补一句"其中几个是整组带上来的"。 */
+.rf-group-selection-summary {
+  padding: 6px var(--rf-group-cell-pad-x) 8px;
+  font-size: 12px;
+  color: var(--rf-text-secondary);
+}
+
+/* 两行身份：主行（展开箭头 + 岗位名 + 版本数 chip）/ 副行（公司 · 最新版本标题）。
+   行高写死（18 / 16）是为了让"58 / 64"变成可算的数：antd 默认的 1.5715 行高会让每个
+   Tag、每个数字都把行高往上顶一点，最后谁也对不上 58。 */
+.rf-group-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rf-group-identity-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 18px;
+}
+
+/* 岗位名 = **纯文本**（R25）。原来它是 antd 的 link 按钮（`inline-flex`），
+   `text-overflow: ellipsis` 对 flex 容器完全无效，超长岗位名被列宽硬切；
+   现在是行内流，省略号生效，也不再有点一下就跳走的误触。 */
+.rf-group-identity-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--rf-text-body);
+  display: block;
+  text-align: left;
+}
+
+/* 通用简历的主行仍是按钮（打开的是**这一行自己的详情**）：把它压回文字尺寸，
+   与岗位名的纯文本对齐同一基线。 */
+.rf-group-identity-main .table-text-link.rf-group-identity-name {
+  height: auto;
+  padding: 0;
+  font-weight: 600;
+  color: var(--rf-brand);
+}
+
+.rf-group-identity-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--rf-text-tertiary);
+}
+
+.rf-group-identity-sub > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 副行里的简历标题是链接（→ 详情），但比主行弱一档：它是"这一组里最新那版叫什么"。 */
+.rf-group-identity-sub .table-text-link {
+  height: auto;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 400;
+  max-width: 100%;
+  /* 与主行同一条理由：`inline-flex` 下省略号失效，副行标题会被列宽硬切。 */
+  display: block;
+  text-align: left;
+}
+
+/* 分隔符「·」是装饰，不参与收缩：上面那条 `> *` 给了 `overflow: hidden`，flex 项的
+   最小尺寸因此变成 0，窄档下它会先被压掉一点点。分隔符消失比标题少两个字符更扎眼，
+   所以固定为内容宽度。 */
+.rf-group-dot {
+  flex: 0 0 auto;
+  color: var(--rf-text-tertiary);
+}
+
+.rf-group-count {
+  margin-inline-end: 0;
+  background: var(--rf-fill-tertiary);
+  border-color: transparent;
+  color: var(--rf-text-secondary);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* 数字列：等宽数字，时间与次数在纵向上对齐（否则每行宽度不同，读起来在跳）。 */
+.rf-group-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rf-group-empty {
+  color: var(--rf-text-tertiary);
+}
+
+/* 操作列右对齐：与版本行的操作区落在同一条竖线上。 */
+.resume-group-table .rf-group-actions {
+  justify-content: flex-end;
+}
+
+/* 列宽在 `resumeGroupLayout.ts` 里只有一份；表格与版本行共用，这里只管列内的排版。 */

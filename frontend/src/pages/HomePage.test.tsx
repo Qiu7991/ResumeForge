@@ -166,6 +166,26 @@ describe("HomePage", () => {
     expect(screen.queryByText("从零到第一份可交付简历")).toBeNull();
   });
 
+  it("真实数据集（22 份简历）下面板不出现；未核实主张降级为「接下来做什么」的一条（CR-34）", async () => {
+    apiMocks.getStats.mockResolvedValue({
+      ...EMPTY_STATS,
+      job_count: 18,
+      resume_count: 22,
+      claim_count: 40,
+      pending_claim_count: 3,
+      resume_with_job_count: 9,
+    });
+    renderPage();
+
+    // 面板退场：已经有简历的人不该再看到"从零到第一份交付"。
+    await screen.findByText(t("navigation.item.jobs"));
+    expect(screen.queryByText(t("activationUi.panel.title"))).toBeNull();
+    // 未核实事实仍在「接下来做什么」里单独提示（没有因为面板退场而被吞掉）。
+    expect(
+      screen.getByText(t("pagesMisc.homePage.todo.claims.text", { count: 3 })),
+    ).toBeInTheDocument();
+  });
+
   it("关键字段补全后资料步骤显示已完成（基于 /api/profile 真实字段，非接口外数据）", async () => {
     apiMocks.getStats.mockResolvedValue(EMPTY_STATS);
     profileApiMocks.getProfile.mockResolvedValue({
@@ -285,19 +305,24 @@ describe("HomePage", () => {
     expect(colors).toContain("var(--rf-danger)"); // overdue
     expect(new Set(colors).size).toBe(2);
 
-    // 点击提醒条目打开既有的提醒弹窗（只有弹窗才有「知道了」按钮）。
+    // 点击提醒条目打开既有的提醒弹窗（T25 之后 footer 整条删除，认弹窗靠它的根节点）。
     fireEvent.click(screen.getByLabelText("查看提醒：参加某司二面"));
-    expect(await screen.findByRole("button", { name: /知道了/ })).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(".rf-reminder-modal")).not.toBeNull());
 
-    // 弹窗每一行最左边的倒计时胶囊：文案由 `days_until` 按当前界面语言组合，
+    // 弹窗每一行的副行：倒计时文案由 `days_until` 按当前界面语言组合，
     // 不再直接渲染后端的中文 `due_label`。这里取语言包里的 today/tomorrow 对照，
     // 用例本身不含中文字面量（cjkRatchet 的 tests 口径只统计 ByText 里的中文）。
+    // 整改 #13：逾期改成事件行副行的红字（`trackerUi.card.overdueDays`），
+    // 不再是一颗 Tag——同一句话不写两遍，红色语义只留给需要处理的内容。
     const today = t("homePage.reminders.due.today");
     const tomorrow = t("homePage.reminders.due.tomorrow");
-    const overdue = t("homePage.reminders.due.overdue", { days: 2 });
-    expect(screen.getByText(tomorrow)).toBeInTheDocument();
-    expect(screen.getByText(overdue)).toBeInTheDocument();
-    expect(screen.queryByText(today)).toBeNull();
+    const overdue = t("trackerUi.card.overdueDays", { days: 2 });
+    // 断言收进弹窗根节点：首页卡片行也会渲染同一条倒计时（#03 行尾胶囊），
+    // 全局 getByText 会命中两处；这里只校验弹窗副行/红字。
+    const popup = document.querySelector(".rf-reminder-modal") as HTMLElement;
+    expect(popup.textContent).toContain(tomorrow);
+    expect(popup.textContent).toContain(overdue);
+    expect(popup.textContent).not.toContain(today);
   });
 
   it("toggles the reminder card between list and calendar, persisting the choice", async () => {
@@ -388,8 +413,8 @@ describe("HomePage", () => {
     renderPage();
 
     expect(await screen.findByText("参加某司二面")).toBeInTheDocument();
-    // 弹窗出现：只有启动弹窗才有「知道了」按钮（卡片里没有）。
-    expect(await screen.findByRole("button", { name: /知道了/ })).toBeInTheDocument();
+    // 弹窗出现：启动弹窗有自己的根节点（T25 删掉 footer 后不再靠底部按钮认它）。
+    await waitFor(() => expect(document.querySelector(".rf-reminder-modal")).not.toBeNull());
   });
 
   it("本 SPA 会话内只弹一次：切走再回首页不再弹", async () => {
@@ -423,7 +448,7 @@ describe("HomePage", () => {
       </MemoryRouter>,
     );
     // 首次进入：弹窗出现。
-    expect(await screen.findByRole("button", { name: /知道了/ })).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(".rf-reminder-modal")).not.toBeNull());
 
     // 切走（卸载）再回首页（重新挂载）。
     first.unmount();
@@ -435,8 +460,6 @@ describe("HomePage", () => {
     );
 
     // 第二次挂载：启动弹窗不应再出现。
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /知道了/ })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(document.querySelector(".rf-reminder-modal")).toBeNull());
   });
 });

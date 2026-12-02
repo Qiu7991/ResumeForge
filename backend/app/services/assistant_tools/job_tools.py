@@ -23,7 +23,8 @@ from ...schemas.profile import (
 )
 from .. import trash
 from ..assistant.assistant_skills import read_skill_knowledge
-from ..favorites import apply_favorite
+from ..assistant_resume_photo import resume_content_without_photo
+from ..favorites import update_favorite
 from ..job.job_service import create_job_record, update_job_record
 from ..profile.profile_relevance import build_job_prompt_text
 from ..profile.profile_service import update_profile
@@ -42,6 +43,7 @@ from ._shared import (
     _trim,
 )
 from ._types import ToolResult
+from .deeplinks import job_deeplink, resume_deeplink
 
 logger = logging.getLogger(__name__)
 # ===== 读工具 =====
@@ -120,7 +122,7 @@ def _tool_get_job(db: Session, arguments: dict) -> ToolResult:
     return ToolResult(
         text=json.dumps(payload, ensure_ascii=False),
         summary=f"查看了岗位「{job.title}」",
-        link="/jobs",
+        link=job_deeplink(job.id),
     )
 
 
@@ -201,7 +203,7 @@ def _tool_get_resume(db: Session, arguments: dict) -> ToolResult:
     record = trash.get_live(db, ResumeRecord, int(arguments["resume_id"]))
     if record is None:
         raise ValueError(f"简历 {arguments['resume_id']} 不存在")
-    content = _strip_photo_from_content(dict(record.content or {}))
+    content = resume_content_without_photo(record.content or {})
 
     payload: dict[str, Any] = {
         "id": record.id,
@@ -251,7 +253,7 @@ def _tool_get_resume(db: Session, arguments: dict) -> ToolResult:
         # 模型侧解析失败。两个上限必须同源。
         text=_trim(json.dumps(payload, ensure_ascii=False), MAX_RESUME_RESULT_CHARS),
         summary=f"查看了简历「{record.title}」",
-        link="/resumes",
+        link=resume_deeplink(record.id),
     )
 
 
@@ -285,7 +287,7 @@ def _tool_create_job(db: Session, arguments: dict) -> ToolResult:
     return ToolResult(
         text=json.dumps({"id": job.id, "title": job.title}, ensure_ascii=False),
         summary=f"新增岗位「{job.title}」",
-        link="/jobs",
+        link=job_deeplink(job.id),
         changed=True,
     )
 
@@ -304,7 +306,7 @@ def _tool_update_job(db: Session, arguments: dict) -> ToolResult:
     return ToolResult(
         text=json.dumps({"id": job.id, "title": job.title}, ensure_ascii=False),
         summary=f"修改了岗位「{job.title}」",
-        link="/jobs",
+        link=job_deeplink(job.id),
         changed=True,
     )
 
@@ -324,7 +326,9 @@ def _tool_update_resume(db: Session, arguments: dict) -> ToolResult:
         raise ValueError("需要提供 favorite 或 note 中的至少一项")
     if "favorite" in arguments:
         # #28E：与页面、接口共用同一个收藏写入口（时间戳一起改）。
-        apply_favorite(record, bool(arguments["favorite"]))
+        # T15/R2：助手改收藏同样不改写 updated_at（Core UPDATE），否则"让助手把那份简历
+        # 收藏一下"会把简历列表的排序搅乱——用户看不到助手改了什么，只看到列表翻了个面。
+        update_favorite(db, ResumeRecord, record.id, bool(arguments["favorite"]))
     if "note" in arguments:
         record.note = str(arguments["note"])
     db.commit()
@@ -342,7 +346,7 @@ def _tool_update_resume(db: Session, arguments: dict) -> ToolResult:
             ensure_ascii=False,
         ),
         summary=f"更新了简历「{record.title}」的收藏/备注",
-        link="/resumes",
+        link=resume_deeplink(record.id),
         changed=True,
     )
 

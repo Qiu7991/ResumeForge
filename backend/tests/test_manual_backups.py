@@ -14,6 +14,19 @@ from app.database import engine
 SNAPSHOT_NAME = "resume_forge-20260101-000000-123456.db"
 
 
+def _assert_same_dir(actual: Path, expected: Path) -> None:
+    """断言 ``actual`` 与 ``expected`` 指向**同一个目录**，而不是逐字符相等。
+
+    Windows 在用户目录名超过 8 个字符时会生成 8.3 短名（CI 的
+    ``C:\\Users\\runneradmin`` → ``C:\\Users\\RUNNER~1``，磁盘上的临时目录同样有
+    ``RESUME~1`` 这类别名）。后端把目录 ``str()`` 出去时可能落到短名形态，于是
+    ``Path(...) == expected`` 把同一个目录判成不同——本机用户名短、一直绿，只有 CI 会红。
+    ``samefile`` 直接问文件系统"是不是同一个"，短名 / 长名 / 大小写差异都能正确判定，
+    语义仍是"必须是这一个目录"，不比相等宽松。
+    """
+    assert actual.samefile(expected), f"{actual} 与 {expected} 不是同一个目录"
+
+
 def _make_backups_dir() -> Path:
     backups = Path(engine.url.database).parent / "backups"
     # conftest 只清表不清文件：上一个用例留在 backups/ 里的东西要在这里重置掉。
@@ -74,3 +87,43 @@ def test_trash_manual_backup_same_name_gets_timestamped_copy(client):
     # 已有的 .trash 同名文件不被覆盖：用户上次移除的还找得回来。
     assert (trash / SNAPSHOT_NAME).read_bytes() == b"old"
     assert len(list(trash.iterdir())) == 2
+
+
+def test_reveal_accepts_only_backups_or_data(client, monkeypatch):
+    """只允许打开两个固定目录；请求体里的任意路径必须 400。"""
+    backups = _make_backups_dir()
+    calls: list[Path] = []
+    monkeypatch.setattr("app.api.manual_backups.open_directory", lambda path: calls.append(path))
+
+    resp = client.post("/api/backups/manual/reveal", json={"target": "backups"})
+    assert resp.status_code == 200
+    _assert_same_dir(Path(resp.json()["directory"]), backups)
+    assert len(calls) == 1
+    _assert_same_dir(calls[0], backups)
+
+    # 数据目录本身也允许（用户要手动替换 resume_forge.db）。
+    data_dir = Path(engine.url.database).parent
+    resp = client.post("/api/backups/manual/reveal", json={"target": "data"})
+    assert resp.status_code == 200
+    _assert_same_dir(Path(resp.json()["directory"]), data_dir)
+    _assert_same_dir(calls[-1], data_dir)
+
+
+def test_reveal_rejects_path_traversal_and_absolute_paths(client, monkeypatch):
+    monkeypatch.setattr("app.api.manual_backups.open_directory", lambda path: None)
+    for target in ["../", "/etc", "C:\\Windows", "backups/../..", ""]:
+        resp = client.post("/api/backups/manual/reveal", json={"target": target})
+        assert resp.status_code == 400, target
+
+
+def test_reveal_creates_empty_backups_directory(client, monkeypatch):
+    """从未备份过时按钮也要有反应：空目录先建出来再打开。"""
+    backups = Path(engine.url.database).parent / "backups"
+    shutil.rmtree(backups, ignore_errors=True)
+    calls: list[Path] = []
+    monkeypatch.setattr("app.api.manual_backups.open_directory", lambda path: calls.append(path))
+    resp = client.post("/api/backups/manual/reveal", json={"target": "backups"})
+    assert resp.status_code == 200
+    assert backups.is_dir()
+    assert len(calls) == 1
+    _assert_same_dir(calls[0], backups)

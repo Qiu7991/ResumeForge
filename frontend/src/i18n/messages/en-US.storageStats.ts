@@ -13,6 +13,7 @@ const storageStats = {
   "storageStats.title": "Storage usage",
   "storageStats.refresh.aria": "Refresh storage usage",
   "storageStats.loadFailed": "Could not read the storage usage",
+  "storageStats.loading": "Loading…",
   "storageStats.summary":
     "The data directory takes up {size} in total ({count} files). Only sizes are shown; no file content is read or changed, and large folders (such as the application browser's user profile) are normal.",
   "storageStats.empty": "No local files have been created yet",
@@ -72,6 +73,24 @@ const storageStats = {
   "storageStats.cleanupCategory.backup-trash": "Backup trash folder",
   "storageStats.cleanupCategory.auto-backups": "Automatic backups",
   "storageStats.cleanupCategory.logs": "Runtime logs",
+
+  // #19 breakdown rows, move-to-trash, browser cache, read-only unclassified.
+  "storageStats.breakdown.empty": "No items in this category",
+  "storageStats.breakdown.cacheSegment": "Cache",
+  "storageStats.breakdown.profileSegment": "Sign-in data",
+  "storageStats.action.clearCache": "Clear cache",
+  "storageStats.action.expand": "Expand this category",
+  "storageStats.action.moveToTrash": "Move to cleanup area",
+  "storageStats.action.purgeTrash": "Empty cleanup area",
+  "storageStats.confirm.move.title": "Move to cleanup area?",
+  "storageStats.confirm.move.body":
+    "The {count} selected items will be moved to the local cleanup area. They can be restored from there and are not deleted for good.",
+  "storageStats.confirm.purge.title": "Empty the cleanup area?",
+  "storageStats.confirm.purge.body":
+    "Items in the cleanup area will be permanently removed and cannot be restored.",
+  "storageStats.move.done": "Moved {count} items to the cleanup area",
+  "storageStats.purge.done": "Cleanup area emptied",
+  "storageStats.cache.busy": "Please close the browser first",
 } as const;
 
 export default storageStats;

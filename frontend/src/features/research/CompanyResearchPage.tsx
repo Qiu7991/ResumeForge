@@ -6,7 +6,7 @@
  * 所以页面必须能表达"卡片出来了但简报没出来"（`brief.status === "failed"`）这种半成功态
  * ——那正是无 Key / 余额不足时用户的真实遭遇，报整页错误会把已经搜到的资料一起藏掉。
  *
- * 深度开关默认关闭：搜索按查询词条数计费，深度档最多约 20 次工具调用。默认态在界面上
+ * 深度开关默认关闭：多轮工具调用会显著增加上下文与 token 用量，默认态在界面上
  * **写出来**（`deep.defaultOff`），不能只靠开关的视觉状态。
  */
 import { Alert, App, Button, Card, Input, Space, Switch, Typography } from "antd";
@@ -37,6 +37,9 @@ function relativeDays(iso: string | null): string {
   if (hours < 24) return t("companyResearch.latest.today");
   return t("companyResearch.latest.daysAgo", { days: Math.floor(hours / 24) });
 }
+
+/** 本模块消费的深链参数（登记在 `utils/deepLinks.ts`，守卫双向比对）。 */
+export const DEEP_LINK_PARAMS: readonly string[] = ["company", "role", "job_id", "history"];
 
 export default function CompanyResearchPage() {
   const { message } = App.useApp();

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 消息操作（F37）：桌面只剩右键菜单，窄档一颗「⋯」，两处菜单项同源。
+ * 消息操作（F37 + #23）：动作一份定义，右键菜单与末尾「⋯」共用。
+ *
+ * #23 起「⋯」进入每条消息的末尾信息行，**所有宽度都显示**（不再只是 ≤767 的兜底），
+ * 与平铺的复制 / 引用 / 重新生成同一行；危险动作仍只在菜单里。
  *
  * 旧断言按行内操作条的 `button` 取；现在改用 `fireEvent.contextMenu(bubble)` 打开菜单后
  * 按 `menuitem` 取——三件事必须仍然成立：重新生成只在最后一条助手回答、
@@ -69,12 +72,19 @@ const DETAIL: AssistantConversationDetail = {
 const onDeleteMessage = vi.fn();
 
 function renderList(
-  props: { sending?: boolean; streamingTools?: AssistantToolCall[]; progressText?: string } = {},
+  props: {
+    sending?: boolean;
+    streamingTools?: AssistantToolCall[];
+    progressText?: string;
+    detail?: AssistantConversationDetail;
+    onEditMessage?: (message: AssistantMessage, text: string) => void;
+    onRegenerate?: (message: AssistantMessage) => void;
+  } = {},
 ) {
   return render(
     <AntdApp>
       <AssistantMessageList
-        detail={DETAIL}
+        detail={props.detail ?? DETAIL}
         showLoading={false}
         activeStream
         sending={props.sending ?? false}
@@ -95,7 +105,8 @@ function renderList(
         onManageSkills={vi.fn()}
         onQuote={vi.fn()}
         onDeleteMessage={onDeleteMessage}
-        onRegenerate={vi.fn()}
+        onEditMessage={props.onEditMessage}
+        onRegenerate={props.onRegenerate ?? vi.fn()}
         onEnterSelecting={vi.fn()}
         selecting={false}
         selectedIds={new Set<number>()}
@@ -202,6 +213,60 @@ describe("message list actions (F37)", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(onDeleteMessage).toHaveBeenCalledWith(DETAIL.messages[2]));
   });
+
+  it("用户消息可以就地编辑，保存时把新文本交给重跑流程（#30）", async () => {
+    const onEditMessage = vi.fn();
+    renderList({ onEditMessage });
+    const menu = await openMenu(2);
+    fireEvent.click(menuItem(menu, "assistantUi.messageActions.edit"));
+    const input = await screen.findByRole("textbox", {
+      name: t("assistantUi.messageEdit.aria.input"),
+    });
+    fireEvent.change(input, { target: { value: "改过的问题" } });
+    fireEvent.click(screen.getByRole("button", { name: t("assistantUi.messageEdit.submit") }));
+    expect(onEditMessage).toHaveBeenCalledWith(DETAIL.messages[2], "改过的问题");
+  });
+
+  it("失败的助手消息直接给「重试」，点了用 regenerate 重跑这条（#30）", async () => {
+    const failed = message({ id: 4, status: "error", error: "模型服务超时" });
+    const detail: AssistantConversationDetail = {
+      ...DETAIL,
+      messages: [message({ id: 3, role: "user", content: "问题" }), failed],
+    };
+    const onRegenerate = vi.fn();
+    renderList({ detail, onRegenerate });
+    expect(screen.getByText(failed.error)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
+    expect(onRegenerate).toHaveBeenCalledWith(failed);
+  });
+
+  it("失败的那轮已写入数据时不提供普通重试，只说明不能直接重试（#30）", () => {
+    const failed = message({
+      id: 4,
+      status: "error",
+      error: "写完后连接断了",
+      context: {
+        tool_calls: [
+          {
+            name: "update_resume",
+            arguments: {},
+            summary: "改了简历",
+            link: "",
+            ok: true,
+            error: "",
+            changed: true,
+          },
+        ],
+      },
+    });
+    const detail: AssistantConversationDetail = {
+      ...DETAIL,
+      messages: [message({ id: 3, role: "user", content: "问题" }), failed],
+    };
+    renderList({ detail, onRegenerate: vi.fn() });
+    expect(screen.queryByRole("button", { name: t("assistantUi.messageList.retry") })).toBeNull();
+    expect(screen.getByText(t("assistantUi.messageList.retryWriteBlocked"))).toBeInTheDocument();
+  });
 });
 
 describe("message actions css guard (F37)", () => {
@@ -219,13 +284,12 @@ describe("message actions css guard (F37)", () => {
     expect(css).not.toContain("assistant-message-actions:hover");
   });
 
-  it("shows the narrow ⋯ trigger only at ≤767px", () => {
-    const queries = css.match(/@media\s*\(max-width:\s*767px\)/g) ?? [];
-    expect(queries.length).toBeGreaterThan(0);
-    expect(css).toMatch(
-      /@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*\.assistant-message-actions-more/,
+  it("shows the ⋯ trigger at every width (message footer, #23)", () => {
+    // 末尾信息行统一：宽档也显示「⋯」。
+    expect(css).toMatch(/\.assistant-message-actions-more\s*\{[\s\S]*?display:\s*flex;/);
+    // 旧的"宽档隐藏"不能复活：它会让桌面丢掉菜单入口（只剩右键，触屏设备没有任何入口）。
+    expect(css).not.toMatch(
+      /\.assistant-message-actions-more\s*\{[\s\S]*?display:\s*none;[\s\S]*?\}/,
     );
-    // 宽档默认隐藏。
-    expect(css).toMatch(/\.assistant-message-actions-more\s*\{[\s\S]*?display:\s*none;[\s\S]*?\}/);
   });
 });

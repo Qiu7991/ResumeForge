@@ -18,8 +18,6 @@ const EXEMPT_FIXTURES = {
   "research.publications.volumePagesPlaceholder": "Vol 12, 1-15",
   "typography.inline.linkPlaceholder": "https://example.com",
   "structure.layout.gapMillimeters": "{value} mm",
-  "trackProbe.pageUrlExample": "https://acme.jobs.feishu.cn/.../applications",
-  "trackProbe.cookieExample": "session=...; other=...",
   "versions.variants.exportOption": "{name}{job}{layout}",
   "versions.variants.exportOption.job": " · {job}",
   "provenance.usage.tokens": "token",
@@ -39,6 +37,8 @@ const EXEMPT_FIXTURES = {
   // 复盘查看态头部副信息：只有两个已翻译插值 + 分隔符（登记在 equalityExemptions）。
   "interviewReview.header.meta": "{time} · {target}",
   // 品牌名：两种语言写法相同（登记在 equalityExemptions）。
+  "searchCard.source.bing": "Bing",
+  "searchCard.source.duckduckgo": "DuckDuckGo",
   "searchCard.source.deepseek": "DeepSeek",
   "searchCard.source.tavily": "Tavily",
   "searchCard.source.jina": "Jina",
@@ -47,6 +47,15 @@ const EXEMPT_FIXTURES = {
   // 合成服务档位与转写服务商都是品牌名：中文界面同样写 "DeepSeek"。
   "ttsProvider.deepseek": "DeepSeek",
   "voiceInput.settings.provider.deepseek": "DeepSeek",
+  // 页头悬停卡的缺值占位：破折号记号（表示"没取到"而不是"零"），两种语言逐字相同。
+  // 页头悬停卡的缺值占位：破折号记号（表示"没取到"而不是"零"），两种语言逐字相同。
+  "appHeader.card.valueUnknown": "—",
+  // GitHub 仓库简写示例（owner/repo）是格式记号，不是句子。
+  "skills.install.repoPlaceholder": "owner/repo",
+  // 本轮用时的单位记号（#33）：s / m 是秒/分符号，中文侧也写 "34s" 而不是「34 秒」。
+  "assistantUi.messageList.roundStats.seconds": "{count}s",
+  "assistantUi.messageList.roundStats.underSecond": "<1s",
+  "assistantUi.messageList.roundStats.minutesSeconds": "{minutes}m {seconds}s",
 } satisfies Record<keyof typeof EQUALITY_EXEMPT_KEYS, string>;
 
 describe("message contract failure fixtures", () => {

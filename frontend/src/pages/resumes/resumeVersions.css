@@ -1,0 +1,196 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* 「岗位 · N 个版本」展开后的版本清单（CR-33 / 2026-11-26 逐列对齐返工）。
+   颜色只用 --rf-* 语义 token，不覆写 antd 原生类名；列宽由 `resumeGroupLayout.ts`
+   以 inline `grid-template-columns` 给出，本文件不重复写数字。
+   横向内边距一律取 `--rf-group-cell-pad-x`（定义在 resumeGroupTable.css，与父表
+   `th`/`td` 的 `padding-inline` 是同一个变量）：两套排布"能用的宽度"必须一样，
+   各写一个 12px 就会再次跑出 32px 偏差。 */
+
+.resume-version-list {
+  display: flex;
+  flex-direction: column;
+  /* 版本之间用 1px 分隔线（R1 第六条），不再用 `gap` 留缝：缝隙读起来是"两段内容"，
+     分隔线读起来是"同一个清单的两行"。 */
+  gap: 0;
+  /* 只留纵向留白：横向留白由每一格自己出。列表再加横向内边距，四列就整体右移。 */
+  padding: 0 0 6px;
+}
+
+/* 列宽由 `versionGridColumns()` 给出（收藏列在前，身份列吃剩余空间，其余三列与父表同宽）。
+   这里**没有** `column-gap`：父表列宽是 border-box 宽度，再插间距会把尾随列整体
+   左移（5 个 12px = 60px），而列与列之间的呼吸已由每格的内边距提供。 */
+.resume-version-row {
+  position: relative;
+  display: grid;
+  align-items: center;
+  column-gap: 0;
+  /* 版本行 40px（#13：组行 / 单版本行约 72，版本行比它们紧一档）。 */
+  min-height: 40px;
+  border-bottom: 1px solid var(--rf-border-subtle);
+}
+
+.resume-version-row:last-child {
+  border-bottom: 0;
+}
+
+/* 左侧一条 1px 竖向引导线贯穿整组，标明"这些是同一岗位的版本"。
+   收藏列在身份列之前（#17），所以引导线要越过 48px 收藏列；多选态还要再让过 40px 勾选列。
+   与「第 N 版」文字左缘留 9px：身份格内边距 12px + 缩进 26px = 38px，减 9px 得 29px。 */
+.resume-version-row::before {
+  content: "";
+  position: absolute;
+  left: calc(
+    var(--rf-group-cell-pad-x, 8px) + var(--rf-group-version-guide-offset, 0px) +
+      var(--rf-group-favorite-width, 48px) + 17px
+  );
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--rf-fill-tertiary);
+}
+
+/* 身份格 = 父表的「岗位/简历」列。比组行的岗位名再进 26px（= 组行那个 20px 展开按钮 + 6px gap）：
+   版本是组的子项，这个缩进是层级，不是对齐误差（它整块都在身份格里，不影响右侧三列的竖线）。 */
+.resume-version-leading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: calc(var(--rf-group-cell-pad-x, 8px) + 26px);
+  padding-right: var(--rf-group-cell-pad-x, 8px);
+}
+
+/* 父表勾选列的占位格（多选态）：不画任何东西，只负责让后面四格与父表对齐。
+   宽度由 `ResumeVersionList` 以栅格跟踪列给出，这里只是"有一个格子"的语义标记。 */
+.resume-version-gutter {
+  display: block;
+}
+
+/* 版本自己的勾选框（R1 第四条）：放在首格内，不新增栅格跟踪列——多一个跟踪列，
+   右侧三列就整体右移一格。 */
+.resume-version-check {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+}
+
+/* 版本号前缀定宽（`--rf-group-version-index` 由 `GROUP_COLUMN_WIDTHS.versionIndex` 写入）：
+   每行同一个宽度，组内标题左缘才不会一行一个位置。 */
+.resume-version-index {
+  flex: 0 0 var(--rf-group-version-index, 44px);
+  color: var(--rf-text-tertiary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 收藏格（#15）：与父表收藏列同宽（48px，`GROUP_COLUMN_WIDTHS.favorite`），横向内边距为 0、
+   内容居中，星标因此与组行那颗落在同一条竖线上。 */
+.resume-version-favorite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding-inline: 0;
+}
+
+/* antd-override: 版本行控件高度（24px 与操作列同档；行高放宽不等于把星标放大回去） */
+.resume-version-favorite .ant-btn {
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
+  padding-block: 0;
+}
+
+/* 中间列：最新 chip 与标题、备注在同一行，超出部分省略而不是换行把行高顶开。 */
+.resume-version-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.resume-version-title {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  padding: 0;
+  /* antd 的 link 按钮是 `inline-flex` + `justify-content: center`：标题一旦比格子宽，
+     文字会**向两侧**溢出，左边那几个字直接被切掉（窄档实测「沈亦舟-…」变成「宁-…」），
+     而且 flex 容器上 `text-overflow` 不生效。改 `block` 后是行内流：从左起排、超出打省略号。
+     高度本来就是内容撑的（18px），行高不变。 */
+  display: block;
+  text-align: left;
+}
+
+.resume-version-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  flex: 0 1 auto;
+}
+
+/* 时间：与父表「最近更新」列同一竖线。父表那一侧是 `td` 的 padding 定位文字，
+   这一侧必须用同一个变量给同样的 padding，否则就是 8/16px 的平移。 */
+.resume-version-time {
+  padding-inline: var(--rf-group-cell-pad-x, 8px);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 投递占位：没有内容，但必须占住父表投递列的**同一个盒**（含内边距），
+   否则后面两列会各左移一点。 */
+.resume-version-delivery {
+  padding-inline: var(--rf-group-cell-pad-x, 8px);
+}
+
+/* 操作列右对齐：右缘 = 父表「操作」列内容右缘。
+   行高 40px（#13）下，antd 的默认控件高度会把行顶到 41px（实测 40px 按钮）——
+   收到 24px（= small 档）才留得住 40。
+   基类规则写在覆盖之前：`resumeVersionRowAlign.test.ts` 按"第一条命中的规则"读这一格的
+   内边距，覆盖项排在前面会让它读到 24px 的按钮尺寸而不是这一格的对齐契约。 */
+.resume-version-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: var(--rf-group-cell-pad-x, 8px);
+}
+
+/* antd-override: 版本行控件高度（antd 默认控件 32–40px 会把行高顶到 41px） */
+.resume-version-actions .ant-btn {
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
+  padding-block: 0;
+}
+
+/* 折叠行：岗位名 + 版本数不会换行，公司/投递次数跟在后面。 */
+.resume-group-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+}
+
+/* 分组版本表的容器：撑满可用宽度，且允许被 flex/grid 父级收缩（内部表格自带横向滚动）。 */
+.resume-group-table {
+  width: 100%;
+  min-width: 0;
+}
+
+.resume-group-meta {
+  color: var(--rf-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.resume-group-capped {
+  margin-top: 8px;
+}

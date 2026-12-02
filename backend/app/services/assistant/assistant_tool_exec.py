@@ -26,17 +26,22 @@ from ..assistant_run_trace import (
 from ..assistant_tools import (
     execute_tool_async,
     get_tool,
+    rewrite_policy,
     tool_writes,
 )
 from ..assistant_tools import policy as tool_policy
 from ..assistant_tools.authorization import create_proposal
+from ..mcp import dispatch as mcp_dispatch
 from .assistant_error_detail import tool_error_text
 from .assistant_persistence import update_message_context
 
 logger = logging.getLogger(__name__)
 
-# #13C 工具参数预览：白名单比黑名单可靠——只有这几类键的**值**会进「助手做了什么」
-# 的参数区；其余键只留名字，敏感键连名字都不留。值统一截断到 120 字符。
+# #13C / Q14 工具参数预览：白名单比黑名单可靠——只有这几类键以及 `*_id` 的**值**会进参数预览；
+# 其余键只留名字，敏感键连名字都不留。值统一截断到 120 字符。
+# 边界：`_is_sensitive_arg_key` 在前面先拦截 api_key / token / password / secret / phone /
+# email / id_card / id_number 等敏感键；`*_id`（如 job_id / resume_id / entry_id）仅是
+# 数据库行号，不含用户资料正文，因此可安全放行带值。
 ARG_PREVIEW_KEYS = ("query", "entry_id", "field", "section", "resume_id", "url")
 ARG_PREVIEW_MAX_VALUE_CHARS = 120
 # 敏感参数：值绝不外露，名字也不进预览（前端与消息 context 都是用户可见/可导出的）。
@@ -81,17 +86,18 @@ def _arg_value_text(value: Any) -> str:
 
 
 def build_args_preview(arguments: dict[str, Any]) -> list[dict[str, str]]:
-    """工具参数的安全预览（#13C）：白名单键带值（截 120 字），其余键只留名字。
+    """工具参数的安全预览（#13C / Q14）：白名单键或 ``*_id`` 带值（截 120 字），其余只留名字。
 
     一处实现（本函数）服务全部工具：工具实现里不再各自拼一份参数说明，
     否则白名单口径必然漂移。敏感键整条跳过——名字带出去也会被导出与回放。
+    注：``_is_sensitive_arg_key`` 拦截在先，``*_id`` 仅是数据库行号，不含用户资料正文。
     """
     preview: list[dict[str, str]] = []
     for key, value in arguments.items():
         name = str(key)
         if _is_sensitive_arg_key(name):
             continue
-        if name in ARG_PREVIEW_KEYS and value not in (None, ""):
+        if (name in ARG_PREVIEW_KEYS or name.endswith("_id")) and value not in (None, ""):
             preview.append({"key": name, "value": _arg_value_text(value)})
         else:
             preview.append({"key": name})
@@ -171,6 +177,19 @@ async def run_tool_call(
         arguments = _parse_tool_arguments(function.get("arguments") or "")
         record["arguments"] = arguments
         record["args_preview"] = build_args_preview(arguments)
+        # MCP（台账 #28）：`mcp__<server>__<tool>` 走外部通道——不经过内置注册表，
+        # 也不会被 rewrite_policy / 提案卡拦住（外部工具本身按"只读白名单"授权）。
+        if mcp_dispatch.is_mcp_tool(name):
+            with factory() as db:
+                return mcp_dispatch.run_mcp_tool_call(record, db, name, arguments)
+        # T35：整份简历写入在**生成提案之前**就拒绝——否则用户会先看到一张"重写整篇"
+        # 的确认卡，点确认后才被告知不能做。这里给模型的是"怎么做才有效"的逐块出路。
+        rewrite_refusal = rewrite_policy.build_refusal(name, arguments)
+        if rewrite_refusal is not None:
+            record["summary"] = "已拒绝整篇重写"
+            record["result_text"] = rewrite_refusal
+            logger.info("助手工具 %s 被整篇重写策略拒绝（未生成提案）", name)
+            return record
         if tool_writes(name) and tool_policy.requires_proposal(name, writable=ctx.writable):
             # 写工具 + 用户未同意写入（RF-01）：不执行 handler，生成结构化提案等
             # 用户在界面上确认。批准走 REST 端点用存储参数执行，token 不进模型
@@ -259,6 +278,11 @@ def begin_run_trace(
 def _trace_authorization(record: dict[str, Any], ctx: tool_policy.ToolExecutionContext) -> str:
     """只读 / 直接执行 / 转提案 / 执行层拒绝，四种授权结果。"""
     name = str(record.get("name") or "")
+    # MCP（台账 #28）：外部工具的授权在 ``dispatch`` 的白名单闸里，不在内置工具白名单
+    # 里（``is_allowed`` 对未注册的名字一律 False）。不解这一层，一次**成功**的外部调用
+    # 会被记成 "denied"——用户看到的运行轨迹会自相矛盾。
+    if mcp_dispatch.is_mcp_tool(name):
+        return "not_required"
     writes = tool_writes(name)
     if not tool_policy.is_allowed(ctx, name):
         return authorization_decision(writes=writes, writable=ctx.writable, allowed=False)

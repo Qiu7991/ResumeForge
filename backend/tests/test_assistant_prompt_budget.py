@@ -39,8 +39,10 @@ from app.services.llm.token_estimate import estimate_tokens
 from app.services.profile.profile_service import update_profile
 
 # 单轮 prompt 的估算上限（含系统提示 + 工具声明 + 本地上下文 + 历史）。
-# 修复前最坏情况可到 9 万字符量级（≈6 万 token）；预算化后应稳定在 6 万 token 以内。
-MAX_PROMPT_TOKENS_ESTIMATE = 60_000
+# #16 本地上下文单块/总预算上调（岗位 16k、简历 32k、总 96k），最坏情况本地块约 48.9k
+# token；连同固定成本实测 88,880 token。上限按实测 + 余量取 92,000，仍是固定上界，
+# 不是新的正常水位；真实成本闸门仍由各单块常量与总预算约束。
+MAX_PROMPT_TOKENS_ESTIMATE = 92_000
 
 
 def _long_text(chars: int) -> str:
@@ -240,17 +242,26 @@ def test_worst_case_prompt_estimate_stays_bounded(client, db_session):
     # 按既定"本批条目单独计量"口径，阈值 25,400 → 26,700（实测 26,388 + 212 余量，约 0.8%）。
     # **非本批部分仍按 23,800 的目标压缩**——26,700 不是新的"正常水位"；真正的成本闸门
     # 仍是 MAX_PROMPT_TOKENS_ESTIMATE（60,000 token，实测估算远低于它）。
-    # 2026-11-24（工作通二开合并 2.3.1）：内置技能「岗位简历包装」（builtin_skills.py）
-    # 注入的技能目录摘要净增约 499 字符（实测 26,887），按同口径留 ~0.8% 余量上调至 27,100。
-    assert len(system_prompt) <= 27_100, (
+    # 2026-11-28（L-01）：新增 MCP 服务器与技能包安装两条目录后，实测回到 26,700；
+    # 没有上调上限，改为压掉 catalog 里的冗长措辞（能力点未删）。
+    # #15 在 base 段补了一句多份岗位/简历的指代约定（32 字符 + 分隔符），实测 26,734；
+    # 上限按实测 + 余量取 27,000。非本批部分仍按 23,800 的目标压缩，这里不是放松口径。
+    # 2026-11-24（工作通二开合并 2.3.1，现叠加 2.4.0）：内置技能「岗位简历包装」
+    # （builtin_skills.py）注入的技能目录摘要净增约 499 字符；与上游 2.4.0 的实测
+    # 26,734 合并后按同口径留约 0.8% 余量，上限上调至 27,600。
+    assert len(system_prompt) <= 27_600, (
         f"系统提示固定成本回涨到 {len(system_prompt)} 字符"
-        "（2026-11-24 合并 2.3.1 含二开内置技能后应 ≤ 27,100）"
+        "（2026-11-28 L-01/#15 与二开内置技能「岗位简历包装」合并后应 ≤ 27,600）"
     )
     # 2026-11-14：工具 schema 实测 46,413（`_tools_specs_document` 与 document_support 的
     # 参数说明扩写）。45,000 是上一批的实测 + 余量，不是硬上限；按同一口径上调到 **47,000**
     # （实测 + 587 ≈ 1.3% 余量）。真正的成本闸门仍是 MAX_PROMPT_TOKENS_ESTIMATE：
     # 46.4k 字符约 12k token，距离 60k token 的上限还很远。
-    assert len(tools_text) <= 47_000
+    # 2026-11-25（本轮 CR-20/21/29/28）：提醒工具新增 recurrence / recurrence_until
+    # （重复规则与结束条件），通知与角标相关工具同步扩写；工具 schema 实测 47,390。
+    # 按同一口径（实测 + 余量，约 1.3%）上调到 **48,000**——它不是新的"正常水位"，
+    # 真正的成本闸门仍是 MAX_PROMPT_TOKENS_ESTIMATE（60,000 token，当前估算远低于它）。
+    assert len(tools_text) <= 48_000
     # 去重但**不丢功能覆盖**：每个功能域与每个界面功能名都还必须能在系统提示里找到。
     from app.services.feature_catalog import FEATURES, FUNCTIONAL_DOMAINS
 

@@ -2,6 +2,7 @@
 /** 求职助手输入区：引用追问的「×」清除引用（只清上下文、不发送）。 */
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AssistantComposer from "./AssistantComposer";
 import { t } from "../../../i18n";
@@ -14,8 +15,8 @@ function composerProps(overrides: Partial<Parameters<typeof AssistantComposer>[0
     attachments: [],
     sending: false,
     attachmentReads: 0,
-    jobId: undefined,
-    resumeId: undefined,
+    jobIds: [],
+    resumeRefs: [],
     webSearch: false,
     reasoningEffort: "" as const,
     skillCatalog: [],
@@ -24,8 +25,8 @@ function composerProps(overrides: Partial<Parameters<typeof AssistantComposer>[0
     skillsLoaded: true,
     togglingSkillId: null,
     onContentChange: vi.fn(),
-    onJobChange: vi.fn(),
-    onResumeChange: vi.fn(),
+    onJobIdsChange: vi.fn(),
+    onResumeRefsChange: vi.fn(),
     onWebSearchChange: vi.fn(),
     onReasoningEffortChange: vi.fn(),
     onToggleSkill: vi.fn(),
@@ -45,9 +46,11 @@ function renderComposer(overrides: Partial<Parameters<typeof AssistantComposer>[
   return {
     props,
     ...render(
-      <AntdApp>
-        <AssistantComposer {...props} />
-      </AntdApp>,
+      <MemoryRouter>
+        <AntdApp>
+          <AssistantComposer {...props} />
+        </AntdApp>
+      </MemoryRouter>,
     ),
   };
 }
@@ -102,7 +105,7 @@ describe("AssistantComposer 粘贴与附件", () => {
     getAsFile: () => file,
   });
   const pasteIntoComposer = (items: unknown[]) =>
-    fireEvent.paste(screen.getByPlaceholderText("输入求职、岗位、简历或项目经历相关问题"), {
+    fireEvent.paste(screen.getByPlaceholderText(/输入求职、岗位、简历或项目经历相关问题/), {
       clipboardData: { items },
     });
 
@@ -364,5 +367,82 @@ describe("AssistantComposer 对话技能 chip", () => {
     expect(
       screen.getByRole("button", { name: t("composerAddMenu.aria.trigger") }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AssistantComposer 生成中排队（#30）", () => {
+  const textarea = () =>
+    document.querySelector<HTMLTextAreaElement>(".assistant-composer textarea");
+
+  it("生成中输入框仍可编辑，回车仍触发发送动作（由页面决定排队）", () => {
+    const { props } = renderComposer({ sending: true, content: "下一问" });
+    expect(textarea()).not.toBeDisabled();
+    fireEvent.change(textarea()!, { target: { value: "下一问改过" } });
+    expect(props.onContentChange).toHaveBeenCalled();
+    fireEvent.keyDown(textarea()!, { key: "Enter", code: "Enter", charCode: 13 });
+    expect(props.onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("展示待发条数与内容，× 只删这一条", () => {
+    const onRemoveQueued = vi.fn();
+    renderComposer({
+      sending: true,
+      queued: [
+        { id: 1, text: "第一条待发" },
+        { id: 2, text: "第二条待发" },
+      ],
+      onRemoveQueued,
+    });
+    expect(screen.getByText(t("assistantComposer.queue.label", { count: 2 }))).toBeInTheDocument();
+    const firstText = "第一条待发";
+    const first = screen.getByText(firstText).closest(".assistant-send-queue-item");
+    expect(first).not.toBeNull();
+    const close = screen.getByRole("button", {
+      name: t("assistantComposer.queue.removeAria", { text: "第一条待发" }),
+    });
+    fireEvent.click(close);
+    expect(onRemoveQueued).toHaveBeenCalledWith(1);
+  });
+
+  it("待发正文可点回输入框修改；暂停后出现「继续发送」", () => {
+    const onEditQueued = vi.fn();
+    const onResumeQueue = vi.fn();
+    renderComposer({
+      sending: false,
+      queued: [{ id: 1, text: "这条要改" }],
+      onEditQueued,
+      queuePaused: true,
+      onResumeQueue,
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: t("assistantComposer.queue.editAria", { text: "这条要改" }),
+      }),
+    );
+    expect(onEditQueued).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByRole("button", { name: t("assistantComposer.queue.resume") }));
+    expect(onResumeQueue).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** 投投浮窗打开即聚焦：`autoFocusOnMount` 契约只有"把焦点送进 textarea"这一件事。 */
+describe("AssistantComposer 打开即聚焦", () => {
+  const textarea = () =>
+    document.querySelector<HTMLTextAreaElement>(".assistant-composer textarea");
+
+  it("autoFocusOnMount 时输入框拿到焦点", () => {
+    renderComposer({ autoFocusOnMount: true });
+    expect(textarea()).not.toBeNull();
+    expect(document.activeElement).toBe(textarea());
+  });
+
+  it("不传 autoFocusOnMount 时不抢焦点（页面里正常打开的输入区不抢）", () => {
+    renderComposer();
+    expect(document.activeElement).not.toBe(textarea());
+  });
+
+  it("发送中不抢焦点", () => {
+    renderComposer({ autoFocusOnMount: true, sending: true });
+    expect(document.activeElement).not.toBe(textarea());
   });
 });

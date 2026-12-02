@@ -7,7 +7,7 @@
  * props 接线、新建/切换会话时清空岗位/简历关联（F36）、三种容器形态的摆放。
  */
 import { Drawer } from "antd";
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, useState, type CSSProperties, type Dispatch, SetStateAction } from "react";
 import ConversationSidebar from "../features/assistant/components/ConversationSidebar";
 import type { Props as ConversationSidebarProps } from "../features/assistant/components/ConversationSidebar.types";
 import { useContextResetOnSwitch } from "../features/assistant/hooks/useAssistantContextSelection";
@@ -46,6 +46,8 @@ export default function AssistantSidebarSlot({
   const {
     conversations,
     conversationsLoading,
+    groups,
+    groupsLoading,
     activeId,
     conversationSearch,
     handleConversationSearch,
@@ -60,18 +62,86 @@ export default function AssistantSidebarSlot({
     handleSidebarToggleFlag,
     handleSidebarArchive,
     handleSidebarFork,
+    handleMemoryToggle,
     openGroupModal,
+    openCreateGroup,
+    handleCreateInGroup,
+    openRenameGroup,
+    handleDissolveGroup,
   } = sidebarActions;
   // F36：新建 / 切换会话都要丢掉上一段对话的岗位/简历关联，否则对话 A 的岗位会跟着
   // 对话 B 的下一条消息发出去。
   const { handleCreate: handleSidebarCreateWithClear, handleSelect: handleSidebarSelectWithClear } =
     useContextResetOnSwitch(clearContextRefs, handleSidebarCreate, handleSidebarSelect);
 
+  // #6 侧栏拖宽：范围 240–420，双击复位 280，宽度落本地偏好；脏值回退默认。
+  const SIDEBAR_WIDTH_KEY = "assistant.sidebar.width";
+  const SIDEBAR_DEFAULT_WIDTH = 280;
+  const SIDEBAR_MIN_WIDTH = 240;
+  const SIDEBAR_MAX_WIDTH = 420;
+
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem(SIDEBAR_WIDTH_KEY);
+      // 没有存过（null）或空串时要用默认 280；直接 Number(raw) 会得到 0，
+      // 再被 clamp 成最小值 240，看起来像"默认宽度永远是最窄档"。
+      if (!raw) return SIDEBAR_DEFAULT_WIDTH;
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed)) return SIDEBAR_DEFAULT_WIDTH;
+      return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(parsed)));
+    } catch {
+      return SIDEBAR_DEFAULT_WIDTH;
+    }
+  });
+  const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const gripRef = useRef<HTMLDivElement | null>(null);
+
+  const persistSidebarWidth = (width: number) => {
+    const clamped = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
+    setSidebarWidth(clamped);
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped));
+    } catch {
+      // 本地单用户偏好：存不下只影响下次宽度，不影响会话列表。
+    }
+  };
+
+  const startResize = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    dragStateRef.current = { startX: event.clientX, startWidth: sidebarWidth };
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const start = dragStateRef.current;
+      if (!start) return;
+      persistSidebarWidth(start.startWidth + (moveEvent.clientX - start.startX));
+    };
+    const onMouseUp = () => {
+      dragStateRef.current = null;
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      gripRef.current?.classList.remove("is-dragging");
+    };
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    gripRef.current?.classList.add("is-dragging");
+  };
+
+  const onGripKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      persistSidebarWidth(sidebarWidth - 16);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      persistSidebarWidth(sidebarWidth + 16);
+    }
+  };
+
   const sidebarNode = (
     <ConversationSidebar
       surface={surface}
       conversations={conversations}
       loading={conversationsLoading}
+      groupRows={groups ?? []}
+      groupsLoading={groupsLoading}
       activeId={activeId}
       onCreate={handleSidebarCreateWithClear}
       onSelect={handleSidebarSelectWithClear}
@@ -83,6 +153,11 @@ export default function AssistantSidebarSlot({
       onArchive={handleSidebarArchive}
       onFork={handleSidebarFork}
       onMoveToGroup={openGroupModal}
+      onToggleMemory={handleMemoryToggle}
+      onCreateGroup={openCreateGroup}
+      onCreateInGroup={handleCreateInGroup}
+      onRenameGroup={openRenameGroup}
+      onDissolveGroup={handleDissolveGroup}
       // 会话搜索（P0-2）：输入防抖后走服务端 keyword 过滤。
       search={conversationSearch}
       onSearchChange={handleConversationSearch}
@@ -99,7 +174,37 @@ export default function AssistantSidebarSlot({
           onClick={() => onHistoryOpenChange(false)}
         />
       )}
-      {(!compact && !drawerVisible) || (compact && historyOpen) ? sidebarNode : null}
+      {!compact && !drawerVisible ? (
+        <div
+          className="assistant-sidebar-resize"
+          style={
+            {
+              width: `${sidebarWidth}px`,
+              "--assistant-sidebar-w": `${sidebarWidth}px`,
+            } as CSSProperties
+          }
+        >
+          {sidebarNode}
+          <div
+            ref={gripRef}
+            className="assistant-sidebar-grip"
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label={t("assistantUi.sidebar.resizeAria")}
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            onMouseDown={startResize}
+            onDoubleClick={() => persistSidebarWidth(SIDEBAR_DEFAULT_WIDTH)}
+            onKeyDown={onGripKeyDown}
+          >
+            <span className="assistant-sidebar-grip-glow" />
+          </div>
+        </div>
+      ) : compact && historyOpen ? (
+        sidebarNode
+      ) : null}
       {drawerVisible ? (
         <Drawer
           className="assistant-history-drawer"

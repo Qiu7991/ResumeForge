@@ -126,6 +126,12 @@ _TEST_EXEMPTIONS: dict[str, Exemption] = {
         "合并后 526 行：上游已到 451，二开加准入提示与投递结果列用例；与同屏组件同批拆",
         _FORK_BACKSTOP,
     ),
+    # 合并上游 2.4.0（2026-12-02）：双侧各自 ≤500 行，合并后因双方同文件新增用例
+    # 略微过线，超线部分只有 2 行边界守卫断言。
+    "backend/tests/test_import_direction.py": Exemption(
+        "合并上游 2.4.0 后 502 行（双侧均 500 行）：合并后多出 2 行边界守卫断言",
+        _FORK_BACKSTOP,
+    ),
 }
 
 # 书面豁免清单（路径相对仓库根；理由必须具体，禁止「暂缓拆分」式空话）
@@ -256,6 +262,32 @@ _EXEMPTIONS: dict[str, Exemption] = {
     # interview.py / ApplyQueuePanel.tsx / JobsPage.tsx 在合并上游 2.3.1 后已降至 ≤500 行，删除幽灵豁免。
     "frontend/src/styles/apply.css": Exemption(
         "合并后 501 行：上游已到 466，二开加投递结果列样式", _FORK_BACKSTOP
+    ),
+    # ---- 合并上游 2.4.0（2026-12-02）：合并后逐个实测"单侧未超、合起来超" ----
+    #
+    # 与 2.1.0 段同一口径：二开与上游**各自**都在 500 行内，超线全部来自
+    # "双方在同一文件里各加了一段分支"。合并期间拆文件会把冲突解决与结构重构
+    # 混在一批，回滚粒度变差，所以本批只登记、不拆。到期日与二开移植那批同为
+    # 2026-12-31，届时按"先拆行为、后拆文件"的次序处理。
+    "backend/app/services/apply/_records.py": Exemption(
+        "合并上游 2.4.0 后 517 行（二开 492 / 上游 496）：上游外部简历记录与二开投递结果字段合并所致",
+        _FORK_BACKSTOP,
+    ),
+    "backend/app/services/apply/task_apply.py": Exemption(
+        "合并上游 2.4.0 后 543 行（二开 406 / 上游 499）：上游外部简历投递与二开招呼语闸门/状态分支合并所致",
+        _FORK_BACKSTOP,
+    ),
+    "backend/app/services/browser/browser_manager.py": Exemption(
+        "合并上游 2.4.0 后 520 行（二开 499 / 上游 498）：上游登录保活与二开专用实例分支合并所致",
+        _FORK_BACKSTOP,
+    ),
+    "backend/app/services/sites/boss_page.py": Exemption(
+        "合并上游 2.4.0 后 526 行（二开 447 / 上游 474）：上游反爬探测与二开站点动作增强合并所致",
+        _FORK_BACKSTOP,
+    ),
+    "frontend/src/api/settings.ts": Exemption(
+        "合并上游 2.4.0 后 507 行（二开 493 / 上游 491）：上游通知设置接口与二开采集设置接口合并所致",
+        _FORK_BACKSTOP,
     ),
 }
 

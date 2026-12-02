@@ -8,6 +8,7 @@
  */
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const settingsMocks = vi.hoisted(() => ({
@@ -76,15 +77,15 @@ function renderToolbar(overrides: Partial<ComposerToolbarProps> = {}) {
       sending: false,
       attachmentReads: 0,
       attachmentsCount: 0,
-      jobId: undefined,
-      resumeId: undefined,
+      jobIds: [],
+      resumeRefs: [],
       skillCatalog: [],
       selectedSkills: [],
       skillBudget: null,
       skillsLoaded: true,
       togglingSkillId: null,
-      onJobChange: vi.fn(),
-      onResumeChange: vi.fn(),
+      onJobIdsChange: vi.fn(),
+      onResumeRefsChange: vi.fn(),
       onToggleSkill: vi.fn(),
       onManageSkills: vi.fn(),
       onAddAttachment: vi.fn(),
@@ -95,7 +96,16 @@ function renderToolbar(overrides: Partial<ComposerToolbarProps> = {}) {
     onStop: vi.fn(),
     ...overrides,
   };
-  return { props, ...render(<ComposerToolbar {...props} />, { wrapper: AntdApp }) };
+  return {
+    props,
+    ...render(<ComposerToolbar {...props} />, {
+      wrapper: ({ children }) => (
+        <MemoryRouter>
+          <AntdApp>{children}</AntdApp>
+        </MemoryRouter>
+      ),
+    }),
+  };
 }
 
 /** 可发送态 / 生成中态的发送键（都只有图标，没有文字）。 */
@@ -237,6 +247,28 @@ describe("发送键图标化", () => {
     const stop = stopButton();
     expect(stop.textContent?.trim()).toBe("");
     expect(stop).toHaveClass("ant-btn-circle");
+  });
+
+  it("生成中停止键旁有「打断并发送」：空输入禁用，有内容可点（#30）", () => {
+    const onInterruptAndSend = vi.fn();
+    const { props, rerender } = renderToolbar({
+      sending: true,
+      content: "",
+      onInterruptAndSend,
+    });
+    const interrupt = screen.getByRole("button", {
+      name: t("assistantComposer.aria.interruptSend"),
+    });
+    expect(interrupt).toBeDisabled();
+    rerender(
+      <AntdApp>
+        <ComposerToolbar {...props} content="下一问" />
+      </AntdApp>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: t("assistantComposer.aria.interruptSend") }),
+    );
+    expect(onInterruptAndSend).toHaveBeenCalledTimes(1);
   });
 
   it("发送键外层始终有 span 包裹（disabled 时 Tooltip 才可达）", () => {

@@ -3,10 +3,11 @@
  * Assistant message area, empty state, conversation sidebar, write-proposal card and
  * group dialog (migrated 2026-10-28).
  *
- * Covers the display copy under features/assistant/: starter-prompt labels (the prompt
- * bodies themselves are instructions sent to the model and stay in assistantTypes.ts),
+ * Covers the display copy under features/assistant/: starter-prompt labels and bodies
+ * (since #23 the bodies live here too — eight perspectives with three questions each;
+ * inline Chinese would otherwise be flagged as new product copy by cjkRatchet),
  * the time-based greeting, the skill-name summary, reasoning and sources panels,
- * message context menus and the multi-select bar, sidebar filters/actions/confirms/toasts,
+ * message context menus and the multi-select bar, sidebar actions/confirms/toasts,
  * and the write-proposal statuses and buttons.
  *
  * The module-level tables store keys only (labelKey) and resolve them with t() at render
@@ -18,6 +19,77 @@ const assistantUi = {
   "assistantUi.starter.polishProjects": "Improve project experience",
   "assistantUi.starter.interviewRound": "Prepare for an interview",
   "assistantUi.starter.findJobs": "Find job postings",
+  "assistantUi.starter.match.prompt":
+    "Analyze my fit for the job I selected using my profile, and suggest how to prepare.",
+  "assistantUi.starter.polish.prompt":
+    "Rewrite my project experience so it fits the target job better, keeping every fact true.",
+  "assistantUi.starter.interview.prompt":
+    "Run one mock interview round for the target job and explain how to answer each question.",
+  "assistantUi.starter.findJobs.prompt":
+    "Find job postings related to my target direction and prefer official links.",
+  "assistantUi.starter.hrScan.one.label": "Will it pass the screen",
+  "assistantUi.starter.hrScan.one.prompt":
+    "Read this resume like an HR six-second scan: which keywords land in the first third, and does it pass the screen?",
+  "assistantUi.starter.hrScan.two.label": "Hits and gaps",
+  "assistantUi.starter.hrScan.two.prompt":
+    "Compare the resume with the target JD: list the requirements it hits and the ones it misses, quoting the source text.",
+  "assistantUi.starter.hrScan.three.label": "Top one to fix",
+  "assistantUi.starter.hrScan.three.prompt":
+    "What is the single most important gap in this resume? Tell me which section to change and what to add.",
+  "assistantUi.starter.interviewer.one.label": "Run a mock round",
+  "assistantUi.starter.interviewer.one.prompt":
+    "Run one mock interview round from the target JD and my resume, with what each question probes and where it may lead.",
+  "assistantUi.starter.interviewer.two.label": "Most likely follow-ups",
+  "assistantUi.starter.interviewer.two.prompt":
+    "Which parts of this resume will an interviewer most likely dig into? Point out the weak evidence.",
+  "assistantUi.starter.interviewer.three.label": "Where it sounds inflated",
+  "assistantUi.starter.interviewer.three.prompt":
+    "Where could my description of this experience be judged as inflated? Quote the resume text to explain.",
+  "assistantUi.starter.headhunter.one.label": "Worth applying",
+  "assistantUi.starter.headhunter.one.prompt":
+    "Judge this job as a headhunter: should I apply, what is the effort versus payoff, and what is the top thing to fill?",
+  "assistantUi.starter.headhunter.two.label": "Best thing to fill",
+  "assistantUi.starter.headhunter.two.prompt":
+    "Given my current resume, which skill or experience would improve my applications the most? Explain why.",
+  "assistantUi.starter.headhunter.three.label": "Which offer to pick",
+  "assistantUi.starter.headhunter.three.prompt":
+    "Compare the two opportunities I have and recommend one, based on effort versus payoff and long-term value.",
+  "assistantUi.starter.offerNegotiate.one.label": "Review this offer",
+  "assistantUi.starter.offerNegotiate.one.prompt":
+    "Review this offer: first tell me which numbers you need from me, then give a floor, a target and an anchor.",
+  "assistantUi.starter.offerNegotiate.two.label": "How to ask for more",
+  "assistantUi.starter.offerNegotiate.two.prompt":
+    "I want a higher base. Draft a script I can say out loud, plus the responses I may get.",
+  "assistantUi.starter.offerNegotiate.three.label": "What else is negotiable",
+  "assistantUi.starter.offerNegotiate.three.prompt":
+    "Besides base, what else is negotiable (level, signing bonus, remote, equity)? Rank them and explain the trade-offs.",
+  "assistantUi.starter.pipelineCoach.one.label": "Three things this week",
+  "assistantUi.starter.pipelineCoach.one.prompt":
+    "Look at my application records and reminders and pick the three most useful things this week, each tied to a specific job.",
+  "assistantUi.starter.pipelineCoach.two.label": "What to follow up",
+  "assistantUi.starter.pipelineCoach.two.prompt":
+    "Which applications need a follow-up? Sort them by days without a reply and give one action each.",
+  "assistantUi.starter.pipelineCoach.three.label": "Weakest funnel step",
+  "assistantUi.starter.pipelineCoach.three.prompt":
+    "From this week's application stats, point out the weakest funnel step and where exactly it leaks.",
+  "assistantUi.starter.overseas.one.label": "English resume check",
+  "assistantUi.starter.overseas.one.prompt":
+    "Check my resume against English resume conventions: start with verbs, quantify results, drop what should not be there, and point out each location.",
+  "assistantUi.starter.overseas.two.label": "JD keyword coverage",
+  "assistantUi.starter.overseas.two.prompt":
+    "Compare the keywords in this English JD with my resume: which terms are missing and how should I add them?",
+  "assistantUi.starter.overseas.three.label": "Rewrite in English style",
+  "assistantUi.starter.overseas.three.prompt":
+    "Rewrite this experience the way an English resume would: original, rewrite, reasons and word-count change.",
+  "assistantUi.starter.reword.one.label": "Rewrite one section",
+  "assistantUi.starter.reword.one.prompt":
+    "Help me rewrite one work experience: confirm which section first, then give the original, the rewrite and the reasons.",
+  "assistantUi.starter.reword.two.label": "Result-oriented project",
+  "assistantUi.starter.reword.two.prompt":
+    "Turn this project description into a result-oriented one, keeping the original facts and numbers, and explain the changes.",
+  "assistantUi.starter.reword.three.label": "Tighter self summary",
+  "assistantUi.starter.reword.three.prompt":
+    "Make my self summary more concrete, remove empty phrases, and add no facts I never wrote.",
   "assistantUi.greeting.headline": "Hi, I'm Toutou",
   "assistantUi.greeting.lateNight": "It's late. Finish this one and get some rest",
   "assistantUi.skillNames.separator": ", ",
@@ -37,8 +109,36 @@ const assistantUi = {
   "assistantUi.group.description":
     "Give this conversation a category (for example “ByteDance” or “Interview prep”). Leave it empty to remove the conversation from its group. Groups only affect the sidebar, never the conversation itself.",
   "assistantUi.group.placeholder": "Group name",
+  "assistantUi.group.createTitle": "New group",
+  "assistantUi.group.createDescription":
+    "Name the group; the conversation you have open moves into it.",
+  "assistantUi.group.createEmptyTitle": "New group",
+  "assistantUi.group.createEmptyDescription":
+    "Create an empty group first; you can move conversations into it later.",
+  "assistantUi.group.createEmptyAction": "Create group",
+  "assistantUi.group.renameTitle": "Rename group",
+  "assistantUi.group.renameDescription":
+    "All conversations in the group are renamed together; an existing name merges them.",
+  "assistantUi.group.renameAction": "Rename",
+  "assistantUi.group.mergeTitle": "“{name}” already exists",
+  "assistantUi.group.mergeContent": "The two groups merge and every conversation is kept.",
+  "assistantUi.group.mergeAction": "Merge and rename",
+  "assistantUi.group.dissolveTitle": "Dissolve “{name}”?",
+  "assistantUi.group.dissolveContent":
+    "The {count} conversations are not deleted; they return to no group.",
+  "assistantUi.group.dissolve": "Dissolve group",
+  "assistantUi.group.needActive": "Open a conversation before creating a group",
+  "assistantUi.sidebar.group.noConversations": "No conversations in this group yet",
+  "assistantUi.sidebar.group.createInGroup": "Start a conversation here",
   "assistantUi.reasoning.title": "Reasoning",
   "assistantUi.reasoning.truncated": "The reasoning was too long, so only the first part is kept.",
+  "assistantUi.process.done": "Completed",
+  "assistantUi.process.running": "Running",
+  "assistantUi.process.steps": "{count} steps",
+  "assistantUi.process.thinking": "Thinking",
+  "assistantUi.process.expandAria": "Expand the execution steps",
+  "assistantUi.process.collapseAria": "Collapse the execution steps",
+  "assistantUi.process.changed": "Changed",
   "assistantUi.sources.header": "Sources ({count})",
   "assistantUi.attachments.notesSeparator": "; ",
   "assistantUi.messageList.action.quote": "Quote this message and keep asking",
@@ -52,11 +152,26 @@ const assistantUi = {
   "assistantUi.messageList.aria.selectOwn": "Select your message",
   "assistantUi.messageList.aria.selectAssistant": "Select the assistant's message",
   "assistantUi.messageList.loadEarlier": "Load earlier",
-  "assistantUi.messageList.total": "{count} messages in total",
   "assistantUi.messageList.thinking": "Thinking…",
   "assistantUi.messageList.streaming": "Generating the answer",
   "assistantUi.messageList.preparing": "Preparing the answer",
+  "assistantUi.messageList.retry": "Retry",
+  "assistantUi.messageList.retryWriteBlocked":
+    "This turn already wrote data and cannot be retried directly",
+  "assistantUi.messageEdit.confirmTitle": "Edit and rerun",
+  "assistantUi.messageEdit.confirmBody":
+    "Delete this message and the {count} messages after it, then answer again. {writeHint}",
+  "assistantUi.messageEdit.writeHint": "Some replies in this range already wrote data.",
+  "assistantUi.messageEdit.confirmOk": "Delete and rerun",
+  "assistantUi.messageEdit.submit": "Save and rerun",
+  "assistantUi.messageEdit.aria.input": "Edit this message",
+  "assistantUi.messageEdit.deleteFailed": "Old messages were not deleted; the edit was not sent",
   "assistantUi.messageList.memory.used": "{count} memories used",
+  "assistantUi.messageList.roundStats.toolCalls": "{count} tool calls",
+  "assistantUi.messageList.roundStats.seconds": "{count}s",
+  "assistantUi.messageList.roundStats.underSecond": "<1s",
+  "assistantUi.messageList.roundStats.minutesSeconds": "{minutes}m {seconds}s",
+  "assistantUi.messageList.roundStats.minutes": "{count} min",
   "assistantUi.selectBar.selected": "{count} selected",
   "assistantUi.selectBar.confirm.title": "Delete the selected messages?",
   "assistantUi.selectBar.confirm.content":
@@ -94,18 +209,47 @@ const assistantUi = {
   "assistantUi.sidebar.deleteSelected": "Delete selected",
   "assistantUi.sidebar.searchPlaceholder": "Search titles or first messages",
   "assistantUi.sidebar.searchAria": "Search conversations",
-  "assistantUi.sidebar.filter.all": "All",
-  "assistantUi.sidebar.filter.favorite": "Favorites",
-  "assistantUi.sidebar.filter.archived": "Archived",
+  "assistantUi.sidebar.searchOpenAria": "Open search",
+  "assistantUi.sidebar.searchCloseAria": "Close search",
   "assistantUi.sidebar.loading": "Loading conversations…",
   "assistantUi.sidebar.empty": "No conversations",
+  "assistantUi.sidebar.pinned": "Pinned",
+  "assistantUi.sidebar.resizeAria": "Resize sidebar",
+  "assistantUi.sidebar.recent": "Recent",
+  "assistantUi.sidebar.viewMore": "Show more ({count})",
+  "assistantUi.sidebar.collapse": "Collapse",
+  "assistantUi.sidebar.groups": "Groups",
+  "assistantUi.sidebar.group.new": "New group",
+  "assistantUi.sidebar.group.newConversationAria": "New conversation in this group",
+  "assistantUi.sidebar.group.collapseAllAria": "Collapse all groups",
+  "assistantUi.sidebar.group.expandAllAria": "Expand all groups",
+  "assistantUi.sidebar.group.empty":
+    "No groups yet. Move a conversation into a group to see it here.",
+  "assistantUi.sidebar.group.rename": "Rename",
+  "assistantUi.sidebar.group.dissolve": "Dissolve group",
+  "assistantUi.sidebar.group.moreAria": "Actions for group “{name}”",
+  "assistantUi.sidebar.time.justNow": "Just now",
+  "assistantUi.sidebar.time.minutes": "{count} min ago",
+  "assistantUi.sidebar.time.hours": "{count} hr ago",
+  "assistantUi.sidebar.time.days": "{count} days ago",
+  "assistantUi.sidebar.row.info.updated": "Updated {time}",
+  "assistantUi.sidebar.row.info.messages": "{count} messages",
+  "assistantUi.sidebar.row.info.streaming": "Generating reply",
+  "assistantUi.sidebar.row.info.idle": "Idle",
+  "assistantUi.sidebar.row.info.group": "Group “{name}”",
+  "assistantUi.sidebar.row.info.ungrouped": "No group",
+  "assistantUi.sidebar.row.info.local": "Local",
+  "assistantUi.sidebar.row.done": "Done",
   "assistantUi.sidebar.aria.selectConversation": "Select conversation {title}",
-  "assistantUi.sidebar.moreTooltip": "More actions (you can also right-click this conversation)",
-  "assistantUi.memory.off": "No memory this time",
   "assistantUi.memory.offTooltip":
     "This conversation reads and writes no assistant memory. Saved memories are kept.",
-  "assistantUi.memory.offBadge": "No memory in this conversation",
-  "assistantUi.memory.offShort": "Off",
+  "assistantUi.memory.chip": "No memory",
+  "assistantUi.memory.chipAria": "This conversation has no memory. Click to restore",
+  "assistantUi.memory.resume": "Restore memory",
+  "assistantUi.memory.newTemporary": "Temporary chat",
+  "assistantUi.memory.newTemporaryHint": "Reads and writes no memory",
+  "assistantUi.memory.action.memoryOff": "No memory in this chat",
+  "assistantUi.memory.action.memoryOn": "Restore memory",
   "assistantUi.sidebar.moreAria": "More conversation actions",
   "assistantUi.sidebar.saveTitleTooltip": "Save the title (Enter also works)",
   "assistantUi.sidebar.saveTitleAria": "Save conversation title",
@@ -133,6 +277,7 @@ const assistantUi = {
   "assistantUi.sidebar.toast.exportFailed": "Could not export",
   "assistantUi.sidebar.toast.savedToMaterials": "Saved to materials",
   "assistantUi.sidebar.toast.saveFailed": "Could not save to materials",
+  "assistantUi.sidebar.toast.archived": "Archived. Manage it in Settings",
   "assistantUi.proposalResult.status.executed": "Executed",
   "assistantUi.proposalResult.status.failed": "Failed",
   "assistantUi.proposalResult.status.unknown": "Unknown result",
@@ -174,18 +319,39 @@ const assistantUi = {
   "assistantUi.tasks.failedReason": "Failed: {error}",
   "assistantUi.tasks.actionFailed": "Couldn't update the task",
   "assistantUi.tasks.waitingHint": "The assistant is waiting for your approval",
+  // #27 write gate: show the per-item diff and two actions (approve writes / abandon changes nothing).
+  "assistantUi.tasks.approval.hint": "Nothing is written until you approve",
+  "assistantUi.tasks.approval.title": "What changes",
+  "assistantUi.tasks.approval.more": "{count} more",
+  "assistantUi.tasks.approval.approve": "Write changes",
+  "assistantUi.tasks.approval.abandon": "Abandon task",
+  "assistantUi.tasks.cost": "~{calls} model calls / ~{chars} chars",
+  "assistantUi.tasks.panel.title": "Panel result",
+  "assistantUi.tasks.panel.average": "Average {score} ({roles} views)",
+  "assistantUi.tasks.panel.missing": "Missing views: {roles}",
+  "assistantUi.tasks.panel.conflicts": "{count} disagreements",
   "assistantUi.tasks.steps": "Steps",
   /** Tag after the step currently in progress (absent when every step is done). */
   "assistantUi.tasks.current": "Current",
   "assistantUi.tasks.source.reminder": "From: reminder",
   "assistantUi.tasks.source.other": "From: {source}",
+  // CR-20 reminder task row: one context line plus two actions ("Got it" cancels the card).
+  "assistantUi.tasks.reminder.from": "From a reminder",
+  "assistantUi.tasks.reminder.dueAt": "Due {time}",
+  "assistantUi.tasks.action.acknowledge": "Got it",
+  "assistantUi.tasks.action.goTracker": "Open job tracker",
   // #13A message actions (F37: context menu + narrow "⋯" share one list).
   "assistantUi.messageActions.more": "More actions",
   "assistantUi.messageActions.copy": "Copy",
   "assistantUi.messageActions.quote": "Quote",
+  "assistantUi.messageActions.edit": "Edit",
   "assistantUi.messageActions.regenerate": "Regenerate",
   "assistantUi.messageActions.delete": "Delete",
   "assistantUi.messageRefs.label": "Referenced this turn",
+  // Q23 fallback labels for entity references without a title.
+  "assistantUi.entityRef.job": "Job",
+  "assistantUi.entityRef.resume": "Resume",
+  "assistantUi.entityRef.external": "External resume",
   // #29B save a long assistant answer as a knowledge entry (one of the circulation entrances).
   "assistantUi.saveKnowledge.button": "Save as knowledge",
   "assistantUi.saveKnowledge.modalTitle": "Save as knowledge",
@@ -206,6 +372,12 @@ const assistantUi = {
   "assistantUi.steps.executed": "{count} steps run · current: {current}",
   "assistantUi.toolCalls.args": "Arguments",
   "assistantUi.toolCalls.noPublicArgs": "No public arguments",
+  "assistantUi.toolCalls.techDetails": "Technical details",
+  "assistantUi.toolCalls.fullResult": "Full output",
+  "assistantUi.toolCalls.copyResult": "Copy",
+  "assistantUi.toolCalls.copiedResult": "Copied",
+  "assistantUi.toolCalls.loadingResult": "Loading full output…",
+  "assistantUi.toolCalls.loadResultFailed": "Could not load full output",
   "assistantUi.toolCalls.diffBefore": "Before",
   "assistantUi.toolCalls.diffAfter": "After",
   "assistantUi.toolCalls.diffAdded": "(new)",
@@ -217,6 +389,20 @@ const assistantUi = {
   "assistantUi.toolCalls.undoDone": "Change undone",
   "assistantUi.toolCalls.undoFailed": "Could not undo — try again later",
   "assistantUi.toolCalls.undoUnsupported": "This action cannot be undone",
+  // #5 settings page: archived conversations card.
+  "assistantUi.archived.title": "Archived conversations",
+  "assistantUi.archived.empty": "No archived conversations yet",
+  "assistantUi.archived.loadFailed": "Could not load archived conversations",
+  "assistantUi.archived.untitled": "Untitled conversation",
+  "assistantUi.archived.action.restore": "Restore",
+  "assistantUi.archived.action.delete": "Delete",
+  "assistantUi.archived.confirm.deleteTitle": "Delete this conversation?",
+  "assistantUi.archived.confirm.deleteBody":
+    "The conversation “{title}” will be removed from this device and cannot be restored. Cancel keeps it in the archive list.",
+  "assistantUi.archived.toast.restored": "Restored to the conversation list",
+  "assistantUi.archived.toast.deleted": "Conversation deleted",
+  "assistantUi.archived.restoreFailed": "Restore failed — try again later",
+  "assistantUi.archived.deleteFailed": "Delete failed — try again later",
   "toolLabel.run_resume_quality_check": "Quality check",
   "toolLabel.check_ats_match": "ATS check",
   "toolLabel.get_resume_preflight": "Resume preflight",

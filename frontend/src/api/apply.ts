@@ -159,7 +159,32 @@ export async function addToQueue(items: ApplyQueueAddItem[]): Promise<ApplyQueue
 
 export function updateQueueItem(
   itemId: number,
-  payload: { greeting?: string; resume_id?: number; confirm_greeting?: boolean },
+  payload: {
+    greeting?: string;
+    /**
+     * 保存 = 用户看过这段字：显式确认，批量生成的草稿也在这里转正。
+     *
+     * **可选**：不传 = 不改确认态（后端按既有值处理）。
+     */
+    confirm_greeting?: boolean;
+    /**
+     * 用哪份简历（T30）：内部 `resume_id` 与外部 `external_resume_id` **互斥**，
+     * 同时给后端回 422。提交时两个键都带上（一个非空、一个 null），后端才能把
+     * "从内部改选到外部"与"改回默认"表达清楚——只给一侧会让库里另一半留着。
+     *
+     * 两键都给 `null` = 改回"按默认规则为该岗位找简历"（合法，不是错误）。
+     */
+    resume_id?: number | null;
+    external_resume_id?: number | null;
+    /**
+     * 行内覆盖招呼语配图（T8）：`user_file.id` 列表。
+     *
+     * **不传 = 不改；传空数组 = 这条不发图**（退回全局默认的语义是"没有任何选择"，
+     * 而清空行内选择本来就是"我想用默认的"）。两者必须区分开，否则用户清空之后
+     * 仍会被全局默认图覆盖。
+     */
+    image_ids?: number[];
+  },
 ): Promise<ApplyQueueItem> {
   return request(`/apply/queue/${itemId}`, { method: "PATCH", body: JSON.stringify(payload) });
 }
@@ -231,6 +256,14 @@ export interface ApplyRecordParams {
   page_size?: number;
   /** false = 轻量分页：批次不带明细，只返回 matched_count（B4 按需加载）。 */
   include_items?: boolean;
+}
+
+/**
+ * #36：单条投递记录——首页「最近投出去的」深链只取这一条，
+ * 不必为了看一条而拉整页批次。不存在 / 已进回收站时后端 404。
+ */
+export function getApplyRecord(recordId: number): Promise<ApplyRecord> {
+  return request(`/apply/records/${recordId}`);
 }
 
 /**

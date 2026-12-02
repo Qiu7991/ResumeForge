@@ -31,14 +31,33 @@ const trackerPage = {
   "trackerPage.filter.statusAria": "Tracker status filter",
   "trackerPage.filter.allStatuses": "All statuses",
   "trackerPage.filter.searchPlaceholder": "Search company, role, notes or next step",
+  "trackerPage.sort.stage": "Stage first",
+  "trackerPage.sort.fixed": "fixed",
+  "trackerPage.sort.updated": "Recently updated",
+  "trackerPage.sort.nextActionDate": "Next step date",
+  "trackerPage.sort.appliedAt": "Applied date",
+  "trackerPage.sort.company": "Company",
+  "trackerPage.sort.asc": "ascending",
+  "trackerPage.sort.desc": "descending",
+  "trackerPage.sort.earliestFirst": "Earliest first",
+  "trackerPage.sort.latestFirst": "Latest first",
+  "trackerPage.sort.latestDueFirst": "Latest due first",
+  "trackerPage.sort.aToZ": "A to Z",
+  "trackerPage.sort.zToA": "Z to A",
+  "trackerPage.sort.ariaField": "Sort by {field}, {direction}",
+  "trackerPage.sort.ariaFixed": "Sort by {field} (fixed order)",
   "trackerPage.linkedJob.prefix": "Only applications for this Job: {label}",
   "trackerPage.linkedJob.unknownName": "Job #{id}",
   "trackerPage.linkedJob.deleted": "This Job may have been deleted",
+  /** #18 `?track=N` deep link: the record is gone (404) - keep the view, just drop the param. */
+  "trackerPage.trackFocus.missing": "That progress entry is gone (it may have been deleted)",
   "trackerPage.empty.filtered": "No entry matches the filters",
   "trackerPage.empty.initial":
     "No tracker entries yet. Jobs sent from the apply console show up here automatically; you can also use Import from messages to bring in progress from your inbox.",
   "trackerPage.pagination.total": "{count} in total",
   "trackerPage.modal.reminderTitle": "Calendar reminders",
+  /** Deep link `?reminder=N` points at a reminder that is no longer in the list. */
+  "trackerPage.reminder.notFound": "That reminder is gone - it may be deleted",
 } as const;
 
 export default trackerPage;

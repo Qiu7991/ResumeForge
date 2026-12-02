@@ -37,7 +37,11 @@ from .api import (
     connections,
     datasets,
     drill,
+    external_resume_edits,
+    external_resume_recognize,
+    external_resume_suggestions,
     external_resumes,
+    favorites,
     followups,
     interview,
     interview_answer_review,
@@ -56,6 +60,8 @@ from .api import (
     login_status,
     manual_backups,
     materials,
+    mcp,
+    notifications,
     ocr,
     profile,
     profile_definitions,
@@ -73,6 +79,7 @@ from .api import (
     settings_llm_global,
     settings_locale,
     settings_network,
+    settings_search,
     share_packages,
     skills,
     stats,
@@ -147,9 +154,17 @@ ROUTERS = (
     # Q12：登录状态面板（独立前缀 /api/login-status），三处登录态各自一行、可手动检测。
     login_status.router,
     resumes.router,
+    # T31：收藏页「简历」页签（`GET /api/favorites`）一次返回内部 + 外部两种 kind。
+    # 独立前缀 `/api/favorites`，与 `/api/jobs/favorites`（岗位侧）不抢路径。
+    favorites.router,
     # 第 21 条：外部简历（只读快照）独立前缀 /api/external-resumes；与 /api/resumes
     # 完全隔离（两表 id 空间独立，不进制作台/导出/版式）。
     external_resumes.router,
+    # 外部简历的**在线改字**（`/blocks` 与 `/edit`）：与上一条同前缀、路径互不重叠。
+    # 单独一个模块是因为上一条已经贴着 500 行硬闸门，见该模块的 docstring。
+    external_resume_edits.router,
+    external_resume_recognize.router,
+    external_resume_suggestions.router,
     resume_writing.router,
     # A1：职业场景（独立前缀，不与 /api/resumes、/api/profile 抢路径）。
     career_scenarios.router,
@@ -182,6 +197,8 @@ ROUTERS = (
     interview.router,
     interview_experiences.router,
     reminders.router,
+    # CR-22 通知 inbox：独立前缀 /api/notifications，只读列表 + 已读标记。
+    notifications.router,
     referrals.router,
     analytics.router,
     apply.router,
@@ -201,6 +218,8 @@ ROUTERS = (
     settings_locale.router,
     # T02 网络代理设置（/api/settings/network）：读/写一条出网路径，改完不重启即生效。
     settings_network.router,
+    # CR-04 搜索 Key 校验（/api/settings/search/test）：只打 DeepSeek 固定 host。
+    settings_search.router,
     # 必须排在 fonts_api 之前：fonts_api 有 DELETE/PATCH /fonts/{name} 的参数段，
     # 先注册的话 `GET|DELETE /fonts/builtin` 会被它当成"操作一个叫 builtin 的字体"。
     font_builtin_api.router,
@@ -241,6 +260,8 @@ ROUTERS = (
     assistant_tools_api.router,
     # 18B/18C：今日简报与多视角（/api/assistant/digest*、/personas、conversations/{id}/persona）。
     assistant_breadth.router,
+    # #28 MCP 服务器注册表（独立前缀 /api/mcp）：列表 / 连接测试 / 工具白名单。
+    mcp.router,
     # 期二 求职偏好档（/api/job-preferences，独立前缀；与 /api/assistant 不抢路径）。
     job_preferences.router,
     # 公司/岗位背景调研（T07）：独立前缀 /api/research，与 /api/jobs、/api/assistant 零交集。

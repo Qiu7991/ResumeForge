@@ -29,6 +29,7 @@ const PANEL_SECTIONS: Record<string, SettingsSectionKey> = {
   ConnectionsPanel: "connections",
   AppearancePanel: "appearance",
   InteractionPanel: "interaction",
+  NotificationsPanel: "notifications",
   DataPanel: "data",
   BackupPanel: "backup",
   AboutPanel: "about",
@@ -68,9 +69,11 @@ const CARD_IDS: Record<string, string> = {
   ManualBackupsCard: "manual-backup",
   PrivacyCard: "privacy",
   UpdateCard: "update",
-  AnnouncementSettingsCard: "announcement",
+  // 「公告提醒」不再是独立的卡：R20 把它并进 `UpdateCard`（`<AnnouncementReminderRow />`），
+  // 所以这里也不该再登记一个"页面上找不到的卡"，索引项一并删掉（见 settingsIndex.ts）。
   HelpDiagnosticsCard: "diagnostics",
   ReminderPopupCard: "reminders",
+  NotificationsCard: "notifications",
 };
 
 function panelsSource(): string {
@@ -97,7 +100,7 @@ function cardsOfPanel(source: string, panel: string): string[] {
 }
 
 describe("设置项索引", () => {
-  it("has a unique id per entry and covers all ten sections", () => {
+  it("has a unique id per entry and covers all eleven sections", () => {
     const ids = SETTINGS_INDEX.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
 
@@ -105,7 +108,7 @@ describe("设置项索引", () => {
       const entries = SETTINGS_INDEX.filter((entry) => entry.section === section.key);
       expect(entries.length, `分组 ${section.key} 没有索引项`).toBeGreaterThan(0);
     }
-    expect(SETTINGS_SECTIONS).toHaveLength(10);
+    expect(SETTINGS_SECTIONS).toHaveLength(11);
     expect(SETTINGS_INDEX).toHaveLength(Object.keys(CARD_IDS).length);
   });
 

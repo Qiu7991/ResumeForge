@@ -72,6 +72,7 @@ from .assistant_memory import (
 )
 from .assistant_memory_event import AssistantMemoryEvent
 from .career_scenario import CareerScenario
+from .chat_conversation_group import ChatConversationGroup
 from .claim import (
     CLAIM_CATEGORIES,
     RESPONSIBILITY_LEVELS,
@@ -88,7 +89,7 @@ from .drill import (
     DrillSession,
     DrillTurn,
 )
-from .external_resume import ExternalResume
+from .external_resume import ExternalResume, ExternalResumeRevision
 from .followup import (
     FOLLOWUP_DECISION_CONTACTED,
     FOLLOWUP_DECISION_REPLIED,
@@ -141,6 +142,16 @@ from .job_seen import JobSeen
 from .knowledge_entry import KnowledgeEntry
 from .llm_usage import LLMUsageRecord
 from .material import MATERIAL_CATEGORIES, CandidateJob, Material
+from .mcp_server import (
+    MCP_NAME_MAX_LENGTH,
+    MCP_TOOL_PREFIX,
+    MCP_TOOL_SEPARATOR,
+    MCP_TRANSPORTS,
+    TRANSPORT_HTTP,
+    TRANSPORT_STDIO,
+    McpServer,
+)
+from .notification import Notification
 from .phrase import PHRASE_KINDS, PHRASE_LANGUAGES, ResumePhrase
 from .profile import (
     Award,
@@ -281,6 +292,7 @@ __all__ = [
     "PREF_VALUE_KIND_LIST",
     "PREF_VALUE_KIND_SCALAR",
     "ChatConversation",
+    "ChatConversationGroup",
     "ChatMessage",
     "AssistantWriteProposal",
     "AssistantSkill",
@@ -323,6 +335,11 @@ __all__ = [
     "Award",
     "ResumeRecord",
     "ExternalResume",
+    "ExternalResumeRevision",
+    "REVISION_SOURCES",
+    "SOURCE_EDIT",
+    "SOURCE_RESTORE",
+    "SOURCE_UPLOAD",
     "ResumeGenerateTask",
     "ResumeDeliveryRecord",
     "DELIVERY_SOURCES",
@@ -402,7 +419,14 @@ __all__ = [
     "SOURCE_LIVE",
     "WebFormUrlHistory",
     "UserFile",
-    "LLMUsageRecord",
+    "Notification",
+    "McpServer",
+    "MCP_TRANSPORTS",
+    "MCP_TOOL_PREFIX",
+    "MCP_TOOL_SEPARATOR",
+    "MCP_NAME_MAX_LENGTH",
+    "TRANSPORT_HTTP",
+    "TRANSPORT_STDIO",    "LLMUsageRecord",
     "UsagePricingRecord",
     "ResumeSource",
     "ResumeSourceRevision",

@@ -120,9 +120,13 @@ const analyticsPage = {
   "analyticsPage.resume.withPlaceholders": "带【待补】",
   "analyticsPage.resume.unverifiedClaims": "待确认主张",
   "analyticsPage.resume.missingLink": "投递没有关联简历",
-  "analyticsPage.resume.missingLinkAction": "关联后才能按简历看效果；录入界面暂未提供关联入口。",
+  "analyticsPage.resume.missingLinkAction":
+    "关联后才能按简历看效果；到「求职进度」编辑这条记录即可补上。",
 
   // ===== 第 17 条新增：渠道转化 / 投递→当前阶段 / 同公司多投 / 简历效果 / 目标与成本 =====
+  "analyticsPage.rank.applications": "投递数",
+  "analyticsPage.rank.interviewRate": "面试率",
+  "analyticsPage.rank.name": "名称",
   "analyticsPage.channelConversion.title": "渠道转化",
   "analyticsPage.channelConversion.description":
     "按投递记录里的「渠道」字段统计：该渠道投了多少、多少进面、多少拿 Offer。渠道与内推是**两套口径**——渠道里的「内推」是记录字段，内推模块是独立对象，只能二选一相加。",
@@ -158,6 +162,15 @@ const analyticsPage = {
   "analyticsPage.resumeEffect.bias":
     "关联本身有选择偏差（好岗位才认真配简历），样本不足 5 条时结论不可靠。",
   "analyticsPage.resumeEffect.empty": "还没有投递关联了简历",
+  "analyticsPage.resumeEffect.internalOnly": "仅内部简历",
+  "analyticsPage.resumeEffect.kindExternal": "外部",
+  "analyticsPage.resumeEffect.externalTitle": "外部简历",
+  "analyticsPage.resumeEffect.externalDescription":
+    "单独一份口径：外部简历是另一张表（id 与内部简历会撞号），所以不并入上面的内部排行，也不画柱比较。",
+  "analyticsPage.resumeEffect.externalEmpty": "还没有投递关联外部简历",
+  "analyticsPage.resumeLink.includesExternal": "含外部简历",
+  "analyticsPage.resumeLink.legend":
+    "投递与进度合计含外部简历：内部 {internal} 条 · 外部 {external} 条 · 未关联 {none} 条",
   "analyticsPage.goal.title": "目标与生成成本",
   "analyticsPage.goal.description":
     "周投递目标只看本周（周一至周日）按投递日期新增的记录；生成成本只报 token 与耗时，不报金额（本地账本没有价格表）。",

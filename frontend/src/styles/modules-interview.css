@@ -261,9 +261,10 @@
 .interview-material-warning {
   margin-top: 4px;
 }
-/* antd-override: 布局无 token——只作用于面试材料字段，不动全局 extra 间距。 */
+/* antd-override: 布局无 token——只作用于面试材料字段，不动全局 extra 间距。
+   #21 紧凑档从 8px 收到 2px，配合 18px 行高把设定卡压到 358 档。 */
 .interview-material-field .ant-form-item-extra {
-  margin-top: 8px;
+  margin-top: 2px;
 }
 
 /* 边界文案的规则已随设定卡改版搬到 modules-interview-setup.css（第 8 条：外层不再是

@@ -55,6 +55,80 @@
   row-gap: 8px;
 }
 
+/* 排序控件贴筛选栏右端（R13）：用 `:has` 认自己那一格，**不给最后一个格子写**——
+   深链岗位时最后一项是「只看该岗位」标签，按 last-child 写会把它推到右边去。 */
+.tracker-filters > .ant-space-item:has(> .tracker-sort-trigger) {
+  margin-inline-start: auto;
+}
+
+/* 排序触发按钮：与旁边 32px 高的筛选控件同高，外观沿用站内描边按钮（不引入新色）。 */
+.tracker-sort-trigger {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 32px;
+  padding: 0 11px;
+  color: var(--rf-text-body);
+  font-size: 14px;
+  background: var(--rf-surface);
+  border: 1px solid var(--rf-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tracker-sort-trigger:hover {
+  color: var(--rf-info);
+  border-color: var(--rf-info);
+}
+
+/* 键盘用户与鼠标用户拿到同一个可见的"这里能点、这里是焦点"。 */
+.tracker-sort-trigger:focus-visible {
+  outline: 2px solid var(--rf-info);
+  outline-offset: 2px;
+}
+
+.tracker-sort-trigger-label {
+  white-space: nowrap;
+}
+
+/* 方向箭头是**信息**（不只是装饰），所以用正文的次要色而不是更淡的边框色。 */
+.tracker-sort-trigger-dir {
+  font-size: 12px;
+  color: var(--rf-text-secondary);
+}
+
+/* 下拉小三角压到最淡：它只说明"能展开"，方向由上面的箭头表达。 */
+.tracker-sort-trigger-caret {
+  font-size: 10px;
+  color: var(--rf-text-secondary);
+  transform: scale(0.9);
+}
+
+/* 菜单项：左字段名、中方向、右勾；三列定宽不随文案长短抖（同状态菜单的做法）。 */
+.tracker-sort-option {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 148px;
+}
+
+/* 「固定」是说明文字，不是可选方向：次级色 + 小字号，避免被读成一个方向。 */
+.tracker-sort-option-fixed {
+  color: var(--rf-text-secondary);
+  font-size: 12px;
+}
+
+.tracker-sort-option-dir {
+  color: var(--rf-text-secondary);
+  font-size: 12px;
+}
+
+.tracker-sort-option-check {
+  color: var(--rf-info);
+  font-size: 12px;
+}
+
 /* 列表：一张容器 + 分隔线行（13.2-D）。外层负责背景/边框/圆角，行不再自成一张卡。 */
 .tracker-list {
   display: flex;
@@ -68,8 +142,11 @@
 .track-card {
   position: relative;
   /* padding-left 比 16px 大 4px：给贴左缘的 3px 阶段竖条让出宽度后，
-     条与文字之间仍保持 16px 间距。纵向 12 → 10（第 4 条：行高 128 → ≤96）。 */
-  padding: 10px 16px 10px 20px;
+     条与文字之间仍保持 16px 间距。
+     纵向 10 → 15（R13，2026-11-26）：三行卡片内容挤在一起、扫描时行与行黏成一片，
+     行高因此从约 62px 抬到约 76px。**不加行间 gap**——2026-11-10 刻意把"每行一张卡"
+     改成"一个容器 + 分隔线行"，加 gap 会把它推翻。 */
+  padding: 15px 16px 15px 20px;
   background: transparent;
   border-bottom: 1px solid var(--rf-border);
   /* 行不是卡片：无边框圆角、无投影（13.2-D / 13.4 守卫）。 */
@@ -139,11 +216,15 @@
   align-items: center;
 }
 
-/* 状态：6px 圆点 + 文字（13.2-E）。颜色只用在圆点上，文字用正文色。 */
+/* 状态：6px 圆点 + 文字（13.2-E）。颜色只用在圆点上，文字用正文色。
+   R13：加 2px/10px 内边距（状态胶囊的定稿值）。**不给它加底色或边框**——
+   "每条记录只保留一种状态信号"（见 `.track-card::before` 的说明），再叠一块彩色底
+   就把这条约定推翻了；这里只要那点呼吸感。 */
 .track-status {
   display: inline-flex;
   gap: 6px;
   align-items: center;
+  padding: 2px 10px;
   color: var(--rf-text-body);
   font-size: 12px;
 }
@@ -165,6 +246,64 @@
 
 .track-status.is-unknown .track-status-dot {
   background: var(--rf-border-strong);
+}
+
+/* `?track=N` 深链定位到的那一行（整改 #18）：**临时底色**，2 秒后由 JS 摘掉 class。
+   不做常驻左色条（第 13 条已按用户意见砍掉），所以这里只动背景、不动排版，
+   避免行高变化把"圆点落在同一条竖线"顶歪。 */
+.track-card.is-highlighted {
+  background: color-mix(in srgb, var(--rf-brand) 10%, transparent);
+  transition: background 240ms ease-out;
+}
+
+/* 状态胶囊改成可点（整改 #15）：容器是原生 <button>，默认外观全部重置为"无外观"，
+   且**不加 padding**——定宽 118px 仍挂在里面那个 `.track-status` 上，
+   这样右侧列宽与圆点的 x 坐标与改动前逐像素一致（跨行扫视时圆点必须落在同一竖线上）。 */
+.track-status-button {
+  display: inline-flex;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* 不可点时（只读复用 / 提交中）保持原样，不出现"可点"暗示。 */
+.track-status-button:disabled {
+  cursor: default;
+}
+
+/* hover / 聚焦才把标签提到信息蓝：不加粗、不加底色、不位移——这一页动作密度已经很高。 */
+.track-status-button:not(:disabled):hover .track-status,
+.track-status-button:not(:disabled):focus-visible .track-status {
+  color: var(--rf-info-strong);
+}
+
+/* 键盘焦点环：可点但看不见 hover 的用户也要知道这里能按。 */
+.track-status-button:focus-visible {
+  outline: 2px solid var(--rf-info);
+  outline-offset: 2px;
+}
+
+/* 提交中：半透明给"正在处理"的反馈，同时 disabled 已经挡住点击（防连点写两条事件）。 */
+.track-status-button.is-pending {
+  opacity: 0.55;
+}
+
+/* 下拉菜单里的状态项：文字在左、当前项的 ✓ 在右（`min-width` 让 ✓ 不会贴着文字抖）。 */
+.track-status-option {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 132px;
+}
+
+.track-status-option-check {
+  color: var(--rf-info);
+  font-size: 12px;
 }
 
 /* stage_note 从灰底 Tag 改成普通次要文字：前置一个小圆点分隔符，不占第二块彩色。 */
@@ -217,11 +356,42 @@
   margin-inline: 6px;
 }
 
-/* 简历标题先让位（长标题最占宽），依据拿剩下的空间再省略。 */
+/* 简历标题：**不截字符串**，宽度靠 flex 让位。`flex: 0 1 auto` + `min-width: 0` 才允许
+   它在同一行里被压缩（默认 `min-width: auto` 会把长标题顶成整行溢出）；
+   有「依据」在后面时它先让位（260px 上限），只有它自己时才放开（见下一条）。 */
 .track-card-resume {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 元信息行的最后一项（这条记录没有「依据」）：没有别人要抢宽度，就不该再按 260px
+   切掉——长标题完整显示，真的超出容器时仍由 overflow 兜底出省略号。
+   2026-11-23：此前一律 260px 硬切，"XX 公司-后端开发-2026 秋招定制版"这类名字被砍掉一半。 */
+.track-card-resume:last-child {
+  max-width: none;
+}
+
+/* 关联链接图标（取代已删除的「状态回读」）：行内小图标，默认与次要文字同色，
+   hover / 键盘聚焦才变信息蓝——不与状态圆点抢注意力。24px 命中区满足最小点按尺寸。 */
+.track-card-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--rf-text-secondary);
+  font-size: 13px;
+  border-radius: 4px;
+  transition: color 0.15s ease;
+}
+
+.track-card-link:hover,
+.track-card-link:focus-visible {
+  color: var(--rf-info);
 }
 
 .track-card-evidence {
@@ -231,12 +401,34 @@
   text-overflow: ellipsis;
 }
 
-/* 行动项（下一步）：第三层，保留强调。 */
+/* 岗位名可点（整改 #7）：与简历中心的标题链接同一套"可点"语义（信息蓝）。
+   不加粗、不常驻下划线——这页动作密度已经很高，常驻下划线会让整列都在喊"点我"；
+   hover 用信息色浅底 + 3px 外扩光晕提示，外扩不推挤布局；键盘聚焦给焦点环。 */
+.track-card-job-link {
+  /* WCAG 颜色对比：旧的信息色在浅色卡片上约 4.0:1，axe 判 serious。
+     默认就用强化档 --rf-info-strong（4.5:1 以上），hover/focus 不靠颜色单独承载状态。 */
+  color: var(--rf-info-strong);
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+.track-card-job-link:hover {
+  background: var(--rf-info-bg);
+  box-shadow: 0 0 0 3px var(--rf-info-bg);
+}
+
+.track-card-job-link:focus-visible {
+  outline: 2px solid var(--rf-info);
+  outline-offset: 2px;
+}
+
+/* 行动项（下一步）：第三层，保留强调。
+   与上面元信息的间距 3 → 7（R13）：两行都是 12px 的次要信息，贴太近会被读成同一句。 */
 .track-card-next {
   display: flex;
   gap: 10px;
   align-items: center;
-  margin-top: 5px;
+  margin-top: 7px;
   color: var(--rf-text-body);
   font-size: 12px;
 }

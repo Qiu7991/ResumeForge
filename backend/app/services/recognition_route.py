@@ -153,24 +153,32 @@ def blocked_image_warning(model: str, *, ocr_engine: str = "auto") -> str:
         return (
             "识别引擎当前是「只用 OCR」，但还没有配置 OCR Key。"
             "请到「外部连接 → 识别引擎」填写 Key，"
-            "或把引擎切回「自动」并改用支持视觉的模型（qwen-vl / gpt-4o / glm-4v）。"
+            "或把引擎切回「自动」并改用支持视觉的模型（qwen-vl-max / gemini-4-hydrogen / gpt-6.2-astra / deepseek-flash）。"
         )
     if ocr_engine == "vision":
         return (
             f"当前模型 {name} 不支持图片输入，而识别引擎当前是「只用视觉」。"
-            "请改用支持视觉的模型（qwen-vl / gpt-4o / glm-4v），"
+            "请改用支持视觉的模型（qwen-vl-max / gemini-4-hydrogen / gpt-6.2-astra / deepseek-flash），"
             "或把「外部连接 → 识别引擎」切回「自动」并配置 OCR。"
         )
     return (
         f"当前模型 {name} 不支持图片输入。"
-        "改用支持视觉的模型（qwen-vl / gpt-4o / glm-4v），"
+        "改用支持视觉的模型（qwen-vl-max / gemini-4-hydrogen / gpt-6.2-astra / deepseek-flash），"
         "或在「外部连接 → 识别引擎」配置 OCR。"
     )
 
 
-def dropped_images_warning(count: int) -> str:
-    """OCR 没读出字、模型又看不了图：这几张只能放弃，但要说明后果。"""
-    return f"有 {count} 张图片没有读出文字，已跳过（当前模型不支持图片输入），请对照原图手填。"
+def dropped_images_warning(count: int, model: str = "") -> str:
+    """OCR 没读出字、模型又看不了图：这几张只能放弃，但要**点名模型**并给出两条出路。
+
+    I-34 的口径：用户看到"不支持图片输入"时必须知道自己该改哪一侧——换支持视觉的
+    模型，或去配置 OCR——否则这句话只是通知失败，不是可执行的指引。
+    """
+    name = model.strip() or "当前模型"
+    return (
+        f"有 {count} 张图片没有读出文字，已跳过：当前模型 {name} 不支持图片输入。"
+        "可改用支持视觉的模型，或到「外部连接 → 识别引擎」配置 OCR 后重新识别。"
+    )
 
 
 def image_payloads(image_urls: Sequence[str]) -> list[dict[str, str]]:

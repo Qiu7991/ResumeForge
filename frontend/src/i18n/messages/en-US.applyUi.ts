@@ -15,6 +15,9 @@
 const applyUi = {
   "applyUi.recordDetail.title": "Apply record details",
   "applyUi.recordDetail.time": "Time",
+  // T30: prefix for "which resume this row/record used" when it is an external one
+  // (shared by the queue row, the detail drawer and the records column).
+  "applyUi.resume.externalTag": "External",
   "applyUi.recordDetail.taskBatch": "Task / batch",
   "applyUi.recordDetail.defaultGreeting": "(default greeting)",
   "applyUi.recordDetail.failureDetail": "Failure details (page URL and title)",
@@ -162,9 +165,15 @@ const applyUi = {
   "applyUi.loginStatus.button": "Login status",
   "applyUi.loginStatus.title": "Login status",
   "applyUi.loginStatus.intro":
-    "The apply browser, the web-form browser and the portal cookie are three independent logins; one can expire without touching the others.",
+    "The apply browser and the web-form browser are two independent logins; one can expire without touching the other.",
   "applyUi.loginStatus.probeHint":
     "A check really opens that browser and visits the site, so it only runs when you click.",
+  "applyUi.loginStatus.probeAndSiteHint":
+    "Each check opens the target page and waits for it to load. Web-form sites are checked one at a time.",
+  "applyUi.loginStatus.column.site": "Site",
+  "applyUi.loginStatus.column.status": "Status",
+  "applyUi.loginStatus.column.checked": "Last checked",
+  "applyUi.loginStatus.column.action": "Action",
   "applyUi.loginStatus.status.ok": "OK",
   "applyUi.loginStatus.status.expired": "Expired",
   "applyUi.loginStatus.status.unknown": "Unknown",
@@ -174,17 +183,32 @@ const applyUi = {
   "applyUi.loginStatus.never": "Never checked",
   "applyUi.loginStatus.action.check": "Check",
   "applyUi.loginStatus.action.relogin": "Log in again",
+  "applyUi.loginStatus.action.more": "More source actions",
   "applyUi.loginStatus.action.checkAll": "Check all",
   "applyUi.loginStatus.action.paste": "Paste cookie",
   "applyUi.loginStatus.cookiePlaceholder": "Paste the portal cookie (save empty to clear)",
   "applyUi.loginStatus.cookieSave": "Save and re-check",
   "applyUi.loginStatus.cookieSaved": "Cookie saved and re-checked",
-  "applyUi.loginStatus.opened": "The login page is open in the browser; close it and check again",
+  "applyUi.loginStatus.opened": "Login page opened. Check again after signing in",
   "applyUi.loginStatus.rateLimited": "Checked just now - try again in {seconds}s",
   "applyUi.loginStatus.unknownHint":
-    "When no login signal can be read it reports Unknown instead of a false Expired.",
+    "Unknown means the page shows no account marker, or the site has no page that requires signing in. To confirm, click Log in again, then check once more.",
+  "applyUi.loginStatus.localOnlyHint":
+    "Login state is stored on this computer only; you need to sign in again on another computer or after reinstalling.",
+  "applyUi.loginStatus.keepSessionNotice":
+    "Local session cookies renew for up to {days} days; each site sets the real duration. Sign in again on another computer or after reinstalling.",
+  // ===== Account note (issue 8, A1) =====
+  "applyUi.loginStatus.accountLabel": "Account note",
+  "applyUi.loginStatus.accountLabel.empty": "Not set",
+  "applyUi.loginStatus.accountLabel.edit": "Edit account note",
+  "applyUi.loginStatus.accountLabel.add": "Add note",
+  "applyUi.loginStatus.accountLabel.value": "Note: {note}",
+  "applyUi.loginStatus.accountLabel.save": "Save",
+  "applyUi.loginStatus.accountLabel.saved": "Account note saved",
+  "applyUi.loginStatus.accountLabel.hint":
+    "Your own note; it does not follow account changes automatically.",
   "applyUi.loginStatus.checkAllHint":
-    "Check all runs in series: two browsers at once steal focus from each other.",
+    "Check all runs through the apply browser and the listed web-form sites in order.",
   "applyUi.loginStatus.progress": "Checking {done}/{total}",
   "applyUi.loginStatus.siteHint":
     "The web-form browser is checked per site: one site expiring does not affect the others.",
@@ -192,6 +216,7 @@ const applyUi = {
     "{count} more sites are not listed (the 12 most recent are shown).",
   "applyUi.loginStatus.site.check": "Check",
   "applyUi.loginStatus.site.relogin": "Log in again",
+  "applyUi.loginStatus.site.more": "More site actions",
   "applyUi.loginStatus.noProbe.apply": "Pick an apply site first, then check again.",
   "applyUi.loginStatus.noProbe.webform": "Open a URL in web-form filling first, then check again.",
   "applyUi.loginStatus.noProbe.track":

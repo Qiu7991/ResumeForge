@@ -35,6 +35,8 @@ import provenance from "./zh-CN.provenance";
 import proview from "./zh-CN.proview";
 import research from "./zh-CN.research";
 import external from "./zh-CN.external";
+// 外部简历「在应用内改字 / 历史版本」（issue #5）：编辑流程与只读详情是两件事。
+import externalEdit from "./zh-CN.externalEdit";
 import ocrScan from "./zh-CN.ocrScan";
 import voiceMemo from "./zh-CN.voiceMemo";
 import responsive from "./zh-CN.responsive";
@@ -83,6 +85,7 @@ import trackerForm from "./zh-CN.trackerForm";
 import interviewExperience from "./zh-CN.interviewExperience";
 import jobMatchBatch from "./zh-CN.jobMatchBatch";
 import assistantComposer from "./zh-CN.assistantComposer";
+import assistantDone from "./zh-CN.assistantDone";
 import assistantPermission from "./zh-CN.assistantPermission";
 import composerAddMenu from "./zh-CN.composerAddMenu";
 import reasoningChip from "./zh-CN.reasoningChip";
@@ -104,6 +107,8 @@ import drillSession from "./zh-CN.drillSession";
 import shortcutSettings from "./zh-CN.shortcutSettings";
 import shortcutsCard from "./zh-CN.shortcutsCard";
 import backgroundTasks from "./zh-CN.backgroundTasks";
+import notifications from "./zh-CN.notifications";
+import notificationsSettings from "./zh-CN.notificationsSettings";
 import referenceFile from "./zh-CN.referenceFile";
 import knowledgeForm from "./zh-CN.knowledgeForm";
 import jobForm from "./zh-CN.jobForm";
@@ -154,7 +159,6 @@ import assistantLimits from "./zh-CN.assistantLimits";
 import contactSeparator from "./zh-CN.contactSeparator";
 import skillColumns from "./zh-CN.skillColumns";
 import photoFrame from "./zh-CN.photoFrame";
-import trackProbe from "./zh-CN.trackProbe";
 import assistantUi from "./zh-CN.assistantUi";
 import componentsMisc from "./zh-CN.componentsMisc";
 import componentsMisc2 from "./zh-CN.componentsMisc2";
@@ -322,6 +326,7 @@ const namespaces = {
   ...jobMatchBatch,
   /** 求职助手输入区（2026-10-27）。 */
   ...assistantComposer,
+  ...assistantDone,
   ...assistantPermission,
   /** 输入区左侧「+」面板（R06-A）。 */
   ...composerAddMenu,
@@ -360,6 +365,8 @@ const namespaces = {
   ...shortcutsCard,
   /** 页头后台任务指示器（2026-10-27）。 */
   ...backgroundTasks,
+  ...notifications,
+  ...notificationsSettings,
   /** 经历参考资料字段（2026-10-27）。 */
   ...referenceFile,
   /** 知识库条目编辑弹窗（2026-10-27）。 */
@@ -420,7 +427,6 @@ const namespaces = {
   ...contactSeparator,
   ...skillColumns,
   ...photoFrame,
-  ...trackProbe,
   ...assistantUi,
   ...componentsMisc,
   ...componentsMisc2,
@@ -471,6 +477,8 @@ const namespaces = {
   ...interviewVoice,
   /** 面试页「这家公司面经 N 条」（#29D）。 */
   ...interviewKnowledge,
+  /** 外部简历的编辑页与历史版本（#5）。放最后展开：新增命名空间，不与既有 key 重名。 */
+  ...externalEdit,
 } as const;
 
 export default namespaces;

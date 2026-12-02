@@ -7,15 +7,18 @@
  * 这一域，流式主链路（隔离、停止、卸载、附件、delta 缓冲）仍在主文件里。`vi.mock` 按
  * 测试文件装配，所以 mock 声明必须在本文件内逐字声明（harness 只共享夹具与渲染入口）。
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantStreamEvent } from "../types";
+import { t } from "../i18n";
 import { MessageToolCalls } from "../features/assistant/components/AssistantMessageContent";
 import { resetAssistantStreamForTests } from "../features/assistant/hooks/assistantStreamStore";
 import {
   CONVERSATIONS,
+  CREATED_AT,
   conversationDetail,
   deferred,
+  openFirstConversation,
   renderPage,
 } from "../test/assistantPageHarness";
 
@@ -112,20 +115,22 @@ describe("AssistantPage 工具调用", () => {
     );
 
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText("输入求职、岗位、简历或项目经历相关问题"), {
+    fireEvent.change(screen.getByPlaceholderText(/输入求职、岗位、简历或项目经历相关问题/), {
       target: { value: "帮我把这个岗位存进去" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
 
     // 助手改动了数据这件事必须一眼可见：现在记录默认折叠了，但改动项被提到折叠标题里，
     // 所以不展开也能看到"改动了 1 项"——原来的"必须一眼可见"由标题摘要保住，而不是丢掉。
-    expect(await screen.findByText(/助手做了什么（1）/)).toBeInTheDocument();
+    expect(await screen.findByTestId("message-process-toggle")).toBeInTheDocument();
     expect(screen.getByText(/改动了 1 项/)).toBeInTheDocument();
     // 逐条明细仍在折叠面板内，展开后可见，且「前往查看」跳转不变。
     expect(screen.queryByText("新建岗位")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /助手做了什么（1）/ }));
+    fireEvent.click(screen.getByTestId("message-process-toggle"));
     expect(await screen.findByText("新建岗位")).toBeInTheDocument();
     expect(screen.getByText("新增岗位「字节跳动后端实习」")).toBeInTheDocument();
+    // 「前往查看」在这一步的展开明细里（#26 每一步单独展开）。
+    fireEvent.click(screen.getByTestId("message-process-step-0"));
     expect(screen.getByRole("link", { name: "前往查看" })).toHaveAttribute("href", "/jobs");
   });
 
@@ -148,7 +153,7 @@ describe("AssistantPage 工具调用", () => {
     );
 
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText("输入求职、岗位、简历或项目经历相关问题"), {
+    fireEvent.change(screen.getByPlaceholderText(/输入求职、岗位、简历或项目经历相关问题/), {
       target: { value: "看看 999 号岗位" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
@@ -156,7 +161,7 @@ describe("AssistantPage 工具调用", () => {
     // 失败不能被折叠藏起来：失败计数写在折叠标题里，不展开也能看到出了问题。
     expect(await screen.findByText(/1 项失败/)).toBeInTheDocument();
     // 展开后能看到具体是哪一条、为什么失败。
-    fireEvent.click(screen.getByRole("button", { name: /助手做了什么（1）/ }));
+    fireEvent.click(screen.getByTestId("message-process-toggle"));
     expect(await screen.findByText(/失败：岗位 999 不存在/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "前往查看" })).not.toBeInTheDocument();
   });
@@ -179,8 +184,97 @@ describe("AssistantPage 工具调用", () => {
       />,
     );
 
-    expect(screen.getByText(/助手做了什么（1）/)).toBeInTheDocument();
+    expect(screen.getByTestId("message-process-toggle")).toBeInTheDocument();
     expect(screen.queryByText(/改动了/)).not.toBeInTheDocument();
     expect(screen.queryByText(/项失败/)).not.toBeInTheDocument();
+  });
+
+  it("lazily requests ?with_tool_results=1 once when expanding tech details for a stored message", async () => {
+    const initialDetail = {
+      ...conversationDetail(1),
+      messages: [
+        {
+          id: 901,
+          conversation_id: 1,
+          role: "assistant" as const,
+          content: "Checked job 27.",
+          quoted_message_id: null,
+          attachments: [],
+          context: {
+            tool_calls: [
+              {
+                name: "get_job",
+                arguments: { job_id: 27 },
+                args_preview: [{ key: "job_id", value: "27" }],
+                summary: "Viewed job 27",
+                link: "",
+                ok: true,
+                error: "",
+                changed: false,
+                has_result_text: true,
+              },
+            ],
+          },
+          status: "complete" as const,
+          error: "",
+          model: "test-model",
+          created_at: CREATED_AT,
+        },
+      ],
+    };
+    const fullDetail = {
+      ...initialDetail,
+      messages: [
+        {
+          ...initialDetail.messages[0],
+          context: {
+            tool_calls: [
+              {
+                ...initialDetail.messages[0].context.tool_calls[0],
+                result_text: "JOB_27_FULL_OUTPUT",
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    apiMocks.getAssistantConversation.mockImplementation(
+      (_id: number, _surface: string, options?: { with_tool_results?: boolean }) =>
+        Promise.resolve(options?.with_tool_results ? fullDetail : initialDetail),
+    );
+
+    renderPage();
+    await openFirstConversation(apiMocks);
+    fireEvent.click(await screen.findByTestId("message-process-toggle"));
+    fireEvent.click(screen.getByTestId("message-process-step-0"));
+
+    // Expanding step does not fire with_tool_results request yet; tech drawer is closed.
+    expect(apiMocks.getAssistantConversation).not.toHaveBeenCalledWith(1, "page", {
+      with_tool_results: true,
+    });
+
+    const techToggle = screen.getByTestId("tool-call-tech-toggle-0");
+    expect(techToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(techToggle);
+
+    await waitFor(() =>
+      expect(apiMocks.getAssistantConversation).toHaveBeenCalledWith(1, "page", {
+        with_tool_results: true,
+      }),
+    );
+    expect(await screen.findByText("JOB_27_FULL_OUTPUT")).toBeInTheDocument();
+    expect(screen.getByText("job_id")).toBeInTheDocument();
+    expect(screen.getByText("27")).toBeInTheDocument();
+
+    // Collapse & re-expand uses messageId cache without a second with_tool_results call.
+    fireEvent.click(techToggle);
+    fireEvent.click(techToggle);
+    expect(
+      apiMocks.getAssistantConversation.mock.calls.filter(
+        (args) => (args[2] as { with_tool_results?: boolean } | undefined)?.with_tool_results,
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByText(t("assistantUi.toolCalls.noPublicArgs"))).not.toBeInTheDocument();
   });
 });

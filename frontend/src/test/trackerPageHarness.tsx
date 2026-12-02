@@ -14,6 +14,8 @@
  */
 import { App as AntdApp } from "antd";
 import { cleanup, render } from "@testing-library/react";
+import { StrictMode } from "react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import type { Mock } from "vitest";
 import type { Track, TrackList } from "../types";
@@ -32,11 +34,11 @@ export interface TrackerApiMocks {
   parseTracks: Mock;
   applyTracks: Mock;
   exportTracks: Mock;
-  // 申请状态回读（R-15 C）：页面打开时会读一次设置，必须给出确定值。
-  getProbeSettings: Mock;
-  probeTracks: Mock;
-  probeDaily: Mock;
-  saveProbeSettings: Mock;
+  /**
+   * 状态就地改（整改 #15）。可选：2026-11-26 之前写的用例不关心这条端点，
+   * 它们的 `vi.hoisted` 里没有这个 mock（`resetTrackerApiMocks` 只复位给了的键）。
+   */
+  patchTrackStatus?: Mock;
 }
 
 /** 测试文件里 `vi.hoisted` 创建的那组 ../api/jobs mock 的形状。 */
@@ -61,8 +63,10 @@ export function makeTrack(overrides: Partial<Track> = {}): Track {
     source: "apply",
     job_id: null,
     resume_id: null,
+    external_resume_id: null,
     resume_title: "",
     channel: "unknown",
+    link: "",
     created_at: "2026-09-18T00:00:00",
     updated_at: "2026-09-18T00:00:00",
     ...overrides,
@@ -94,15 +98,30 @@ export function makePage(items: Track[], total = items.length): Page<Track> {
   return { items, total };
 }
 
-/** 渲染整页（与拆分前逐字节等价的挂载方式：MemoryRouter + AntdApp 包裹一并下沉）。 */
-export function renderPage(initialEntries: string[] = ["/tracker"]) {
-  return render(
+/**
+ * 渲染整页（与拆分前逐字节等价的挂载方式：MemoryRouter + AntdApp 包裹一并下沉）。
+ *
+ * `probe`（可选）：挂在同一棵树里的探针节点。深链用例用它读当前 URL
+ * （`useLocation` 必须在 Router 内部），避免为了一条断言再抄一份渲染代码。
+ *
+ * `strict`（可选）：外面再套一层 `<StrictMode>`。dev 的 StrictMode 会
+ * "运行 effect → cleanup → 再运行 effect"，把"第一次响应被取消、第二次又早退"这类
+ * 只在开发态出现的时序 bug 暴露出来（生产构建是单次调用，看不出来）。
+ */
+export function renderPage(
+  initialEntries: string[] = ["/tracker"],
+  probe?: ReactNode,
+  { strict = false }: { strict?: boolean } = {},
+) {
+  const tree = (
     <MemoryRouter initialEntries={initialEntries}>
       <AntdApp>
         <TrackerPage />
+        {probe}
       </AntdApp>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
 }
 
 /**
@@ -115,14 +134,6 @@ export function resetTrackerApiMocks(mocks: TrackerApiMocks, jobs: TrackerJobApi
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.listTrackStats.mockResolvedValue(makeStats([]));
   mocks.listTracksPage.mockResolvedValue(makePage([]));
-  // 默认"没配 Cookie、也没到期"：既有页面用例不该因为多了一个回读按钮而发请求。
-  mocks.getProbeSettings.mockResolvedValue({
-    enabled: false,
-    has_cookie: false,
-    last_run: "",
-    due: false,
-    interval_hours: 20,
-  });
   jobs.listJobs.mockReset().mockRejectedValue(new Error("jobs unavailable"));
   jobs.getJob.mockReset().mockRejectedValue(new Error("job unavailable"));
 }

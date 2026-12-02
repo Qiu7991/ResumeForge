@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { markCandidateJobImported } from "../api/candidateJob";
 import { openBrowserUrl } from "../api/apply";
-import { deleteJob, getJob, updateJob } from "../api/jobs";
+import { deleteJob, getJob } from "../api/jobs";
 import GenerateResumeModal from "../features/resume/generate/GenerateResumeModal";
 import JobAnalysisModal from "../features/jobs/JobAnalysisModal";
 import JobDetailDrawer from "../features/jobs/JobDetailDrawer";
@@ -19,12 +19,14 @@ import CandidateJobsDrawer from "../features/jobs/CandidateJobsDrawer";
 import { candidateToJobPayload } from "../features/jobs/candidate/candidatePayload";
 import { JobImportModal } from "../features/jobs/JobImportModal";
 import { ImportFromUrlLauncher } from "../features/jobs/ImportFromUrlLauncher";
+import JobCompletenessFilter from "../features/jobs/JobCompletenessFilter";
 import JobTable from "../features/jobs/JobTable";
 import ErrorState from "../components/common/ErrorState";
 import type { CandidateJobDetail, Job, JobList } from "../types";
 import { BatchToolbar } from "./jobs/BatchToolbar";
 import { buildBulkRowActions } from "./jobs/bulkActionItems";
 import { JobFilterBar } from "./jobs/JobFilterBar";
+import JobPositionNotice from "./jobs/JobPositionNotice";
 import type { BatchAction } from "./jobs/jobFilterOptions";
 import { useJobsImportBridge } from "./jobs/useJobsImportBridge";
 import { useJobBulkActions } from "./jobs/useJobBulkActions";
@@ -34,6 +36,7 @@ import { useJobQueue } from "./jobs/useJobQueue";
 import { useJobsPageState } from "./jobs/useJobsPageState";
 import { useSelectAllJobs } from "./jobs/useSelectAllJobs";
 import { useJobBatchActions } from "./jobs/useJobBatchActions";
+import { useJobFavorite } from "./jobs/useJobFavorite";
 import { useJobsDeepLinkEffects } from "./jobs/useJobsDeepLinkEffects";
 import { useDeleteUndo } from "../features/trash/useDeleteUndo";
 import { registerJobCreateHandler } from "../features/shortcuts/runtimeTargets";
@@ -57,6 +60,9 @@ export default function JobsPage() {
     setStatus,
     sourceKind,
     setSourceKind,
+    // 「数据完整度」筛选（CR-36）：只筛出来给人看，删除仍走既有勾选 + 批量软删（可撤销）。
+    incomplete,
+    setIncomplete,
     sortState,
     applySort,
     page,
@@ -67,6 +73,10 @@ export default function JobsPage() {
     setDetailJob,
     openDetail,
     closeDetail,
+    patchJob,
+    highlightedJobId,
+    positionMissing,
+    clearFiltersAndLocate,
     collectTaskIdsKey,
     collectTaskIds,
     jobs,
@@ -160,24 +170,13 @@ export default function JobsPage() {
     [deleteUndo, message, reload],
   );
 
-  const toggleFavorite = useCallback(
-    async (job: { id: number; favorite: boolean }) => {
-      if (batchAction !== null || favoriteJobId !== null) return;
-      setFavoriteJobId(job.id);
-      try {
-        const updated = await updateJob(job.id, { favorite: !job.favorite });
-        setDetailJob((current) => (current?.id === job.id ? updated : current));
-        await reload();
-      } catch (err) {
-        message.error(
-          err instanceof Error ? err.message : t("pagesMisc.jobsPage.error.favoriteFailed"),
-        );
-      } finally {
-        setFavoriteJobId(null);
-      }
-    },
-    [batchAction, favoriteJobId, message, reload, setDetailJob],
-  );
+  const toggleFavorite = useJobFavorite({
+    favoriteJobId,
+    setFavoriteJobId,
+    batchAction,
+    patchJob,
+    setDetailJob,
+  });
 
   const { addJobToQueue, queueJobId } = useJobQueue();
 
@@ -245,6 +244,7 @@ export default function JobsPage() {
     jobType,
     status,
     sourceKind,
+    incompleteOnly: incomplete,
     sortState,
     setSelectedJobIds,
   });
@@ -307,6 +307,13 @@ export default function JobsPage() {
     getCheckboxProps: () => ({ disabled: batchAction !== null }),
   };
 
+  /** 「数据完整度」切换：换口径回第 1 页，并清掉跨口径的勾选（旧勾选可能不在新结果里）。 */
+  const toggleIncomplete = (next: boolean) => {
+    setIncomplete(next);
+    setPage(1);
+    setSelectedJobIds([]);
+  };
+
   return (
     <div>
       <JobFilterBar
@@ -338,6 +345,13 @@ export default function JobsPage() {
         }}
       />
 
+      <JobCompletenessFilter
+        checked={incomplete}
+        onChange={toggleIncomplete}
+        total={jobs?.total ?? 0}
+        loading={loading}
+      />
+
       <BatchToolbar
         selectionMode={selectionMode}
         selectedJobIds={selectedJobIds}
@@ -357,6 +371,8 @@ export default function JobsPage() {
 
       <BatchConfigModal mode="generation" {...bulk.configModal} />
 
+      {positionMissing && <JobPositionNotice onClear={clearFiltersAndLocate} />}
+
       {error ? (
         <ErrorState description={error} onRetry={() => void reload()} />
       ) : (
@@ -367,6 +383,7 @@ export default function JobsPage() {
           rowSelection={rowSelection}
           batchAction={batchAction}
           favoriteJobId={favoriteJobId}
+          highlightedJobId={highlightedJobId}
           page={page}
           pageSize={pageSize}
           onToggleFavorite={(job) => void toggleFavorite(job)}
@@ -405,7 +422,6 @@ export default function JobsPage() {
         onAskAssistant={(job) => navigate(`/assistant?job_id=${job.id}`)}
         onFavorite={(job) => void toggleFavorite(job)}
         onOpenWebForm={(job) => void openJobWebForm(job)}
-        favoriteLoading={favoriteJobId === detailJob?.id}
         queueLoading={queueJobId === detailJob?.id}
         webFormLoading={webFormJobId === detailJob?.id}
       />

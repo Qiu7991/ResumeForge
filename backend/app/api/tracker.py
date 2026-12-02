@@ -29,16 +29,10 @@ from ..schemas.tracker import (
     TrackOut,
     TrackParseOut,
     TrackParseRequest,
-    TrackProbeItem,
-    TrackProbeOut,
-    TrackProbePageRequest,
-    TrackProbeRequest,
-    TrackProbeSettingsIn,
-    TrackProbeSettingsOut,
     TrackStatsOut,
+    TrackStatusPatch,
     TrackUpdate,
 )
-from ..services import track_probe
 from ..services.actions import add_action_route
 from ..services.actions.catalog import registered_action
 from ..services.actions.domains.tracker import tracker_actions
@@ -60,13 +54,16 @@ from ..services.tracker import (
     delete_track,
     iter_csv_chunks,
     iter_tracks,
+    latest_contacted_at,
     list_tracks,
     list_tracks_page,
     preview_merges,
     save_track_record,
+    set_track_status,
     summarize,
     to_json,
     track_or_none,
+    track_out,
 )
 from ..services.tracker import (
     list_track_deliveries as list_track_delivery_records,
@@ -75,6 +72,7 @@ from ..services.tracker import (
     track_brief as _track_brief,
 )
 from ..services.tracker_extract import extract_tracker_records, local_tracker_records
+from ..services.tracker_job_link import resolve_job_links
 from ._disconnect import client_gone, run_until_disconnect
 
 router = APIRouter(prefix="/api/tracker", tags=["tracker"])
@@ -93,6 +91,8 @@ def read_tracks_page(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     job_id: int | None = Query(default=None),
+    sort: str = Query(default="stage"),
+    order: str = Query(default=""),
     db: Session = Depends(get_db),
 ):
     """分页列出求职进度（RF-08）：过滤与排序与旧列表端点完全一致（阶段序优先）。
@@ -103,13 +103,35 @@ def read_tracks_page(
     ``/{track_id}`` 之前**：字面量段必须排在参数段前面（同 ``/export`` 的理由）。
 
     ``job_id``（RF-11）：岗位详情「该岗位的投递进度」深链带的过滤；不传时行为不变。
+
+    ``sort`` / ``order``（R13）：排序字段与方向，缺省等于改造前的次序。五个键的取值
+    见 ``services/tracker_query.TRACK_SORT_KEYS``；**非法值回落默认而不是 422**——
+    手改坏的 URL 应该"按默认次序看"，不是撞一页错误。
     """
     if status and status not in STATUSES:
         raise HTTPException(status_code=422, detail="未知的进度状态")
     records, total = list_tracks_page(
-        db, status=status, keyword=keyword, page=page, page_size=page_size, job_id=job_id
+        db,
+        status=status,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+        job_id=job_id,
+        sort=sort,
+        order=order,
     )
-    return Page(items=[_track_brief(item) for item in records], total=total)
+    # CR-19：一次批查询补「最近一次已联系」，进度行据此显示「已联系 · 11-25」。
+    contacted = latest_contacted_at(db, [int(item.id) for item in records])
+    # 整改 #7：一次批查询补「岗位名能点去哪」（只读派生，不写库）。两处都是整页一次，
+    # 不随行数增长；匹配规则见 services/tracker_job_link.py。
+    job_links = resolve_job_links(db, records)
+    return Page(
+        items=[
+            _track_brief(item, contacted.get(item.id), job_links.get(int(item.id)))
+            for item in records
+        ],
+        total=total,
+    )
 
 
 @router.get("/stats", response_model=TrackStatsOut)
@@ -178,104 +200,6 @@ def export_tracks(
     return StreamingResponse(content, media_type=media_type, headers=headers)
 
 
-# ===== 申请状态回读（R-15 C）=====
-#
-# 全部是 **同步** 路由：抓门户是阻塞 IO，写成 `async def` 会占住事件循环几十秒；
-# 同步路由由 FastAPI 丢进线程池，db 会话与抓取在同一个线程里，不需要跨线程传 Session。
-
-
-def _probe_settings_out(db: Session) -> TrackProbeSettingsOut:
-    settings = track_probe.read_settings(db)
-    return TrackProbeSettingsOut(
-        enabled=settings.enabled,
-        has_cookie=settings.has_cookie,
-        last_run=settings.last_run,
-        due=track_probe.due_for_daily(db),
-        interval_hours=track_probe.PROBE_INTERVAL_HOURS,
-        page_url=settings.page_url,
-    )
-
-
-def _probe_out(outcomes: list) -> TrackProbeOut:
-    counts = {"changed": 0, "unchanged": 0, "skipped": 0, "failed": 0}
-    for outcome in outcomes:
-        counts[outcome.outcome] = counts.get(outcome.outcome, 0) + 1
-    return TrackProbeOut(
-        items=[TrackProbeItem(**outcome.as_dict()) for outcome in outcomes],
-        changed=counts["changed"],
-        unchanged=counts["unchanged"],
-        skipped=counts["skipped"],
-        failed=counts["failed"],
-    )
-
-
-@router.get("/probe/settings", response_model=TrackProbeSettingsOut)
-def get_probe_settings(db: Session = Depends(get_db)):
-    return _probe_settings_out(db)
-
-
-@router.put("/probe/settings", response_model=TrackProbeSettingsOut)
-def put_probe_settings(payload: TrackProbeSettingsIn, db: Session = Depends(get_db)):
-    """只改传了的字段；Cookie 传空串即清除，**从不回传原值**。"""
-    track_probe.write_settings(
-        db, enabled=payload.enabled, cookie=payload.cookie, page_url=payload.page_url
-    )
-    return _probe_settings_out(db)
-
-
-@router.post("/probe", response_model=TrackProbeOut)
-def probe_tracks(payload: TrackProbeRequest, db: Session = Depends(get_db)):
-    """手动回读：显式传 `track_ids` 就只读这些，否则读所有未结束的记录（按批限量）。"""
-    tracks = track_probe.probe_candidates(db, payload.track_ids)
-    if not tracks:
-        return TrackProbeOut(items=[], ran=False)
-    outcomes = track_probe.refresh_tracks(
-        db,
-        tracks,
-        cookie=track_probe.read_cookie(db),
-        limit=min(payload.limit, track_probe.MAX_PROBE_PER_RUN),
-    )
-    return _probe_out(outcomes)
-
-
-@router.post("/probe/page", response_model=TrackProbeOut)
-def probe_page(payload: TrackProbePageRequest, db: Session = Depends(get_db)):
-    """读**一次**用户提供的投递记录页，把页面上的进度分给已知的各条记录。
-
-    与 ``/probe`` 的区别：那边是每条记录各抓一个岗位页（N 次请求），这边只抓一个页面
-    （1 次请求）。定位靠「公司 + 岗位」相邻出现，不依赖站点结构；找不到的记录一律跳过。
-    """
-    tracks = track_probe.probe_candidates(db, payload.track_ids or None)
-    if not tracks:
-        return TrackProbeOut(items=[], ran=False)
-    outcomes = track_probe.refresh_from_page(
-        db,
-        payload.url,
-        tracks,
-        cookie=track_probe.read_cookie(db),
-    )
-    return _probe_out(outcomes)
-
-
-@router.post("/probe/daily", response_model=TrackProbeOut)
-def probe_daily(db: Session = Depends(get_db)):
-    """每日自动回读的入口：未到期就直接返回 `ran=False`（与今日简报同一套懒补算）。"""
-    if not track_probe.due_for_daily(db):
-        return TrackProbeOut(items=[], ran=False, due=False)
-    tracks = track_probe.probe_candidates(db, None)
-    outcomes = track_probe.refresh_tracks(
-        db,
-        tracks,
-        cookie=track_probe.read_cookie(db),
-        limit=track_probe.MAX_PROBE_PER_RUN,
-    )
-    track_probe.mark_ran(db)
-    result = _probe_out(outcomes)
-    # 还有剩下的记录：告诉前端"今天还没刷完"，下次打开再接着补。
-    result.due = len(tracks) > track_probe.MAX_PROBE_PER_RUN
-    return result
-
-
 def _prepare_parse(db: Session, source_text: str):
     """识别入口的同步准备段：读模型配置、建调用器；无模型时顺手算好本地预览。
 
@@ -330,9 +254,7 @@ async def parse_tracks(payload: TrackParseRequest, request: Request, db: Session
     notes: list[str] = list(documents.warnings)
     provider, local_items, extra = await run_in_threadpool(_prepare_parse, db, source_text)
     if provider is None:
-        return TrackParseOut(
-            items=local_items or [], parse_engine="local", notes=[*notes, *extra]
-        )
+        return TrackParseOut(items=local_items or [], parse_engine="local", notes=[*notes, *extra])
 
     try:
         parsed = await run_until_disconnect(
@@ -403,6 +325,26 @@ def save_track(track_id: int, payload: TrackUpdate, db: Session = Depends(get_db
     if result is None:
         raise HTTPException(status_code=404, detail="进度记录不存在或已被删除")
     return result
+
+
+@router.patch("/{track_id}/status", response_model=TrackOut)
+def patch_track_status(track_id: int, payload: TrackStatusPatch, db: Session = Depends(get_db)):
+    """就地改一条进度记录的状态（整改 #15）。
+
+    与 ``PUT /{track_id}`` 的区别是**只碰 status（+ 可选 status_date）**：状态胶囊点一下
+    就发这个请求，不会拿本地旧快照覆盖用户刚改的备注/简历关联，也不会撞上"内外简历互斥"
+    这类整份替换才有的校验。
+
+    同状态 → 200 + 原记录，不写事件（幂等，见 ``services.tracker.set_track_status``）；
+    非法状态/日期 → 422（由 ``TrackStatusPatch`` 校验）；记录不存在或已软删 → 404。
+
+    路由位置：``/{track_id}/status`` 是两段路径，与 ``/{track_id}`` 不冲突，
+    但为可读性紧跟在 PUT 之后（``services/actions`` 的契约不覆盖这个新写入口）。
+    """
+    record = track_or_none(db, track_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="进度记录不存在或已被删除")
+    return track_out(set_track_status(db, record, payload.status, payload.status_date))
 
 
 @router.delete("/{track_id}", status_code=204)

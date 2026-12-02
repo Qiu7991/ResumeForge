@@ -6,18 +6,19 @@ import {
   FilePdfOutlined,
   FileTextOutlined,
   FileWordOutlined,
-  PushpinFilled,
-  StarFilled,
 } from "@ant-design/icons";
 import { Collapse, Image, Tag, Tooltip, Typography } from "antd";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import type { MouseEventHandler } from "react";
+import { useInRouterContext, useNavigate } from "react-router-dom";
 import type { AssistantAttachment, AssistantSource, AssistantSourceNumber } from "../../../types";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import { MarkdownBlock } from "../../../components/common/MarkdownBlock";
+import MessageProcess from "./MessageProcess";
 import { MessageToolCalls } from "./MessageToolCalls";
 
-import { attachmentStyle, canPreviewImage } from "../assistantUtils";
+import { canPreviewImage } from "../assistantUtils";
 
 /** 文档按扩展名区分图标：pdf 和 docx 混在一串标签里时，图标比文件名更好认。 */
 function attachmentIcon(name: string, kind: string) {
@@ -25,9 +26,47 @@ function attachmentIcon(name: string, kind: string) {
   return name.toLowerCase().endsWith(".pdf") ? <FilePdfOutlined /> : <FileWordOutlined />;
 }
 
+function AssistantMessageContentWithRouter({
+  content,
+  sourceMap,
+}: {
+  content: string;
+  sourceMap?: AssistantSourceNumber[];
+}) {
+  const navigate = useNavigate();
+  const handleClick = useCallback<MouseEventHandler<HTMLDivElement>>(
+    (event) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const element =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
+      const anchor = element?.closest("a[data-rf-ref]");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      const href = anchor.getAttribute("href");
+      if (!href) return;
+      event.preventDefault();
+      navigate(href);
+    },
+    [navigate],
+  );
+  return <MarkdownBlock content={content} sourceMap={sourceMap} onClick={handleClick} />;
+}
+
 /**
  * 助手消息正文：块级解析已移到 `components/common/MarkdownBlock`（面试页共用同一份）。
- * 这里只保留 memo 与 `sourceMap` 的透传，渲染结果与拆分前逐节点一致。
+ * 这里只保留 memo、`sourceMap` 透传，以及 Router 环境下的实体引用应用内路由拦截。
  */
 function AssistantMessageContentBase({
   content,
@@ -37,6 +76,10 @@ function AssistantMessageContentBase({
   /** [来源N] 的「编号 → url」映射；缺省时正文里的 [来源N] 保持纯文本。 */
   sourceMap?: AssistantSourceNumber[];
 }) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <AssistantMessageContentWithRouter content={content} sourceMap={sourceMap} />;
+  }
   return <MarkdownBlock content={content} sourceMap={sourceMap} />;
 }
 
@@ -61,17 +104,7 @@ export function StreamingStatus({ message }: { message: string }) {
   );
 }
 
-export function ConversationTitle({
-  title,
-  pinned,
-  favorite,
-  onSelect,
-}: {
-  title: string;
-  pinned: boolean;
-  favorite: boolean;
-  onSelect: () => void;
-}) {
+export function ConversationTitle({ title, onSelect }: { title: string; onSelect: () => void }) {
   const titleRef = useRef<HTMLSpanElement>(null);
   const [overflowDistance, setOverflowDistance] = useState(0);
 
@@ -98,32 +131,23 @@ export function ConversationTitle({
   }, [title]);
 
   return (
-    <Tooltip title={title} placement="right">
-      <button
-        type="button"
-        className="assistant-conversation-button"
-        aria-label={title}
-        onClick={onSelect}
+    <button
+      type="button"
+      className="assistant-conversation-button"
+      aria-label={title}
+      onClick={onSelect}
+    >
+      <span
+        ref={titleRef}
+        className={
+          overflowDistance > 0
+            ? "assistant-conversation-title is-overflowing"
+            : "assistant-conversation-title"
+        }
       >
-        {(pinned || favorite) && (
-          <span className="assistant-conversation-flags" aria-hidden="true">
-            {pinned && <PushpinFilled />}
-            {favorite && <StarFilled />}
-          </span>
-        )}
-        <span
-          ref={titleRef}
-          className={
-            overflowDistance > 0
-              ? "assistant-conversation-title is-overflowing"
-              : "assistant-conversation-title"
-          }
-          style={attachmentStyle(overflowDistance)}
-        >
-          <span>{title}</span>
-        </span>
-      </button>
-    </Tooltip>
+        <span>{title}</span>
+      </span>
+    </button>
   );
 }
 
@@ -178,14 +202,12 @@ export function MessageAttachments({
 /**
  * 模型的思考过程；开启思考强度后才有内容。
  *
- * 照抄 `MessageSources` 的折叠面板模式：**默认折叠**（不传 `defaultActiveKey`），
- * 标题「思考过程」，用户点开即可查看。**没有内容时整块不渲染**——这是安全降级：
- * 不开思考、或更早存下的历史消息里没有 `reasoning` 字段时，界面与加这个功能之前
- * 完全一致，不会凭空多出一个空面板。
+ * #26 起不再单独用 antd Collapse：并入「执行过程」的同一个视觉体系（只有思考、
+ * 没有工具时，它就是一块只剩「思考过程」标题的过程块）。**没有内容时整块不渲染**——
+ * 不开思考、或更早存下的历史消息里没有 `reasoning` 字段时，界面与加这个功能之前完全一致。
  *
- * 无障碍：折叠头由 antd 渲染成可聚焦的 `role="button"`，本身支持回车/空格开关；
- * 这里额外挂 `aria-label` 固定名称、并用 `data-testid` 提供给测试，避免依赖会被
- * antd 自动插入空格的中文可见文本（两字中文标签会被拆开，按文本查询会找不到）。
+ * 无障碍：折叠头带固定 `aria-label`（「思考过程」）与 `data-testid`，不依赖会被 antd
+ * 插空格的中文可见文本；测试按这两个名称取。
  */
 export function MessageReasoning({
   reasoning,
@@ -197,40 +219,8 @@ export function MessageReasoning({
   /** 正在流式思考时为 true：标题旁亮脉冲点，思考结束后停（A2）。 */
   active?: boolean;
 }) {
-  useLocale();
-  if (!reasoning || !reasoning.trim()) return null;
   return (
-    <Collapse
-      className={`assistant-reasoning${active ? " assistant-reasoning--active" : ""}`}
-      size="small"
-      data-testid="message-reasoning"
-      items={[
-        {
-          key: "reasoning",
-          label: (
-            <span
-              className="assistant-reasoning-label"
-              aria-label={t("assistantUi.reasoning.title")}
-            >
-              {t("assistantUi.reasoning.title")}
-              {active && <span className="assistant-reasoning-dot" aria-hidden="true" />}
-            </span>
-          ),
-          children: (
-            <div className="assistant-reasoning-body">
-              <div className="assistant-reasoning-text" style={{ whiteSpace: "pre-wrap" }}>
-                {reasoning}
-              </div>
-              {truncated && (
-                <Typography.Text type="secondary" className="assistant-reasoning-truncated">
-                  {t("assistantUi.reasoning.truncated")}
-                </Typography.Text>
-              )}
-            </div>
-          ),
-        },
-      ]}
-    />
+    <MessageProcess reasoning={reasoning} reasoningTruncated={truncated} reasoningActive={active} />
   );
 }
 

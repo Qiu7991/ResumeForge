@@ -38,27 +38,37 @@ from .credentials import (
     storage_protection,
 )
 from .credentials.registry import (
+    FEATURES,
     GROUP_ASR,
     GROUP_EMBEDDING,
     GROUP_LLM,
+    GROUP_NETWORK,
     GROUP_SESSION,
+    feature_by_id,
+    validate_matrix_references,
 )
+
+# CR-06：借用模型 Key 时 `detail` 用的固定前缀，界面要把这句话展示出来。
+from .credentials.state import MODEL_KEY_FALLBACK_DETAIL
 
 logger = logging.getLogger(__name__)
 
 GROUP_AI = "ai"
 GROUP_SEARCH = "search"
+GROUP_PROXY = "proxy"
 GROUP_SYSTEM = "system"
 
 GROUP_LABELS: dict[str, str] = {
     GROUP_AI: "AI 服务",
     GROUP_SEARCH: "搜索来源",
+    GROUP_PROXY: "网络代理",
     GROUP_SYSTEM: "系统来源与端口",
 }
 
 GROUP_HINTS: dict[str, str] = {
     GROUP_AI: "模型、语音转写与语义检索用的密钥；改完立刻生效，不必重启",
     GROUP_SEARCH: "助手联网搜索与网页正文抓取用的密钥；DeepSeek 的这把同时供 OCR 使用",
+    GROUP_PROXY: "代理的认证口令；代理模式与地址在「网络代理」卡片里改",
     GROUP_SYSTEM: "下载源与浏览器端口。不是密钥，会随备份带走；改完下一次调用即生效",
 }
 
@@ -82,6 +92,7 @@ WRITE_HINTS: dict[str, str] = {
     "llm.session": "只存在后端内存，程序重启即失效；清空后立刻回到已保存的那把 Key",
     "asr.default": "改的是当前这条语音配置的 Key；地址或协议一变就要重填",
     "embedding.default": "语义检索的 Key 在「AI 模型 → 语义检索」里配置；这里只显示有没有，不回掩码",
+    "network.proxy": "改的是代理的认证口令；代理模式与地址在「网络代理」卡片里改，清除后请求不再带认证",
 }
 # 需要在「别处先配好」才能在这里改的来源：原因写进 write_hint，界面照实说。
 _NEEDS_PROVIDER_HINT = "先在「AI 模型」里选好服务商与模型，再回来填 Key"
@@ -90,6 +101,40 @@ _NEEDS_ASR_PROFILE_HINT = "先在「语音与面试 → 语音转写」里建一
 
 def _protection_label(value: str) -> str:
     return PROTECTION_LABELS.get(value, value)
+
+
+def _ai_identity(source_id: str, db: Session | None) -> tuple[str, str]:
+    """AI 服务那一行"用的是哪个服务商 + 哪个模型"（R19）。
+
+    只读**实际生效的配置**（与大模型 / 语音 / 语义检索各域同一个读取入口），读不到就给
+    空串——界面据此不渲染模型 chip。宁可少一行字，也不要把注册表里的名字当成"正在用的
+    模型"：那正是 R19 的另一半（标题里的「当前生效配置」既没说服务商也没说模型）。
+
+    单条读失败按"不知道"处理（返回空串），不让整页 500：与 `credential_states` 同一条口径。
+    """
+    if db is None:
+        return "", ""
+    try:
+        if source_id in (SOURCE_LLM_DEFAULT, SOURCE_LLM_SESSION):
+            from .settings_service import get_llm_config
+
+            config = get_llm_config(db)
+            return str(config.provider or ""), str(config.model or "")
+        if source_id == SOURCE_ASR_DEFAULT:
+            from .asr_settings import get_asr_runtime_settings, provider_host
+
+            settings = get_asr_runtime_settings(db)
+            return provider_host(settings.base_url), str(settings.model or "")
+        if source_id == SOURCE_EMBEDDING_DEFAULT:
+            from .llm.embedding_settings import read_embedding_config
+
+            config = read_embedding_config()
+            if config is None:
+                return "", ""
+            return str(config.provider or ""), str(config.model or "")
+    except Exception:  # noqa: BLE001 - 读不到就是"不知道"，不该让整页 500
+        logger.warning("读取 %s 的服务商/模型失败", source_id, exc_info=True)
+    return "", ""
 
 
 def _global_llm_target() -> str:
@@ -150,8 +195,11 @@ def _target_id(source: CredentialSource) -> str:
     return ""
 
 
-def _credential_item(source: CredentialSource, state: CredentialState) -> dict[str, Any]:
+def _credential_item(
+    source: CredentialSource, state: CredentialState, db: Session | None = None
+) -> dict[str, Any]:
     editable = is_editable(source)
+    provider, model = _ai_identity(source.source_id, db)
     return {
         "id": source.source_id,
         "label": source.label,
@@ -159,15 +207,24 @@ def _credential_item(source: CredentialSource, state: CredentialState) -> dict[s
         "status": str(state.status.value),
         "status_label": state.status_label,
         "detail": state.detail,
+        # R19：AI 服务行要能说清"用的是谁家的哪个模型"。取不到就是空串（前端不渲染）。
+        "provider": provider,
+        "model": model,
         "masked": state.masked,
+        "hint": state.hint,
         "key_configured": state.key_configured,
         "protection": state.protection_value,
         "protection_label": _protection_label(state.protection_value),
         "protection_description": state.protection.description,
         "editable": editable,
         "write_hint": _write_hint(source, editable),
+        # CR-06：这一行**没有单独配置**，生效的是「AI 模型」里的 DeepSeek Key。
+        # 单独给布尔而不是让前端去匹配 detail 文案：前端有自己的译文，匹配中文一定会漂。
+        "borrowed_key": state.detail.startswith(MODEL_KEY_FALLBACK_DETAIL),
         "target_id": _target_id(source),
         "location": source.location,
+        # #9：这一行的深链锚点（`/settings?tab=…#anchor` 的 `#` 部分）。
+        "anchor": source.anchor,
     }
 
 
@@ -198,45 +255,149 @@ def _system_item(source: system_sources.SystemSource) -> dict[str, Any]:
     }
 
 
+def _key_map_row(source: CredentialSource, state: CredentialState | None) -> dict[str, Any]:
+    """密钥地图的一行：来源 / 在哪配 / 谁在用 / 空串含义（CR-12）。
+
+    四列全部取自 registry 的声明，**不在这里另写一份清单**：地图与凭据行必须永远同长，
+    否则"页面上有这一行、地图里没有"就会变成下一处隐性知识。
+
+    #9 的三处补充（都不需要新查询）：
+
+    - ``status``：沿用 `build_connections` 里**已经算过**的 `states`，矩阵的状态灯与
+      凭据行的状态 chip 因此不可能说两件事；
+    - ``section`` / ``anchor``：「去配置」的落点（`/settings?tab=…#anchor`）；
+    - ``used_by`` 变成**数组**（`used_by_text` 是拼回来的整句）：矩阵要切格子，
+      详情卡与凭据行的「用于」要整句——两处都用同一份数据，不各自去猜。
+    """
+    used_by_features = [feature_by_id(feature_id) for feature_id in source.used_by]
+    used_by_labels = [feature.label for feature in used_by_features]
+    return {
+        "id": source.source_id,
+        "label": source.label,
+        "group": source.group,
+        "group_label": GROUP_LABELS.get(source.group, source.group),
+        "configure_at": source.configure_at,
+        # 数组给矩阵与「用于」逐项，`used_by_text` 是同一批标签拼回的整句（排障时直接读）。
+        "used_by": used_by_labels,
+        "used_by_text": "、".join(used_by_labels),
+        "empty_meaning": source.empty_meaning,
+        "where": source.location,
+        "status": str(state.status.value) if state is not None else "",
+        "section": source.section,
+        "anchor": source.anchor,
+    }
+
+
+def build_matrix(states: dict[str, CredentialState]) -> dict[str, Any]:
+    """密钥依赖矩阵（#9）：行=功能、列=密钥、格子=依赖。
+
+    **前端零清单**：行列顺序、边的种类、闸门是谁，全部来自 registry 的声明顺序。
+
+    - `keys`：非闸门凭据，声明顺序。`status` 复用 `states`（不新查一次）；
+    - `features`：`FEATURES` 的声明顺序（不按字母排）；
+    - `edges`：由每条来源的 `used_by` 展开，`kind` 取自来源声明（`direct` / `override`）；
+    - `gate`：闸门型凭据（代理口令）。它不占矩阵列——所有出网请求都过它，它不属于
+      某个功能；前端把它画成矩阵上方的一条带子。
+
+    只在 `states` 里查状态，**不读任何密钥**（响应里不许出现明文，这条与整页一致）。
+    """
+    # 引用完整性再校验一次：`build_connections` 可能被测试用 monkeypatch 换掉 registry，
+    # 那时的错误必须当场炸出来，而不是让某个功能从矩阵里静默消失。
+    validate_matrix_references()
+
+    keys: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    gate: dict[str, Any] | None = None
+    for source in CREDENTIAL_SOURCES:
+        if source.is_gate:
+            gate = {"key": source.source_id, "label": source.label}
+            continue
+        state = states.get(source.source_id)
+        keys.append(
+            {
+                "id": source.source_id,
+                "label": source.label,
+                "group": source.group,
+                "status": str(state.status.value) if state is not None else "not_configured",
+                "section": source.section,
+                "anchor": source.anchor,
+            }
+        )
+        for feature_id in source.used_by:
+            edges.append({"key": source.source_id, "feature": feature_id, "kind": source.edge_kind})
+    features = [
+        {"id": feature.feature_id, "label": feature.label, "group": feature.group}
+        for feature in FEATURES
+    ]
+    return {"keys": keys, "features": features, "edges": edges, "gate": gate}
+
+
 def build_connections(db: Session | None) -> dict[str, Any]:
     """一次性取齐三组；单条读失败不影响整页（registry 已经把这条兜住）。"""
     states = {state.source_id: state for state in credential_states(db=db)}
     ai_items: list[dict[str, Any]] = []
     search_items: list[dict[str, Any]] = []
+    proxy_items: list[dict[str, Any]] = []
     for source in CREDENTIAL_SOURCES:
         state = states.get(source.source_id)
         if state is None:  # pragma: no cover - registry 保证一一对应
             continue
-        item = _credential_item(source, state)
+        item = _credential_item(source, state, db)
         if source.group in AI_REGISTRY_GROUPS:
             ai_items.append(item)
+        elif source.group == GROUP_NETWORK:
+            # CR-11：代理口令是独立的一组——它不属于搜索，也不是"这台机器怎么下载东西"。
+            proxy_items.append(item)
         else:
             search_items.append(item)
     disk = storage_protection(None)
+    groups = [
+        {
+            "id": GROUP_AI,
+            "label": GROUP_LABELS[GROUP_AI],
+            "kind": "credential",
+            "hint": GROUP_HINTS[GROUP_AI],
+            "items": ai_items,
+        },
+        {
+            "id": GROUP_SEARCH,
+            "label": GROUP_LABELS[GROUP_SEARCH],
+            "kind": "credential",
+            "hint": GROUP_HINTS[GROUP_SEARCH],
+            "items": search_items,
+        },
+    ]
+    if proxy_items:
+        # 没配代理时不摆一个空组（口令一行都没有可看的），页面更干净；
+        # 一旦有这一条来源就固定出现——用户要能知道"这里还藏着一份凭据"。
+        groups.append(
+            {
+                "id": GROUP_PROXY,
+                "label": GROUP_LABELS[GROUP_PROXY],
+                "kind": "credential",
+                "hint": GROUP_HINTS[GROUP_PROXY],
+                "items": proxy_items,
+            }
+        )
+    groups.append(
+        {
+            "id": GROUP_SYSTEM,
+            "label": GROUP_LABELS[GROUP_SYSTEM],
+            "kind": "system",
+            "hint": GROUP_HINTS[GROUP_SYSTEM],
+            "items": [_system_item(source) for source in system_sources.SYSTEM_SOURCES],
+        }
+    )
     return {
-        "groups": [
-            {
-                "id": GROUP_AI,
-                "label": GROUP_LABELS[GROUP_AI],
-                "kind": "credential",
-                "hint": GROUP_HINTS[GROUP_AI],
-                "items": ai_items,
-            },
-            {
-                "id": GROUP_SEARCH,
-                "label": GROUP_LABELS[GROUP_SEARCH],
-                "kind": "credential",
-                "hint": GROUP_HINTS[GROUP_SEARCH],
-                "items": search_items,
-            },
-            {
-                "id": GROUP_SYSTEM,
-                "label": GROUP_LABELS[GROUP_SYSTEM],
-                "kind": "system",
-                "hint": GROUP_HINTS[GROUP_SYSTEM],
-                "items": [_system_item(source) for source in system_sources.SYSTEM_SOURCES],
-            },
+        "groups": groups,
+        # CR-12：整页顶部那张「密钥地图」——由 registry 逐条投影，行数天然等于凭据条数。
+        # #9：`used_by` 变数组（整句由 `used_by_text` 拼回），行里补 status/section/anchor。
+        "key_map": [
+            _key_map_row(source, states.get(source.source_id)) for source in CREDENTIAL_SOURCES
         ],
+        # #9：依赖矩阵（行=功能 / 列=密钥 / 格子=依赖）。同一次请求内算完：不再多发一次
+        # 请求，也不会与上面的 key_map 出现两套状态。
+        "matrix": build_matrix(states),
         "storage": {
             "kind": disk.value,
             "label": _protection_label(disk.value),
@@ -248,9 +409,11 @@ def build_connections(db: Session | None) -> dict[str, Any]:
 
 __all__ = [
     "AI_REGISTRY_GROUPS",
+    "build_matrix",
     "GROUP_AI",
     "GROUP_HINTS",
     "GROUP_LABELS",
+    "GROUP_PROXY",
     "GROUP_SEARCH",
     "GROUP_SYSTEM",
     "PROTECTION_LABELS",

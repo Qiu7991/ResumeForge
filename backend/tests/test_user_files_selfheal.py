@@ -33,6 +33,7 @@ from app.services.user_files import (
     save_from_bytes,
     user_files_dir,
 )
+from sqlalchemy import func
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nself-heal-payload"
 
@@ -50,24 +51,32 @@ def _data_url(content: bytes = PNG_BYTES) -> str:
 
 
 def _seed_material(db_session, name: str = "证书.png") -> UserFile:
-    """一条"原件在库、副本落盘"的常规状态。"""
-    db_session.add(
-        Material(
-            title="证书",
-            files=[
-                {
-                    "name": name,
-                    "mime_type": "image/png",
-                    "size_bytes": len(PNG_BYTES),
-                    "text": "",
-                    "data_url": _data_url(),
-                }
-            ],
-        )
+    """一条"原件在库、副本落盘"的常规状态。
+
+    按本次新建资料的 ``source_ref`` 精确取行，而不是按 id 水位或全表 ``.one()``：
+    xdist 的同一个 worker 里多个用例共享同一个文件型测试库（``tests/conftest.py``
+    每个进程一个 ``resume_forge.db``），``backfill_missing_copies`` 会扫描**所有**
+    资料补副本（autouse fixture 每例都清空磁盘目录），于是前序用例留下的资料也会
+    新建 ``UserFile`` 行，仅仅用 id 水位收窄仍可能拿到多行而抛 ``MultipleResultsFound``
+    （全量跑时真实发生过两次）。按 ``source_ref`` 过滤只认本次资料，同时用 ``.one()``
+    保留"这次只应新增一行"的断言力，不放过"一次落了两行"的回归。
+    """
+    material = Material(
+        title="证书",
+        files=[
+            {
+                "name": name,
+                "mime_type": "image/png",
+                "size_bytes": len(PNG_BYTES),
+                "text": "",
+                "data_url": _data_url(),
+            }
+        ],
     )
+    db_session.add(material)
     db_session.commit()
     backfill_missing_copies(db_session)
-    return db_session.query(UserFile).one()
+    return db_session.query(UserFile).filter(UserFile.source_ref == f"material:{material.id}").one()
 
 
 def _manifest(archive: Path) -> dict:
@@ -93,6 +102,7 @@ def test_backfill_restores_a_deleted_copy(db_session, client):
 
 def test_save_repairs_a_corrupted_copy(db_session):
     """副本被改坏 1 字节：再次保存同内容时按库内原件重写，而不是认为"文件已存在"。"""
+    watermark = db_session.query(func.max(UserFile.id)).scalar() or 0
     row = _seed_material(db_session)
     target = user_files_dir(app_engine) / row.disk_name
     corrupted = bytearray(target.read_bytes())
@@ -110,7 +120,10 @@ def test_save_repairs_a_corrupted_copy(db_session):
     )
 
     assert target.read_bytes() == PNG_BYTES
-    assert db_session.query(UserFile).count() == 1  # 不加行、不重复落盘
+    # 与 ``_seed_material`` 同一口径：只数"本次用例新增的行"（表里可能有前序用例的遗留行，
+    # 全表 ``count() == 1`` 在 xdist 同一个 worker 里会误红）。断言力不变：seed 只该加一行、
+    # 这次修复不该再加行，合计仍必须是 1。
+    assert db_session.query(UserFile).filter(UserFile.id > watermark).count() == 1
 
 
 def test_export_repairs_before_packing(db_session, tmp_path):
@@ -131,6 +144,7 @@ def test_export_repairs_before_packing(db_session, tmp_path):
 
 def test_original_hash_mismatch_never_touches_the_disk(db_session):
     """库内原件与行登记哈希不符 = 库自身有问题：**不动磁盘**，只报警。"""
+    watermark = db_session.query(func.max(Material.id)).scalar() or 0
     db_session.add(
         Material(
             title="来路不明",
@@ -146,7 +160,8 @@ def test_original_hash_mismatch_never_touches_the_disk(db_session):
         )
     )
     db_session.commit()
-    material = db_session.query(Material).one()
+    # 同 ``_seed_material`` 的口径：只取本次新建的那一份（表里可能有前序用例留下的资料）。
+    material = db_session.query(Material).filter(Material.id > watermark).one()
     registered = b"registered-bytes"
     db_session.add(
         UserFile(

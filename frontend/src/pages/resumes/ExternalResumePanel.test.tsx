@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-/**
- * 简历中心「外部简历」区块：空态 / 列表 / 删除撤销 / 用于面试的两种结局。
- *
- * 断言一律走 role 或 `t()`（不用中文 `*ByText`）：测试里的中文断言也计入 i18n 棘轮。
- * 删除是**软删 + Toast 撤销**（不弹二次确认），这里连点撤销一起钉住。
- */
 import { App as AntdApp } from "antd";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import ExternalResumePanel from "./ExternalResumePanel";
@@ -19,6 +13,7 @@ const apiMocks = vi.hoisted(() => ({
   deleteExternalResume: vi.fn(),
   getExternalResume: vi.fn(),
   getExternalResumeAnalysis: vi.fn(),
+  setExternalResumeFavorite: vi.fn(),
   externalResumeFileUrl: (id: number) => `/api/external-resumes/${id}/file`,
 }));
 const trashMocks = vi.hoisted(() => ({ restoreTrashItem: vi.fn(), restoreTrashItems: vi.fn() }));
@@ -49,14 +44,19 @@ function externalResume(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderPanel(variant: "card" | "bare" = "card") {
+function renderPanel(variant: "card" | "bare" = "card", initialEntry = "/") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AntdApp>
         <ExternalResumePanel variant={variant} />
       </AntdApp>
     </MemoryRouter>,
   );
+}
+
+/** 把当前 `location.search` 打出来：排序必须**写回 URL**（刷新/分享才保持）。 */
+function LocationProbe() {
+  return <div data-testid="location">{useLocation().search}</div>;
 }
 
 beforeEach(() => {
@@ -66,6 +66,7 @@ beforeEach(() => {
     .mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100 });
   apiMocks.deleteExternalResume.mockReset().mockResolvedValue(undefined);
   apiMocks.uploadExternalResume.mockReset();
+  apiMocks.setExternalResumeFavorite.mockReset();
   jobMocks.listJobs.mockReset().mockResolvedValue({ items: [], total: 0 });
   jobMocks.getJob.mockReset().mockResolvedValue(null);
   trashMocks.restoreTrashItem.mockReset().mockResolvedValue(undefined);
@@ -77,6 +78,44 @@ afterEach(() => {
 });
 
 describe("ExternalResumePanel", () => {
+  it("allows concurrent favorites and rolls back only the failed row", async () => {
+    apiMocks.listExternalResumes.mockResolvedValue({
+      items: [externalResume(), externalResume({ id: 2, name: "external-b.txt" })],
+      total: 2,
+      page: 1,
+      page_size: 100,
+    });
+    let rejectFirst!: (error: Error) => void;
+    let resolveSecond!: () => void;
+    const first = new Promise<void>((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+    const second = new Promise<void>((resolve) => {
+      resolveSecond = resolve;
+    });
+    apiMocks.setExternalResumeFavorite.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    renderPanel();
+    const star = (file: string, favorite: boolean) =>
+      within(screen.getByRole("row", { name: new RegExp(file) })).getByRole("button", {
+        name: t(favorite ? "resumes.list.favoriteRemove" : "resumes.list.favoriteAdd"),
+      });
+    await screen.findByText("external-a.txt");
+    fireEvent.click(star("external-a", false));
+    fireEvent.click(star("external-a", true));
+    expect(star("external-b", false)).toBeEnabled();
+    fireEvent.click(star("external-b", false));
+    expect(apiMocks.setExternalResumeFavorite.mock.calls).toEqual([
+      [1, true],
+      [2, true],
+    ]);
+    await act(async () => {
+      resolveSecond();
+      rejectFirst(new Error("test failure"));
+    });
+    expect(star("external-a", false)).toBeEnabled();
+    expect(star("external-b", true)).toBeEnabled();
+  });
+
   it("没有外部简历时给空态，空态里自带上传主按钮", async () => {
     renderPanel();
 
@@ -86,7 +125,7 @@ describe("ExternalResumePanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("列表显示名称、字数、外部标签；未提取到文字的条目另有警示标签", async () => {
+  it("文件行显示名称与提取状态；「外部」标签只留在区块标题上", async () => {
     apiMocks.listExternalResumes.mockResolvedValue({
       items: [
         externalResume(),
@@ -99,9 +138,17 @@ describe("ExternalResumePanel", () => {
     renderPanel();
 
     expect(await screen.findByText("external-a.txt")).toBeInTheDocument();
-    expect(screen.getByText(t("resumesPage.external.chars", { count: 120 }))).toBeInTheDocument();
+    // 副行的状态排第一：正常件写实际字数，扫描件写「未提取到文字 · 扫描件或图片型 PDF」。
+    expect(
+      screen.getByText(t("resumesPage.external.extractedChars", { count: 120 })),
+    ).toBeInTheDocument();
     expect(screen.getByText("scan-file.pdf")).toBeInTheDocument();
-    expect(screen.getByText(t("resumesPage.external.noText"))).toBeInTheDocument();
+    expect(screen.getByText(t("resumesPage.external.scanStatus"))).toBeInTheDocument();
+    // 每一行都有一个类型徽标（这两份都是 .pdf / .txt）。
+    expect(screen.getByText("TXT")).toBeInTheDocument();
+    expect(screen.getByText("PDF")).toBeInTheDocument();
+    // 「外部」标签不再逐行重复：整页都是外部简历，只在标题上出现一次。
+    expect(screen.getAllByText(t("resumesPage.external.tag"))).toHaveLength(1);
     // 只读快照的说明必须在区块上写清（否则用户会点进去找编辑）。
     expect(screen.getByText(t("resumesPage.external.subtitle"))).toBeInTheDocument();
   });
@@ -144,7 +191,7 @@ describe("ExternalResumePanel", () => {
     expect(navigateMock).toHaveBeenCalledWith("/interview?externalResumeId=1");
   });
 
-  it("没有文字层的简历点「用于面试」不跳转，而是说明可在面试页上传原件", async () => {
+  it("没有文字层的简历：「用于面试」置灰，并说明要先在面试页上传原件", async () => {
     apiMocks.listExternalResumes.mockResolvedValue({
       items: [externalResume({ has_text: false, text_chars: 0 })],
       total: 1,
@@ -153,14 +200,16 @@ describe("ExternalResumePanel", () => {
     });
     renderPanel();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: t("resumesPage.external.useForInterview") }),
-    );
-
-    expect(navigateMock).not.toHaveBeenCalled();
+    const button = await screen.findByRole("button", {
+      name: t("resumesPage.external.useForInterview"),
+    });
+    // 置灰是"不许点"，说明是"为什么"——两者必须同时存在，只灰不说等于没提示。
+    expect(button).toBeDisabled();
+    fireEvent.mouseEnter(button.parentElement as HTMLElement);
     expect(
       await screen.findByText(t("resumesPage.external.noTextForInterview")),
     ).toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 });
 
@@ -194,5 +243,256 @@ describe("ExternalResumePanel · bare 变体（07-1 空白行）", () => {
     expect(header).not.toBeNull();
     expect(header?.querySelector("button")).toBeNull();
     expect(screen.getAllByRole("button", { name: uploadName() })).toHaveLength(1);
+  });
+});
+
+/**
+ * 文件行与批量选择（整改 #3）。
+ *
+ * 断言的落点：
+ * - 勾选列默认**不在 DOM 里**（`rowSelection` 不挂载，R9-1 的左缘白带）；进了多选态才出现；
+ * - 「批量选择」两个入口（整行右键 / 行尾 ⋯）效果一致；
+ * - 批量删除**逐条**调接口（后端没有批量端点），且只刷新一次列表。
+ */
+describe("ExternalResumePanel · 文件行与批量选择（#3）", () => {
+  /** 右键打开行菜单并返回最近弹出的菜单容器（与简历中心折叠表同一套做法）。 */
+  async function openRowMenu(target: HTMLElement): Promise<HTMLElement> {
+    fireEvent.contextMenu(target);
+    return waitFor(() => {
+      const menus = document.querySelectorAll<HTMLElement>(".ant-dropdown");
+      const menu = menus[menus.length - 1];
+      if (!menu) throw new Error("context menu did not open");
+      return menu;
+    });
+  }
+
+  const rowOf = (name: string): HTMLElement => {
+    const row = screen.getByText(name).closest("tr");
+    if (!row) throw new Error("row not found");
+    return row;
+  };
+
+  /** 点行尾「⋯」打开下拉，返回最近弹出的菜单容器。 */
+  async function openMoreMenu(index = 0): Promise<HTMLElement> {
+    fireEvent.click(screen.getAllByRole("button", { name: t("common.rowActions.more") })[index]);
+    return waitFor(() => {
+      const menus = document.querySelectorAll<HTMLElement>(".ant-dropdown");
+      const menu = menus[menus.length - 1];
+      if (!menu) throw new Error("more menu did not open");
+      return menu;
+    });
+  }
+
+  function twoItems() {
+    apiMocks.listExternalResumes.mockResolvedValue({
+      items: [
+        externalResume(),
+        externalResume({ id: 2, name: "second-a.txt", mime: "text/plain" }),
+      ],
+      total: 2,
+      page: 1,
+      page_size: 100,
+    });
+  }
+
+  it("默认不进多选态：勾选列**不挂载**，也没有批量条", async () => {
+    twoItems();
+    const { container } = renderPanel();
+
+    await screen.findByText("external-a.txt");
+    const table = container.querySelector(".external-resume-files");
+    expect(table).not.toBeNull();
+    // T09 / R9-1：旧做法是让勾选列常驻 DOM 再 `visibility: collapse`，但 Chrome 下
+    // `<col>` 即使 collapse 仍参与表头背景绘制宽度，表格左缘因此永远多一条白带。
+    // 现在非多选态**不传 rowSelection**，这一列在 DOM 里根本不存在。行为变了，
+    // 断言跟着反过来（原来断言的是"列在 DOM 里但折叠"）。
+    expect(container.querySelectorAll(".ant-table-selection-column")).toHaveLength(0);
+    expect(table?.classList.contains("is-selecting")).toBe(false);
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  it("整行右键有「批量选择」，点了才出现批量条与勾选框", async () => {
+    twoItems();
+    const { container } = renderPanel();
+
+    await screen.findByText("external-a.txt");
+    const menu = await openRowMenu(rowOf("external-a.txt"));
+    fireEvent.click(within(menu).getByText(t("common.action.batchSelect")));
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(".external-resume-files")?.classList.contains("is-selecting"),
+      ).toBe(true),
+    );
+    expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    // 表头全选 + 两行各一个勾选框 + 批量条上的「全选本页」。
+    expect(screen.getAllByRole("checkbox").length).toBe(4);
+  });
+
+  it("行尾「⋯」里也有「批量选择」：入口两处，效果一致", async () => {
+    twoItems();
+    renderPanel();
+
+    await screen.findByText("external-a.txt");
+    const menu = await openMoreMenu();
+    fireEvent.click(within(menu).getByText(t("common.action.batchSelect")));
+
+    expect(await screen.findByRole("toolbar")).toBeInTheDocument();
+  });
+
+  it("批量删除：确认后逐条删（没有批量端点）并只刷新一次列表", async () => {
+    apiMocks.listExternalResumes
+      .mockResolvedValueOnce({
+        items: [
+          externalResume(),
+          externalResume({ id: 2, name: "second-a.txt", mime: "text/plain" }),
+        ],
+        total: 2,
+        page: 1,
+        page_size: 100,
+      })
+      .mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100 });
+    renderPanel();
+
+    await screen.findByText("external-a.txt");
+    const menu = await openMoreMenu();
+    fireEvent.click(within(menu).getByText(t("common.action.batchSelect")));
+    const checkboxes = await screen.findAllByRole("checkbox");
+    // 第一个是表头全选，后两个是数据行。
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(checkboxes[2]);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("common.batchBar.deleteSelected") }),
+    );
+    // 先确认一次（文案里带份数）——确认按钮是弹窗里最后那颗按钮（antd 会在两个汉字
+    // 之间插一个空格，所以按 role+name 匹配不可靠，直接取确认区最后一颗）。
+    expect(
+      (await screen.findAllByText(t("resumesPage.external.batchDelete.title", { count: 2 })))
+        .length,
+    ).toBeGreaterThan(0);
+    const confirmButtons = await waitFor(() => {
+      const buttons = document.querySelectorAll<HTMLButtonElement>(
+        ".ant-modal-confirm-btns button",
+      );
+      if (buttons.length === 0) throw new Error("confirm buttons not found");
+      return buttons;
+    });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => expect(apiMocks.deleteExternalResume).toHaveBeenCalledTimes(2));
+    expect(apiMocks.deleteExternalResume).toHaveBeenCalledWith(1);
+    expect(apiMocks.deleteExternalResume).toHaveBeenCalledWith(2);
+    // 逐条删完只重取一次列表（每条都刷会把 100 条翻十遍）。
+    await waitFor(() => expect(apiMocks.listExternalResumes).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByText(t("resumesPage.external.batchDelete.done", { count: 2 })),
+    ).toBeInTheDocument();
+  });
+});
+
+/**
+ * 关联岗位可点（整改 #4）。
+ *
+ * 三条分支：有关联 → 链到 `/jobs?job_id=N`；岗位被删（外键 `SET NULL`，`job_id` 为空）
+ * → 不渲染链接（否则是死链）；岗位名为空但 id 有值 → 文案回落 `#id`，链接照旧。
+ */
+describe("ExternalResumePanel · 关联岗位可点（#4）", () => {
+  function oneItem(overrides: Record<string, unknown>) {
+    apiMocks.listExternalResumes.mockResolvedValue({
+      items: [externalResume(overrides)],
+      total: 1,
+      page: 1,
+      page_size: 100,
+    });
+  }
+
+  it("有关联岗位时点岗位名跳到岗位详情", async () => {
+    oneItem({ job_id: 7, job_title: "Backend Engineer" });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Backend Engineer" }));
+
+    expect(navigateMock).toHaveBeenCalledWith("/jobs?job_id=7");
+  });
+
+  it("岗位已删（job_id 为空）不给链接，只显示破折号", async () => {
+    oneItem({ job_id: null, job_title: "" });
+    renderPanel();
+
+    await screen.findByText("external-a.txt");
+    // 岗位列不出现任何可点的东西——死链比"没有链接"更糟。
+    expect(screen.queryByRole("button", { name: "#7" })).toBeNull();
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+
+  it("岗位名为空但 id 有值：纯文本 #id + 已删除提示，不再给死链（#39b）", async () => {
+    oneItem({ job_id: 9, job_title: "" });
+    renderPanel();
+
+    await screen.findByText("external-a.txt");
+    expect(screen.getByText("#9")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "#9" })).toBeNull();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ExternalResumePanel · 排序写回 URL（R9-3）", () => {
+  function oneItem() {
+    apiMocks.listExternalResumes.mockResolvedValue({
+      items: [externalResume()],
+      total: 1,
+      page: 1,
+      page_size: 20,
+    });
+  }
+
+  it("URL 上的 sort/order 被下推给接口（刷新后顺序保持）", async () => {
+    oneItem();
+    renderPanel("card", "/?sort=job_title&order=asc");
+
+    await waitFor(() =>
+      expect(apiMocks.listExternalResumes).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: "job_title", order: "asc" }),
+      ),
+    );
+  });
+
+  it("点「文件」列头把 sort/order 写回 URL 并重取", async () => {
+    oneItem();
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AntdApp>
+          <ExternalResumePanel />
+          <LocationProbe />
+        </AntdApp>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("columnheader", {
+        name: new RegExp(t("resumesPage.external.column.file")),
+      }),
+    );
+
+    await waitFor(() =>
+      expect(apiMocks.listExternalResumes).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: "name", order: "asc" }),
+      ),
+    );
+    const search = screen.getByTestId("location").textContent ?? "";
+    expect(search).toContain("sort=name");
+    expect(search).toContain("order=asc");
+  });
+
+  it("URL 上的非法排序回落默认，不发出去换 422", async () => {
+    oneItem();
+    renderPanel("card", "/?sort=drop%20table&order=asc");
+
+    await waitFor(() =>
+      expect(apiMocks.listExternalResumes).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: "created_at", order: "desc" }),
+      ),
+    );
   });
 });

@@ -34,10 +34,6 @@ const apiMocks = vi.hoisted(() => ({
   parseTracks: vi.fn(),
   applyTracks: vi.fn(),
   exportTracks: vi.fn(),
-  getProbeSettings: vi.fn(),
-  probeTracks: vi.fn(),
-  probeDaily: vi.fn(),
-  saveProbeSettings: vi.fn(),
 }));
 
 vi.mock("../api/tracker", () => apiMocks);
@@ -240,7 +236,9 @@ describe("TrackerPage", () => {
     renderPage();
     await screen.findByText("示例科技");
 
-    fireEvent.click(screen.getByRole("button", { name: /面试/ }));
+    // 漏斗步骤的可见名含百分比（「面试中 1 0%」），状态胶囊的无障碍名也含「面试中」
+    // （WCAG 2.5.3 要求）；用 /面试.*%/ 只挑漏斗那颗，不误中点进详情的状态按钮。
+    fireEvent.click(screen.getByRole("button", { name: /面试.*%/ }));
 
     // 列表与统计都带着同一套筛选重新拉取。
     await waitFor(() => {
@@ -270,7 +268,7 @@ describe("TrackerPage", () => {
     expect(await screen.findByText("公司-001")).toBeInTheDocument();
     expect(screen.queryByText("深层历史公司")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByTitle("2")[0]);
+    fireEvent.click(within(screen.getAllByTitle("2")[0]).getByText("2"));
 
     await waitFor(() => {
       expect(apiMocks.listTracksPage).toHaveBeenLastCalledWith({ status: "", keyword: "" }, 2, 20);
@@ -387,7 +385,7 @@ describe("TrackerPage", () => {
     await screen.findByText(/还没有进度记录/);
 
     // 先翻到第 2 页，再换筛选：页码必须归位，否则会拿着第 2 页去请求新筛选。
-    fireEvent.click(screen.getAllByTitle("2")[0]);
+    fireEvent.click(within(screen.getAllByTitle("2")[0]).getByText("2"));
     await waitFor(() => {
       expect(apiMocks.listTracksPage).toHaveBeenLastCalledWith({ status: "", keyword: "" }, 2, 20);
     });

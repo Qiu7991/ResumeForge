@@ -5,16 +5,18 @@
  */
 import { App as AntApp } from "antd";
 import dayjs from "dayjs";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import { REMINDER_KIND_LABEL_KEYS, REMINDER_STATUS_LABEL_KEYS } from "../../i18n/enum/reminder";
 import ReminderPanel from "./ReminderPanel";
+import { formatDateTime } from "../../utils/format";
 
 const apiMocks = vi.hoisted(() => ({
   listReminders: vi.fn(),
   createReminder: vi.fn(),
   updateReminder: vi.fn(),
+  snoozeReminder: vi.fn(),
   deleteReminder: vi.fn(),
 }));
 
@@ -62,7 +64,7 @@ function makeItem(overrides: Record<string, unknown> = {}) {
     title: "参加某司二面",
     remind_at: "2026-09-21T10:00:00",
     kind: "interview",
-    status: "pending",
+    status: "active",
     track_id: null,
     job_id: null,
     resume_id: null,
@@ -86,7 +88,11 @@ function renderPanel() {
 
 beforeEach(() => {
   apiMocks.listReminders.mockReset().mockResolvedValue(ITEMS);
-  apiMocks.updateReminder.mockReset().mockResolvedValue(undefined);
+  // PATCH 回显是 ReminderOut：服务层要用它的 status/remind_at 决定"已完成"还是"已排下一次"。
+  apiMocks.updateReminder.mockReset().mockResolvedValue(makeItem({ status: "archived" }));
+  apiMocks.snoozeReminder
+    .mockReset()
+    .mockResolvedValue(makeItem({ remind_at: "2026-09-21T11:00:00" }));
   apiMocks.deleteReminder.mockReset().mockResolvedValue(undefined);
   settingsMocks.getAgentTaskEvents.mockReset().mockResolvedValue({ enabled: true });
 });
@@ -97,12 +103,32 @@ afterEach(() => {
 });
 
 describe("ReminderPanel", () => {
+  it("工具栏分两行两组：视图切换与新建提醒同在一组（#20）", async () => {
+    renderPanel();
+    await screen.findByText(ITEM_TITLE);
+
+    const viewLabel = screen.getByText(t("reminder.view.list"));
+    const createLabel = screen.getByText(t("reminder.action.create"));
+    // 结构契约：视图切换与主操作必须同属「不可拆」的那一组。
+    expect(viewLabel.closest(".rf-reminder-toolbar-actions")).not.toBeNull();
+    expect(createLabel.closest(".rf-reminder-toolbar-actions")).not.toBeNull();
+    expect(document.querySelectorAll(".rf-reminder-toolbar > *")).toHaveLength(2);
+  });
+
+  it("面板内不再重复「日历提醒」标题（弹窗标题已有一份）（#20）", async () => {
+    renderPanel();
+    await screen.findByText(ITEM_TITLE);
+
+    // 卡片标题已删；若把 title 加回 Card，这条会立刻变红。
+    expect(screen.queryAllByText(t("reminder.card.title"))).toHaveLength(0);
+  });
+
   it("渲染提醒列表，带类型与状态标签", async () => {
     renderPanel();
 
     expect(await screen.findByText(ITEM_TITLE)).toBeInTheDocument();
     expect(screen.getByText(t(REMINDER_KIND_LABEL_KEYS.interview))).toBeInTheDocument();
-    expect(screen.getByText(t(REMINDER_STATUS_LABEL_KEYS.pending))).toBeInTheDocument();
+    expect(screen.getByText(t(REMINDER_STATUS_LABEL_KEYS.active))).toBeInTheDocument();
     expect(apiMocks.listReminders).toHaveBeenCalled();
   });
 
@@ -253,13 +279,13 @@ describe("ReminderPanel", () => {
     expect(screen.queryByText(t("reminder.hint.taskCardOn"))).toBeNull();
   });
 
-  it("逾期 pending 显示「已逾期 N 天」红标，已完成的不显示（T06）", async () => {
+  it("逾期待办显示「已逾期 N 天」红标，已结束的不显示（T06）", async () => {
     apiMocks.listReminders.mockResolvedValue([
       makeItem({ id: 1, title: "逾期待办", days_until: -1, urgency: "overdue" }),
       makeItem({
         id: 2,
         title: "已完成的历史",
-        status: "done",
+        status: "archived",
         days_until: -2,
         urgency: "overdue",
       }),
@@ -267,7 +293,8 @@ describe("ReminderPanel", () => {
     renderPanel();
 
     const tag = await screen.findByTestId("reminder-overdue-1");
-    expect(tag.textContent).toBe(t("reminderItem.tag.overdue", { days: 1 }));
+    // 逾期文案走共享的 reminderDueLabel（分钟/小时/天三档，#06）；无 overdue_minutes 时回落天档。
+    expect(tag.textContent).toBe(t("homePage.reminders.due.overdue", { days: 1 }));
     expect(screen.queryByTestId("reminder-overdue-2")).toBeNull();
   });
 
@@ -283,11 +310,59 @@ describe("ReminderPanel", () => {
 
     // 翻到第 2 页，再应用「已逾期」筛选：页码必须回到 1（否则逾期项在第 1 页看不到）。
     await screen.findByText(OVERDUE_TITLE);
-    fireEvent.click(screen.getByTitle("2"));
+    fireEvent.click(within(screen.getByTitle("2")).getByText("2"));
+    expect(screen.getByTitle("2")).toHaveClass("ant-pagination-item-active");
     fireEvent.mouseDown(screen.getByLabelText(t("reminder.filter.range.placeholder")));
     fireEvent.click(await screen.findByTitle(t("reminder.filter.range.overdue")));
 
     await waitFor(() => expect(screen.getByText(OVERDUE_TITLE)).toBeInTheDocument());
     expect(screen.queryByText(`${FUTURE_TITLE_PREFIX} 10`)).toBeNull();
+  });
+  // ===== CR-28：重复规则与稍后提醒 =====
+
+  it("「稍后」菜单将 1 小时后的绝对时刻提交给提醒接口", async () => {
+    renderPanel();
+    await screen.findByText(ITEM_TITLE);
+
+    fireEvent.click(screen.getByRole("button", { name: t("reminder.snooze.action") }));
+    const oneHour = await screen.findByText(t("reminder.snooze.oneHour"));
+    const beforeClick = Date.now();
+    fireEvent.click(oneHour);
+    const afterClick = Date.now();
+
+    expect(apiMocks.snoozeReminder).toHaveBeenCalledWith(1, { until: expect.any(String) });
+    const until = Date.parse(apiMocks.snoozeReminder.mock.calls[0][1].until);
+    expect(until).toBeGreaterThanOrEqual(beforeClick + 3_600_000);
+    expect(until).toBeLessThanOrEqual(afterClick + 3_600_000);
+  });
+
+  it("重复提醒标完成后提示下一次的时间（回显 status=active + 新 remind_at）", async () => {
+    apiMocks.updateReminder.mockResolvedValue(
+      makeItem({ status: "active", remind_at: "2026-09-28T10:00:00" }),
+    );
+    renderPanel();
+    await screen.findByText(ITEM_TITLE);
+
+    fireEvent.click(screen.getByRole("button", { name: /完成提醒 参加某司二面/ }));
+
+    expect(
+      await screen.findByText(
+        t("reminder.toast.doneNext", { time: formatDateTime("2026-09-28T10:00:00") }),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("新建时选「每周」才显示重复结束条件（不重复时那一行没有意义）", async () => {
+    renderPanel();
+    await screen.findByText(ITEM_TITLE);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(t("reminder.action.create")) }));
+
+    expect(screen.queryByText(t("reminder.field.recurrenceUntil"))).toBeNull();
+
+    // antd Select 的输入框带着 Form.Item 的 label，点它展开选项。
+    fireEvent.mouseDown(screen.getByLabelText(t("reminder.field.recurrence")));
+    fireEvent.click(await screen.findByTitle(t("reminder.recurrence.weekly")));
+
+    expect(await screen.findByText(t("reminder.field.recurrenceUntil"))).toBeInTheDocument();
   });
 });

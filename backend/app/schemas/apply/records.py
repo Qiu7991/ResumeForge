@@ -22,6 +22,10 @@ class ApplyRecordOut(BaseModel):
     job_title: str = ""
     company: str = ""
     resume_title: str = ""
+    # 这条记录用的是**外部简历原件**时指向那一份（T30）；与 ``resume_id`` 互斥，两者都空
+    # 表示当时没能解析出可用简历（记录里 ``resume_title`` 会如实说明）。
+    # 只用于展示「外部 · xxx.pdf」与取附件：附件不落副本，直接读 ``external_resume.file_id``。
+    external_resume_id: int | None = None
     greeting: str = ""
     status: TaskItemStatus = "pending"
     failure_category: str = ""
@@ -33,6 +37,13 @@ class ApplyRecordOut(BaseModel):
     failure_step: str = ""
     failure_target: str = ""
     failure_reason: str = ""
+    # T8 招呼语配图：空串 = 这次没试过（没选图 / 站点不支持 / 本地就拒了）。
+    # **与上面的失败三段码完全分开**：图片失败不是投递失败（文本已送达），
+    # 混进 failure_* 会让一条 status=success 的记录在"按失败筛选"里被筛出来。
+    # ``image_status``：sent / upload_failed / skipped；``image_target``：恒为 greeting_image。
+    image_status: str = ""
+    image_target: str = ""
+    image_detail: str = ""
     attempt: int = 0
     # 15B：这条记录对应的岗位，JD 在两次采集之间改过（**被动式**：下次采集时才更新）。
     # 记录行上的徽标只说"改过了"，before/after 由 ``GET /queue/{id}/jd-change`` 提供。
@@ -41,6 +52,13 @@ class ApplyRecordOut(BaseModel):
     # 记录表里没有这一列，服务层批量算好后传入；岗位不在队列里（已投完移出、手改过队列）
     # 时为空 —— 此时徽标仍显示，但点不开：抽屉端点只认队列条目 id，不许拿 job_id 去猜。
     queue_id: int | None = None
+    # #18：「更新进度」之后没有去处。这一行是否**已经**写进求职进度、写成了哪一条。
+    # 记录表里没有这一列，服务层按与 ``link_track`` 完全相同的查重键（先 job_id，再
+    # ``(company_key, title_key)`` 兜底）批量反查后传入。前端据此把按钮渲染成
+    # 「查看进度 ↗」（并深链到 ``/tracker?track=N``）；为 None = 还没写过。
+    # **必须与 :func:`services.apply.funnel.link_track` 的判定同源**：两边不一致就会
+    # 出现"列表说没写过、点一下却回 created=false"的矛盾。
+    track_id: int | None = None
     created_at: datetime
     finished_at: datetime | None = None
 

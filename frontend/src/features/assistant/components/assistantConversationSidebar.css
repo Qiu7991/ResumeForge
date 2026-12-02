@@ -1,0 +1,462 @@
+/* L-11：会话侧栏行距 / 段头 / 搜索 / 骨架 / 深色悬停卡。
+   放在组件旁而非全局 styles/：这一批选择器只服务侧栏，避免继续膨胀 modules-workspace.css。 */
+
+/* --- 行：36px、无分隔线；组内一级缩进 --- */
+.assistant-sidebar {
+  --assistant-conversation-row-height: 36px;
+  --assistant-conversation-group-height: 30px;
+}
+
+.assistant-sidebar .assistant-conversation-list .ant-listy-item {
+  min-height: 0;
+  padding: 0;
+  border-block-end: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.assistant-conversation-row {
+  height: var(--assistant-conversation-row-height);
+  padding: 0 6px;
+  border-radius: 7px;
+}
+
+/* 侧栏底色加深后，选中行必须"提亮"才分得出来：白卡 + 一层极淡的投影，
+   对应参考图里"灰色左栏 + 白色当前项"的层次。悬停则是半透明白，轻于选中。 */
+.assistant-conversation-row:hover {
+  background: color-mix(in srgb, var(--rf-surface) 60%, transparent);
+}
+
+.assistant-conversation-row.is-active {
+  background: var(--rf-surface);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 8%);
+}
+
+.assistant-conversation-row.is-active .assistant-conversation-title {
+  font-weight: 500;
+}
+
+.assistant-conversation-item {
+  display: flex;
+  align-items: center;
+  min-height: var(--assistant-conversation-row-height);
+}
+
+.assistant-sidebar .assistant-conversation-group-items {
+  padding-inline-start: 16px;
+}
+
+/* --- 右槽：默认时间 / 置顶收藏；悬停时让位给「⋯」 --- */
+.assistant-conversation-meta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+}
+
+.assistant-conversation-time {
+  color: var(--rf-text-tertiary);
+  font-size: 11.5px;
+}
+
+.assistant-conversation-list .listy-item-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.assistant-conversation-list .assistant-conversation-row:hover .listy-item-actions,
+.assistant-conversation-list
+  .assistant-conversation-row:has(.listy-item-actions:focus-within)
+  .listy-item-actions,
+.assistant-conversation-list .assistant-conversation-row.is-selecting .listy-item-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.assistant-conversation-list .assistant-conversation-row.is-selecting .listy-item-actions {
+  position: static;
+  justify-content: center;
+  min-width: 24px;
+  transform: none;
+}
+
+.assistant-conversation-list
+  .assistant-conversation-row:not(.is-selecting):hover
+  .assistant-conversation-meta,
+.assistant-conversation-list
+  .assistant-conversation-row:not(.is-selecting):has(.listy-item-actions:focus-within)
+  .assistant-conversation-meta {
+  visibility: hidden;
+}
+
+/* 生成中的绿点：右槽只呼吸，不加一行字。 */
+.assistant-conversation-streaming-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rf-success-text);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--rf-success-text) 45%, transparent);
+  animation: assistant-conversation-streaming-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes assistant-conversation-streaming-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.85);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--rf-success-text) 35%, transparent);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--rf-success-text) 0%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-conversation-streaming-dot {
+    animation: none;
+  }
+}
+
+/* --- 段头：11.5px 三级文字，高 26、左 padding 6 --- */
+.assistant-section-label {
+  color: var(--rf-text-tertiary);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.assistant-sidebar .assistant-group-section-head {
+  height: 26px;
+  padding-inline-start: 6px;
+}
+
+/* 「查看更多」在列表下方，与标题左对齐（不是在段头右侧）。 */
+.assistant-section-more {
+  /* 它是**动作**，不是区段标签：用品牌色 + 悬停底色，与「分组 / 最近」
+     那行 11.5px 三级灰的静态小标题明确区分（用户反馈"收起和分组长得太像"）。 */
+  height: 26px;
+  margin-top: 4px;
+  padding-inline: 6px;
+  border-radius: 7px;
+  color: var(--rf-brand);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.assistant-section-more:hover,
+.assistant-section-more:focus-visible {
+  color: var(--rf-brand);
+  background: color-mix(in srgb, var(--rf-brand) 8%, transparent);
+}
+
+/* --- 组头：30px；文件夹图标 15px；气泡/⋯ 悬停才出现 --- */
+.assistant-conversation-group-head {
+  gap: 4px;
+  height: var(--assistant-conversation-group-height);
+  padding-inline: 4px;
+  border-radius: 7px;
+}
+
+.assistant-conversation-group-head:hover,
+.assistant-conversation-group-head:focus-within {
+  background: var(--rf-fill-tertiary);
+}
+
+.assistant-conversation-group-toggle {
+  height: var(--assistant-conversation-group-height);
+  padding-inline: 4px;
+}
+
+/* #4 antd 文字按钮自带的 hover 底色只盖到组名，和整行淡底拼出一条分界线；
+   统一交给表头那一层，按钮本身始终透明。 */
+.assistant-conversation-group-head .assistant-conversation-group-toggle.ant-btn,
+.assistant-conversation-group-head .assistant-conversation-group-toggle.ant-btn:hover,
+.assistant-conversation-group-head .assistant-conversation-group-toggle.ant-btn:focus-visible,
+.assistant-conversation-group-head .assistant-conversation-group-toggle.ant-btn:active {
+  background: transparent;
+}
+
+.assistant-conversation-group-toggle .anticon {
+  font-size: 15px;
+}
+
+.assistant-group-tools {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.assistant-conversation-group-head:hover .assistant-group-tools,
+.assistant-conversation-group-head:has(.assistant-group-tools:focus-within) .assistant-group-tools {
+  opacity: 1;
+}
+
+.assistant-group-tool.ant-btn {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--rf-text-secondary);
+}
+
+.assistant-group-tool:hover {
+  color: var(--rf-info);
+}
+
+.assistant-conversation-group-empty .ant-btn-link {
+  height: auto;
+  padding-inline: 0;
+}
+
+/* --- 新对话 + 放大镜；打开后整行输入 ---
+   两层结构：外层 bar 负责横向排列与 8px 间距；内层 split（antd Space.Compact）
+   只包「主按钮 + 箭头块」，两者贴合成一个分体按钮。 */
+.assistant-new-conversation-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-new-conversation-split {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.assistant-new-conversation-bar .ant-btn-primary:not(.assistant-new-conversation-caret) {
+  flex: 1;
+  height: 36px;
+  border-radius: 8px 0 0 8px;
+  /* Space.Compact 给非末项压了 -1px，两段重叠会让 2px 底影叠成一条更深的竖线；
+     拼成一颗按钮后不需要重叠，归零。 */
+  margin-inline-end: 0;
+}
+
+.assistant-new-conversation-bar .ant-btn-primary:not(.assistant-new-conversation-caret) .anticon {
+  margin-inline-end: 6px;
+}
+
+/* 0,3,0 压过 antd 的 .ant-btn.ant-btn-icon-only（0,2,0）：否则宽高会被顶回 40。
+   箭头块也用 type="primary"，底色/阴影与深浅主题都交给 antd 派生，这里只留几何与透明左缝。 */
+.assistant-new-conversation-bar .assistant-new-conversation-caret.ant-btn {
+  flex: none;
+  width: 30px;
+  height: 36px;
+  padding: 0;
+  /* 保留 1px 宽度只为几何不变，颜色透明 → 不留缝也不画分隔线 */
+  border-left-color: transparent;
+  border-radius: 0 8px 8px 0;
+}
+
+/* antd 6 的 Space.Compact 默认在非首项 primary 按钮的 ::before 画 1px hover 色竖线，
+   去掉它才不会在两段之间出现 1px 接缝（Q2 实机复核）。 */
+.assistant-new-conversation-bar .assistant-new-conversation-caret.ant-btn::before {
+  display: none;
+}
+
+/* 分体按钮的相邻段跟随 antd primary 的悬停与按压色，保持接缝连续；附带 --rf-* 回退供静态守卫与兜底。 */
+.assistant-new-conversation-split:has(.ant-btn-primary:hover) .ant-btn-primary:not(:hover) {
+  background-color: var(
+    --ant-color-primary-hover,
+    color-mix(in srgb, var(--rf-brand-fill) 91%, var(--rf-on-brand))
+  );
+}
+
+.assistant-new-conversation-split:has(.ant-btn-primary:active) .ant-btn-primary:not(:active) {
+  background-color: var(--ant-color-primary-active, var(--rf-brand-fill));
+}
+
+.assistant-new-conversation-split .ant-btn:focus-visible {
+  outline: none;
+}
+
+/* 只有键盘焦点才画环。`:focus-within` 会把鼠标点击也算进来——用户点一下「新对话」
+   就出现一圈蓝边（2026-11-30 截图反馈），那不是键盘可达性，是噪声。 */
+.assistant-new-conversation-split:has(.ant-btn:focus-visible) {
+  border-radius: 8px;
+  box-shadow: 0 0 0 3px var(--rf-focus-ring);
+}
+
+.assistant-new-conversation-bar .assistant-sidebar-search-button.ant-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--rf-border);
+  border-radius: 8px;
+}
+
+.assistant-new-temporary {
+  min-width: 150px;
+}
+
+.assistant-new-temporary-hint {
+  margin-top: 2px;
+  color: var(--rf-text-tertiary);
+  font-size: 11px;
+}
+
+.assistant-conversation-search-line {
+  display: flex;
+  align-items: center;
+}
+
+/* --- 首次加载骨架：行高与真实行一致，数据回来后不跳 --- */
+.assistant-conversation-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assistant-conversation-skeleton-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--assistant-conversation-row-height);
+  padding: 0 8px;
+  border-radius: 8px;
+}
+
+.assistant-conversation-skeleton-row i,
+.assistant-conversation-skeleton-band i,
+.assistant-conversation-skeleton-group i {
+  display: block;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--rf-fill-tertiary);
+  animation: assistant-conversation-skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+.assistant-conversation-skeleton-band {
+  display: flex;
+  align-items: center;
+  height: var(--assistant-conversation-group-height);
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--rf-fill-tertiary);
+}
+
+.assistant-conversation-skeleton-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 0 16px;
+}
+
+.assistant-conversation-skeleton-group .assistant-conversation-skeleton-row {
+  padding-inline: 4px;
+}
+
+.assistant-conversation-skeleton-group .assistant-conversation-skeleton-group-head {
+  height: var(--assistant-conversation-group-height);
+}
+
+@keyframes assistant-conversation-skeleton-shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-conversation-skeleton i {
+    animation: none;
+  }
+}
+
+/* --- 深色悬停卡：286px、无操作按钮、不接收指针 ---
+   antd 6 的 Popover 内部容器是 .ant-popover-container / .ant-popover-content，
+   不再有 .ant-popover-inner；样式必须落在 container 上才生效。 */
+.assistant-conversation-info-popover .ant-popover-container {
+  box-sizing: border-box;
+  width: 286px;
+  max-width: 286px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #1f2430;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 32%);
+}
+
+.assistant-conversation-info-popover .ant-popover-arrow-content {
+  background: #1f2430;
+}
+
+.assistant-conversation-info-popover .ant-popover-container .ant-typography {
+  color: #cbd5e1;
+}
+
+.assistant-conversation-info-popover .ant-popover-container .ant-typography strong {
+  color: #f8fafc;
+}
+
+.assistant-conversation-info-popover .ant-popover-container .ant-tag {
+  color: #cbd5e1;
+  background: rgb(255 255 255 / 8%);
+  border-color: rgb(255 255 255 / 14%);
+}
+
+.assistant-conversation-info-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Same viewport limit for the two conversation menus. */
+.assistant-conversation-actions-menu {
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+}
+
+.assistant-conversation-actions-menu .ant-btn.ant-btn-sm {
+  height: 27px;
+  flex-shrink: 0;
+}
+
+.rf-row-context-menu .ant-dropdown-menu {
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+/* antd-override: Match the conversation popover layout on the portaled dropdown. */
+.assistant-conversation-context-menu .ant-dropdown-menu {
+  box-sizing: border-box;
+  width: 236px;
+  max-height: min(420px, 60vh);
+  padding: 12px;
+  border-radius: 10px;
+}
+
+.assistant-conversation-context-menu .ant-dropdown-menu .ant-dropdown-menu-item {
+  min-height: 27px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 27px;
+  white-space: nowrap;
+}
+
+.assistant-conversation-context-menu .ant-dropdown-menu .ant-dropdown-menu-item-icon {
+  margin-inline-end: 8px;
+}
+
+.assistant-conversation-context-menu .ant-dropdown-menu .ant-dropdown-menu-title-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-conversation-context-menu .ant-dropdown-menu .ant-dropdown-menu-item-divider {
+  margin-block: 2px;
+}

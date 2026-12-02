@@ -7,6 +7,7 @@
  */
 import { CheckOutlined, EditOutlined } from "@ant-design/icons";
 import { Button, Space, Tag } from "antd";
+import { Link } from "react-router-dom";
 import { t } from "../../i18n";
 import { reminderKindLabelKey, reminderStatusLabelKey } from "../../i18n/enum/reminder";
 import { useLocale } from "../../i18n/i18nContext";
@@ -20,6 +21,16 @@ interface Props {
   trackLabel: string | undefined;
   jobLabel: string | undefined;
   resumeLabel: string | undefined;
+  /**
+   * 关联简历的跳转地址（R14）：外部简历没有自己的路由，只能"打开外部简历列表 +
+   * `?resume=<id>`"，由列表页决定是否展开详情。不给 = 纯文本（查不到名字时的降级态）。
+   */
+  resumeHref?: string;
+  /**
+   * 「查看全部提醒」（整改 #18）：深链详情里唯一主动打开面板的入口。
+   * 列表内的详情抽屉不传——那里本来就在面板里，再给一个开面板的按钮没有意义。
+   */
+  onViewAll?: () => void;
   onMarkDone: () => void;
   onEdit: () => void;
   onClose: () => void;
@@ -30,6 +41,8 @@ export default function ReminderDetailDrawer({
   trackLabel,
   jobLabel,
   resumeLabel,
+  resumeHref,
+  onViewAll,
   onMarkDone,
   onEdit,
   onClose,
@@ -47,15 +60,7 @@ export default function ReminderDetailDrawer({
         detail && (
           <Space size={6} wrap>
             <Tag>{kindLabelKey ? t(kindLabelKey) : detail.kind}</Tag>
-            <Tag
-              color={
-                detail.status === "pending"
-                  ? "blue"
-                  : detail.status === "done"
-                    ? "green"
-                    : "default"
-              }
-            >
+            <Tag color={detail.status === "active" ? "blue" : "default"}>
               {statusLabelKey ? t(statusLabelKey) : detail.status}
             </Tag>
           </Space>
@@ -67,7 +72,16 @@ export default function ReminderDetailDrawer({
               { label: t("reminder.field.time"), value: formatDateTime(detail.remind_at) },
               { label: t("reminder.detail.track"), value: trackLabel },
               { label: t("reminder.detail.job"), value: jobLabel },
-              { label: t("reminder.detail.resume"), value: resumeLabel },
+              {
+                label: t("reminder.detail.resume"),
+                // 外部简历：点了只能落到列表页（+ `?resume=` 让列表有机会展开详情）。
+                value:
+                  resumeHref && resumeLabel ? (
+                    <Link to={resumeHref}>{resumeLabel}</Link>
+                  ) : (
+                    resumeLabel
+                  ),
+              },
               { label: t("reminder.detail.createdAt"), value: formatDateTime(detail.created_at) },
               { label: t("reminder.detail.updatedAt"), value: formatDateTime(detail.updated_at) },
             ]
@@ -81,7 +95,7 @@ export default function ReminderDetailDrawer({
       actions={
         detail && (
           <Space>
-            {detail.status === "pending" && (
+            {detail.status === "active" && (
               <Button icon={<CheckOutlined />} onClick={onMarkDone}>
                 {t("reminder.action.markDone")}
               </Button>
@@ -89,6 +103,11 @@ export default function ReminderDetailDrawer({
             <Button type="primary" icon={<EditOutlined />} onClick={onEdit}>
               {t("reminder.action.edit")}
             </Button>
+            {onViewAll && (
+              <Button type="link" onClick={onViewAll}>
+                {t("reminder.action.viewAll")}
+              </Button>
+            )}
           </Space>
         )
       }

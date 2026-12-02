@@ -249,12 +249,28 @@ const applyQueue = {
   "applyQueue.insights.fit.empty":
     "None of these items has a better-fitting Resume, so keeping them is fine.",
   "applyQueue.insights.fit.column.job": "Job",
-  "applyQueue.insights.fit.column.current": "Current Resume",
+  "applyQueue.insights.fit.column.current": "Now",
   "applyQueue.insights.fit.column.coverage": "Coverage",
-  "applyQueue.insights.fit.column.recommended": "Recommended Resume",
+  "applyQueue.insights.fit.column.recommended": "Suggested",
   "applyQueue.insights.fit.column.after": "After swap",
   "applyQueue.insights.fit.column.gain": "Gain",
   "applyQueue.insights.fit.column.action": "Action",
+  "applyQueue.insights.fit.intro":
+    "The Resume for each item below was picked automatically. We recalculated keyword coverage per job and suggest a version that fits better. Swapping only changes which Resume this item points to, never the Resume itself.",
+  "applyQueue.insights.fit.coverageHelpLabel": "What is keyword coverage?",
+  "applyQueue.insights.fit.coverageHelp":
+    "How much of the job description's keywords appear in this Resume",
+  "applyQueue.insights.fit.now.unspecified": "Not specified (auto-picked by default rules)",
+  "applyQueue.insights.fit.coverageLine": "Coverage {percent}%",
+  "applyQueue.insights.fit.coverageNone": "Coverage —",
+  "applyQueue.insights.fit.chip.new": "New assignment",
+  "applyQueue.insights.fit.chip.noChange": "No change needed",
+  "applyQueue.insights.fit.bestRow": "Already best",
+  "applyQueue.insights.fit.bestSub": "No higher coverage available",
+  "applyQueue.insights.fit.untitledResume": "Untitled Resume #{id}",
+  "applyQueue.insights.fit.summary": "{total} jobs · {swappable} to swap · {best} already best",
+  "applyQueue.insights.fit.cancel": "Cancel",
+  "applyQueue.insights.fit.swapAllCount": "Swap all ({count})",
   "applyQueue.insights.fit.coverage": "{percent}%",
   "applyQueue.insights.fit.gain": "+{gain}",
   "applyQueue.insights.fit.recommendInline":
@@ -303,6 +319,64 @@ const applyQueue = {
     "This record has no matching queue item, so there is no before/after to show.",
   "applyQueue.insights.jdChange.added": "Added",
   "applyQueue.insights.jdChange.removed": "Removed",
+
+  // ===== T8 greeting images =====
+  // Grouped by feature, not by page: "the image did not arrive" means the same thing in
+  // the queue, the records list and the settings tab, and two copies would drift apart.
+  "applyQueue.image.rowBadge": "{count} images",
+  "applyQueue.image.rowBadgeHint":
+    "This job sends these {count} images right after the greeting message.",
+  "applyQueue.image.rowAria": "{count} images attached",
+  "applyQueue.image.notDelivered": "Image not delivered",
+  "applyQueue.image.notDeliveredHint":
+    "The text greeting was delivered; the image was not sent. This does not change the application result.",
+  "applyQueue.image.editorLabel": "Images for this job",
+  "applyQueue.image.editorExtra":
+    "Leave empty to follow the default image in Apply settings. Pick images to send exactly these (up to {count}) instead of the default.",
+  "applyQueue.image.editorPlaceholder": "Follow the default image",
+  "applyQueue.image.editorOption": "{name} ({size})",
+  // CR-18: inline upload / delete for greeting images (shared by queue rows and settings).
+  "applyQueue.image.upload": "Upload image",
+  "applyQueue.image.uploaded": "Image uploaded",
+  "applyQueue.image.uploadedBatch": "Uploaded {count} images",
+  "applyQueue.image.uploadFailed": "Upload failed, try another image",
+  "applyQueue.image.uploadFailedNamed": "Could not upload {name}: {reason}",
+  "applyQueue.image.pasteHint": "You can also paste a screenshot (Ctrl+V)",
+  // Two gates before upload: format and size. A rejection must say which file and why;
+  // silently dropping it is the worst option.
+  "applyQueue.image.rejectNotImage":
+    "Not an image: {name} (only PNG, JPG, WebP and GIF are supported)",
+  "applyQueue.image.rejectTooLarge":
+    "Image {name} is {size}, over the {limit} limit. Compress it and try again.",
+  "applyQueue.image.rejectEmpty": "{name} is an empty file, try another one",
+  "applyQueue.image.unnamedFile": "Unnamed file",
+  "applyQueue.image.failedTray": "These did not upload. You can retry:",
+  "applyQueue.image.retry": "Retry",
+  "applyQueue.image.dismissFailure": "Dismiss",
+  "applyQueue.image.dismissFailureAria": "Stop retrying {name}",
+  "applyQueue.image.deleteAria": "Delete image {name}",
+  "applyQueue.image.deleted": "Image deleted",
+  "applyQueue.image.deleteFailed": "Could not delete image, try again",
+  "applyQueue.image.inUse": "In use",
+  // R21: "what this job sends" (thumbnails) is separated from the image library; x only removes.
+  "applyQueue.image.followDefault": "Follow the default image",
+  "applyQueue.image.addTile": "Choose images",
+  "applyQueue.image.addTileAria":
+    "Open the image library to pick images ({count} of {max} selected)",
+  "applyQueue.image.previewAria": "Preview {name}",
+  "applyQueue.image.removeAria": "Remove {name} from this job",
+  "applyQueue.image.removeOnly": "Removed from this job. The image is still in the library",
+  "applyQueue.image.removeOnlyHint":
+    "The x only drops the image from this job; the file stays in the image library.",
+  "applyQueue.image.library": "Image library",
+  "applyQueue.image.librarySummary": "{total} images · {count} selected",
+  "applyQueue.image.libraryEmpty": "The library is empty. Upload one first.",
+  "applyQueue.image.manageInSettings":
+    "Delete images in Apply settings, Greeting images. This picker only chooses what this job sends.",
+  "applyQueue.image.maxReached": "Limit of {count} images reached. Remove one first.",
+  "applyQueue.image.toggleAria": "Select {name} ({size})",
+  "applyQueue.image.lightboxHint": "Esc to close",
+  "applyQueue.image.lightboxClose": "Close preview",
 } as const;
 
 export default applyQueue;

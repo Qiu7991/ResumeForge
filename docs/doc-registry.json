@@ -12,7 +12,7 @@
       "status": "current",
       "note": "面向用户的主文档；改设置页分组、卡片位置、界面文案都要回来对一遍",
       "tier": "A",
-      "last_reviewed": "2026-11-17",
+      "last_reviewed": "2026-11-27",
       "pairs": [
         "frontend/src/features/settings/",
         "frontend/src/features/user-guide/",
@@ -377,6 +377,12 @@
       "note": "逐模板质量档案；评分与截图是 1.0.2 快照，页数已按 2.1.0 复核"
     },
     {
+      "path": "docs/pdf-to-docx-spike-2026-11-28.md",
+      "title": "PDF 外部简历「可重排副本」技术验证（#12）",
+      "status": "record",
+      "note": "一次性技术验证：blocks→DOCX 的文本/版面/性能结论与产品契约建议；不承诺保留原版式"
+    },
+    {
       "path": "docs/quality/tagged-pdf-research-d12.md",
       "title": "标签 PDF 能力研究（D12）",
       "status": "record",
@@ -561,6 +567,35 @@
       "title": "自研 AI 求职任务板（分支 feat/gongzuotong）",
       "status": "record",
       "note": "工作通二开历史设计方案、基线快照与阶段执行记录"
+    },
+    {
+      "path": "docs/api-reference.md",
+      "title": "HTTP API 参考（外部简历与简历引用）",
+      "status": "current",
+      "note": "本轮新增端点与字段的协议口径：收藏页读模型、投递 external_resume_id、文本级匹配、助手 resume_ref；这些接口再改要回来对一遍",
+      "tier": "A",
+      "last_reviewed": "2026-11-27",
+      "pairs": [
+        "backend/app/api/favorites.py",
+        "backend/app/schemas/apply/queue.py",
+        "backend/app/schemas/assistant.py",
+        "backend/app/schemas/job_match_text.py",
+        "frontend/src/types/resumeRef.ts"
+      ]
+    },
+    {
+      "path": "docs/external-resume.md",
+      "title": "外部简历：能用在哪些页面",
+      "status": "current",
+      "note": "外部简历的唯一说明书：上传/改字/历史版本/收藏，以及它参与进度、投递、匹配、面试、助手与统计的边界",
+      "tier": "A",
+      "last_reviewed": "2026-11-27",
+      "pairs": [
+        "backend/app/services/external_resume_edit.py",
+        "frontend/src/pages/resumes/ExternalResumePanel.tsx",
+        "frontend/src/features/apply/queue/QueueItemEditor.tsx",
+        "frontend/src/hooks/useResumeRefSelect.tsx"
+      ]
     }
   ],
   "archived": [

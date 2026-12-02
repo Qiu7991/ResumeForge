@@ -32,6 +32,9 @@ MAX_TRACK_NOTE_CHARS = 4_000
 MAX_TRACK_EVIDENCE_CHARS = 500
 MAX_TRACK_NEXT_ACTION_CHARS = 255
 MAX_TRACK_DATE_CHARS = 16
+# 关联链接上限：与 ``application_track.link`` 的列宽逐字一致（String(2048)）。
+# 长于一行的真实链接很少见，但带一串 UTM 参数的内推链接能轻松到 400+，512 会误伤。
+MAX_TRACK_LINK_CHARS = 2048
 # 列表响应的 note / evidence 是**预览**而非全文：超出截断加省略号，全文走详情
 # 接口 GET /api/tracker/{id}（前端编辑表单打开时预取）。列表一次拖几十条，
 # note 上限 4000 字，不截断的话求职看板的主读路径要白拖几百 KB。
@@ -144,9 +147,18 @@ class TrackCreate(TrackRecordIn):
 
     job_id: int | None = Field(default=None, ge=1)
     resume_id: int | None = Field(default=None, ge=1)
+    # 外部简历（T6）：用户在别处生成的原件。与 ``resume_id`` 互斥——一份进度记录的
+    # "使用的简历"只能是一份，两个都非空说明调用方把两次选择叠在一起了。
+    # 两张表 id 会撞号（``resume_record`` 与 ``external_resume`` 各从 1 开始），
+    # 所以前端值域是复合串 ``internal:3`` / ``external:3``，落到这里才拆回两个字段。
+    external_resume_id: int | None = Field(default=None, ge=1)
     # 投递渠道（RF-18）：用户自选"这份工作从哪来的"，默认未知。
     # 与 source（记录来源）是两个维度；未知是合法取值，不替用户编一个渠道。
     channel: str = Field(default="unknown", max_length=24)
+    # 关联链接（替代已删除的「状态回读」）：用户在这一条上自己填的入口地址，
+    # 例如招聘页 / 网申页 / 面试通知里的会议链接。空串 = 没填。
+    # 校验与岗位的「投递链接」同一份实现（``schemas.common.validate_http_url``）。
+    link: str = Field(default="", max_length=MAX_TRACK_LINK_CHARS)
 
     @field_validator("channel")
     @classmethod
@@ -158,9 +170,71 @@ class TrackCreate(TrackRecordIn):
             raise ValueError(f"未知的投递渠道「{cleaned}」")
         return cleaned
 
+    @field_validator("link")
+    @classmethod
+    def link_must_be_http(cls, value: str) -> str:
+        """只放行 http/https 且有 host 的地址；`javascript:` / `file:` 一律拒。
+
+        这条校验是**安全边界**而不是格式洁癖：``link`` 会被渲染成
+        ``<a href target="_blank">``，放行 ``javascript:`` 等于把用户输入变成可执行脚本。
+        """
+        from .common import validate_http_url
+
+        return validate_http_url(value, "关联链接")
+
+    @model_validator(mode="after")
+    def resume_links_are_exclusive(self) -> TrackCreate:
+        """内部简历与外部简历**不能同时关联**（T6）。
+
+        为什么用 422 而不是"后一个覆盖前一个"：两个字段同时非空只可能来自调用方
+        把它们各自的两次选择叠在一个 payload 里（例如前端漏清另一侧）。静默挑一个
+        会让界面显示 A、库里存 B，而这条记录的用途正是"这一版投给了谁"——猜错的
+        代价比一次明确的报错大得多。
+
+        清空关联不算冲突：两个都为 ``None`` 合法（"没记"就是没记），此时后端**保留**
+        ``resume_title`` 标题快照（见 ``services/tracker._freeze_linked_resume``）。
+        """
+        if self.resume_id is not None and self.external_resume_id is not None:
+            raise ValueError("使用的简历只能关联一份：内部简历与外部简历不能同时选，请取消其中一个")
+        return self
+
 
 class TrackUpdate(TrackCreate):
     """PUT 语义：整体替换一条进度。"""
+
+
+class TrackStatusPatch(BaseModel):
+    """``PATCH /api/tracker/{id}/status`` 的请求体（整改 #15）。
+
+    只带"要改成哪个状态"（和可选的状态日期）。为什么不复用 ``TrackUpdate``：
+    那是**整份替换**，要求 job_id/resume_id/channel/link/applied_at 全量回传——
+    状态胶囊点一下就要带上整条记录，既容易撞上"内外简历互斥"校验，也会用本地旧快照
+    覆盖别人刚改的字段。这里只碰 ``status``（+ 可选 ``status_date``）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str = Field(max_length=24)
+    # 空串 = 不改该字段（与 ``TrackCreate.status_date`` 同一套语义，同一个校验器）。
+    status_date: str = Field(default="", max_length=MAX_TRACK_DATE_CHARS)
+
+    @field_validator("status")
+    @classmethod
+    def status_must_be_known(cls, value: str) -> str:
+        from ..vocabulary.tracker import STATUSES
+
+        cleaned = (value or "").strip()
+        if cleaned not in STATUSES:
+            raise ValueError(f"未知的进度状态「{cleaned}」")
+        return cleaned
+
+    @field_validator("status_date")
+    @classmethod
+    def date_must_be_real(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not _is_date_or_empty(cleaned):
+            raise ValueError("日期要写成 2026-09-18 这样的真实日期，或留空")
+        return cleaned
 
 
 class TrackOut(TrackCreate):
@@ -173,6 +247,15 @@ class TrackOut(TrackCreate):
     resume_title: str = ""
     created_at: datetime
     updated_at: datetime
+    # CR-19：最近一次「已联系」跟进决策的时刻（naive UTC）；没联系过为 None。
+    # 只读派生字段：由接口层按 ``application_follow_up`` 批查询补齐，不在请求模型里。
+    latest_followup: datetime | None = None
+    # 岗位深链（整改 #7）：这一行"点岗位名能去哪"的岗位 id。
+    # **只读派生**：``job_id`` 有值时就是它（且岗位未删），否则按"同公司 + 岗位名相等
+    # 或为进度标题前缀"求**唯一命中**（见 ``services/tracker_job_link.py``）。
+    # 不进 ``TrackCreate``/``TrackUpdate``：它是展示层算出来的，写回去就变成一次
+    # 用户无法撤销的猜测性关联。
+    job_link_id: int | None = None
 
 
 class TrackCreateOut(TrackOut):
@@ -283,64 +366,10 @@ class TrackApplyOut(BaseModel):
     unchanged: int
 
 
-# ===== 申请状态回读（R-15 C）=====
-
-
-class TrackProbeItem(BaseModel):
-    """一条记录的回读结果。`outcome` 四值：changed / unchanged / skipped / failed。"""
-
-    track_id: int
-    company: str
-    title: str
-    url: str = ""
-    platform: str = ""
-    outcome: str
-    before: str
-    before_label: str
-    after: str
-    after_label: str
-    note: str = ""
-
-
-class TrackProbeOut(BaseModel):
-    items: list[TrackProbeItem]
-    changed: int = 0
-    unchanged: int = 0
-    skipped: int = 0
-    failed: int = 0
-    #: 本次是否真的执行了（`/probe/daily` 在未到期时返回 `skipped=False`+`due=False`）。
-    ran: bool = True
-    due: bool = True
-
-
-class TrackProbeSettingsOut(BaseModel):
-    enabled: bool = False
-    has_cookie: bool = False
-    last_run: str = ""
-    due: bool = False
-    interval_hours: int
-    #: 常用的投递记录页（空串 = 没配）。
-    page_url: str = ""
-
-
-class TrackProbeSettingsIn(BaseModel):
-    """只改传了的字段：省略 = 不动；`cookie` / `page_url` 传空串 = 清除。"""
-
-    enabled: bool | None = None
-    cookie: str | None = Field(default=None, max_length=8192)
-    page_url: str | None = Field(default=None, max_length=2048)
-
-
-class TrackProbeRequest(BaseModel):
-    track_ids: list[int] = Field(default_factory=list)
-    limit: int = Field(default=8, ge=1, le=50)
-
-
-class TrackProbePageRequest(BaseModel):
-    """一次读整个投递记录页。`url` 必填——它就是用户提供的那个状态页。"""
-
-    url: str = Field(min_length=8, max_length=2048)
-    track_ids: list[int] = Field(default_factory=list)
+# ===== 申请状态回读（R-15 C）已整条移除 =====
+# 原先这里有 5 个 probe schema（条目 / 结果 / 设置 in&out / 两种请求）。回读功能连同
+# ``tracker.probe.*`` 设置与门户 Cookie 一起删除，改为记录自带「关联链接」（见下方
+# ``TrackCreate.link``）。要恢复请参考 git 历史，不要在这里留半套 schema。
 
 
 __all__ = [
@@ -354,14 +383,9 @@ __all__ = [
     "TrackMergePreview",
     "TrackOut",
     "TrackParseOut",
-    "TrackProbeItem",
-    "TrackProbeOut",
-    "TrackProbeRequest",
-    "TrackProbeSettingsIn",
-    "TrackProbePageRequest",
-    "TrackProbeSettingsOut",
     "TrackParseRequest",
     "TrackRecordIn",
     "TrackStatsOut",
+    "TrackStatusPatch",
     "TrackUpdate",
 ]

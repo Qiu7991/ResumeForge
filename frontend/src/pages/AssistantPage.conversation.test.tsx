@@ -130,7 +130,7 @@ afterEach(() => {
 });
 
 describe("AssistantPage", () => {
-  it("offers pinned and favorite filters and conversation actions", async () => {
+  it("把行菜单的「置顶对话」接到接口上", async () => {
     renderPage();
 
     await screen.findByRole("button", { name: "会话一" });
@@ -146,9 +146,10 @@ describe("AssistantPage", () => {
     await waitFor(() =>
       expect(apiMocks.updateAssistantConversation).toHaveBeenCalledWith(1, { pinned: true }),
     );
-    expect(screen.getByRole("radio", { name: "全部" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "收藏" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "已归档" })).toBeInTheDocument();
+    // 原用例在这里还断言了「全部 / 收藏 / 已归档」三个筛选单选。那一整组已随侧栏改版下线
+    // （对应文案键也已清理），所以只保留"动作真的接到了接口上 + 会话行照常还在"这两条；
+    // 收藏动作由 AssistantPage.test.tsx 的「助手侧栏收藏动作」覆盖。
+    expect(screen.getByRole("button", { name: "会话二" })).toBeInTheDocument();
   });
 
   it("offers starter prompts for an empty conversation", async () => {
@@ -157,7 +158,7 @@ describe("AssistantPage", () => {
     expect(await screen.findByText("你好，我是投投")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "查找招聘信息" }));
 
-    expect(screen.getByPlaceholderText("输入求职、岗位、简历或项目经历相关问题")).toHaveValue(
+    expect(screen.getByPlaceholderText(/输入求职、岗位、简历或项目经历相关问题/)).toHaveValue(
       "请帮我查找与目标方向相关的招聘信息，并优先给出官网链接。",
     );
     // 开关文案是「允许联网」（许可，不是每次搜索这个动作）
@@ -228,7 +229,7 @@ describe("AssistantPage", () => {
     renderPage();
     await openFirstConversation();
     expect(await screen.findByText("已加载的回复")).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText("输入求职、岗位、简历或项目经历相关问题"), {
+    fireEvent.change(screen.getByPlaceholderText(/输入求职、岗位、简历或项目经历相关问题/), {
       target: { value: "继续分析" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
@@ -269,8 +270,7 @@ describe("AssistantPage", () => {
     renderPage();
     await openFirstConversation();
     expect(await screen.findByText("消息3")).toBeInTheDocument();
-    // 总条数如实展示；「加载更早」按钮出现。
-    expect(screen.getByText("共 3 条消息")).toBeInTheDocument();
+    expect(screen.queryByText("共 3 条消息")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /加载更早/ }));
 
     // 取 detail 窗口最旧一条之前的消息（before_id=3），加载中不重复发请求。
@@ -279,11 +279,13 @@ describe("AssistantPage", () => {
     );
     expect(await screen.findByText("消息1")).toBeInTheDocument();
     expect(screen.getByText("消息2")).toBeInTheDocument();
-    // has_earlier 变 false：按钮消失，总条数仍在。
+    // 加载完更早的消息后，移除整个分页栏。
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /加载更早/ })).not.toBeInTheDocument(),
     );
-    expect(screen.getByText("共 3 条消息")).toBeInTheDocument();
+    expect(document.querySelector(".assistant-messages-head")).not.toBeInTheDocument();
+    expect(screen.queryByText("共 3 条消息")).not.toBeInTheDocument();
+    expect(document.querySelector(".assistant-message-author")).not.toBeInTheDocument();
   });
 
   it("positions a loaded conversation at the latest message without smooth scrolling", async () => {
@@ -385,13 +387,20 @@ describe("AssistantPage", () => {
     );
 
     renderPage();
-    fireEvent.change(screen.getByPlaceholderText("输入求职、岗位、简历或项目经历相关问题"), {
+    fireEvent.change(screen.getByPlaceholderText(/输入求职、岗位、简历或项目经历相关问题/), {
       target: { value: "看看这个岗位" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
 
     // 这条消息还没写进服务端，没有 created_at；但"什么时候发的"此时就该看得见。
     await screen.findByText("看看这个岗位");
+    await waitFor(() => {
+      const reply = document.querySelector(
+        ".assistant-message--assistant .assistant-message-body p",
+      );
+      expect(reply).toHaveTextContent("正在分析");
+    });
+    expect(document.querySelector(".assistant-message-author")).not.toBeInTheDocument();
     const stamp = await waitFor(() => {
       const node = document.querySelector(".assistant-message--user .assistant-message-time");
       if (!node) throw new Error("正在发送的气泡没有时间标记");

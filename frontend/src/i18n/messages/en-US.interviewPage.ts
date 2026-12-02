@@ -95,6 +95,7 @@ const interviewPage = {
   "interviewPage.setup.resumeRequired": "Select the related resume",
   "interviewPage.setup.scopeHint":
     "The interviewer only sees the two materials you picked; nothing else enters the interview.",
+  "interviewPage.setup.scopeHintAria": "Job material details",
   "interviewPage.setup.typeLabel": "Interview type",
   "interviewPage.setup.difficultyLabel": "Difficulty",
   "interviewPage.setup.styleLabel": "Interviewer style",
@@ -108,6 +109,7 @@ const interviewPage = {
   "interviewPage.setup.roundsRequired": "Rounds must be between 3 and 12",
   "interviewPage.setup.roundsExtra":
     "Auto lets the interviewer decide when to wrap up; Set rounds runs exactly the number you pick (3-12).",
+  "interviewPage.setup.roundsHintAria": "Rounds details",
   "interviewPage.setup.focusLabel": "Focus areas (optional)",
   "interviewPage.setup.focusExtra": "e.g. user growth, cross-team collaboration, cost control",
   "interviewPage.setup.focusPlaceholder": "Leave blank for general questions for this type",
@@ -197,7 +199,12 @@ const interviewPage = {
   // External resumes without text are disabled in the dropdown (plan 25C).
   "interviewPage.setup.resumeNoTextBadge": "no text",
   "interviewPage.setup.resumeNoText":
-    "No text could be extracted from this resume - upload the original file",
+    "No text was extracted here (usually a scan), so it cannot be used for an interview: open it in the resume center, run a text check or add the text, then pick it again",
+  // Same reason, but always visible: a disabled option only explains itself on hover, and
+  // "why is this one greyed out" is what every scanned file hits.
+  "interviewPage.setup.resumeNoTextHelp":
+    "Greyed-out resumes have no body text (usually scans): run a text check or add the text in the resume center, and they become usable for mock interviews.",
+  "interviewPage.setup.resumeNoTextAria": "Resume material details",
   // Job link is a label only, never a filter (plan 25D).
   "interviewPage.setup.resumeJobTag": "linked to this job",
   // "Current material": after picking an external resume the select is empty (the text lives

@@ -24,6 +24,8 @@ const storageStats = {
   "storageStats.refresh.aria": "刷新存储占用",
   /** 读取统计失败的兜底文案（后端给了 message 就用后端的）。 */
   "storageStats.loadFailed": "读取存储占用失败",
+  /** 展开分类后正在拉取细分条目。 */
+  "storageStats.loading": "读取中…",
   /** 数据目录总计说明：`{size}` 是体积、`{count}` 是文件数。 */
   "storageStats.summary":
     "数据目录共占用 {size}（{count} 个文件）。这里只显示体积，不会读取或改动任何文件内容；占用大的目录（如投递浏览器的用户目录）属于正常现象。",
@@ -107,6 +109,24 @@ const storageStats = {
   "storageStats.cleanupCategory.backup-trash": "备份回收目录",
   "storageStats.cleanupCategory.auto-backups": "自动备份",
   "storageStats.cleanupCategory.logs": "运行日志",
+
+  // #19 细分条目与新删除链路：行内展开、勾选移入清理区、浏览器清缓存、未分类只读。
+  "storageStats.breakdown.empty": "该分类下还没有条目",
+  "storageStats.breakdown.cacheSegment": "缓存",
+  "storageStats.breakdown.profileSegment": "登录数据",
+  "storageStats.action.clearCache": "清缓存",
+  /** 展开分项条目列表的按钮无障碍名。 */
+  "storageStats.action.expand": "展开分类条目",
+  "storageStats.action.moveToTrash": "移入清理区",
+  "storageStats.action.purgeTrash": "清空清理区",
+  "storageStats.confirm.move.title": "移入清理区？",
+  "storageStats.confirm.move.body":
+    "选中的 {count} 个条目会移到本地清理区，可在清理区找回，不会彻底删除。",
+  "storageStats.confirm.purge.title": "清空清理区？",
+  "storageStats.confirm.purge.body": "清理区里的条目将被彻底删除，无法恢复。",
+  "storageStats.move.done": "已移入清理区 {count} 个",
+  "storageStats.purge.done": "清理区已清空",
+  "storageStats.cache.busy": "请先关闭浏览器",
 } as const;
 
 export default storageStats;

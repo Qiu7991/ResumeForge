@@ -9,6 +9,14 @@ export interface ApplyQueueItem {
   job_title: string;
   company: string;
   resume_id: number | null;
+  /**
+   * 这条岗位改用**外部简历原件**投递时指向那一份（T30）；与 `resume_id` 互斥。
+   *
+   * 非空时 `resume_title` 是那份外部简历的名字，界面据此渲染「外部 · xxx.pdf」——
+   * 前缀由前端按语言加，后端只回显名字（否则快照里会混进一句会随语言变的话）。
+   * **可选**：旧响应没有，缺失与 `null` 同义（= 用内部简历 / 按默认规则解析）。
+   */
+  external_resume_id?: number | null;
   resume_title: string;
   greeting: string;
   /**
@@ -18,6 +26,17 @@ export interface ApplyQueueItem {
    * 文案当成已确认发出去。
    */
   greeting_confirmed?: boolean;
+  /**
+   * 招呼语附带图片（T8）：**只存引用**，即 `user_file.id` 列表，绝不是 data URL
+   * （一张截图 base64 进来就是 MB 级，队列列表会被撑爆）。
+   *
+   * 语义分两档，与 `greeting` 的「空 = 用默认」**故意不同**：
+   * - 空数组 = 这条岗位没单独指定图片 → 运行时退回全局 `apply.greeting_image_id`；
+   * - 保存时给空数组 = 用户显式清空（同样退回全局默认，因为"清空行内选择"就是这个意思）。
+   *
+   * **可选**：后端未升级时缺失，按空数组处理（判断写 `(item.image_ids ?? []).length`）。
+   */
+  image_ids?: number[];
   sort_order: number;
   status: QueueStatus;
   admission: AdmissionResult | null;
@@ -75,6 +94,8 @@ export interface ApplyQueueItem {
 export interface ApplyQueueAddItem {
   job_id: number;
   resume_id?: number | null;
+  /** 用外部简历原件投递（T30）；与 `resume_id` 互斥，同时给后端回 422。 */
+  external_resume_id?: number | null;
   greeting?: string;
   confirm_real_gap?: boolean;
   confirm_unanalyzed?: boolean;
@@ -135,6 +156,8 @@ export interface ApplyTaskItem {
   job_title: string;
   company: string;
   resume_id: number | null;
+  /** 用外部简历原件投递时指向那一份（T30）；`resume_title` 是它的名字快照。 */
+  external_resume_id?: number | null;
   resume_title: string;
   greeting: string;
   status: TaskItemStatus;
@@ -157,6 +180,12 @@ export interface ApplyRecord {
   job_id: number | null;
   job_title: string;
   company: string;
+  /**
+   * 这条记录用的是**外部简历原件**时指向那一份（T30）；`resume_title` 是当时的名字快照。
+   * 非空 → 界面渲染「外部 · xxx.pdf」；为空 → 内部简历 / 当时没解析出可用简历。
+   * **可选**：旧响应没有，缺失与 `null` 同义。
+   */
+  external_resume_id?: number | null;
   resume_title: string;
   greeting: string;
   status: TaskItemStatus;
@@ -171,6 +200,19 @@ export interface ApplyRecord {
   failure_step?: string;
   failure_target?: string;
   failure_reason?: string;
+  /**
+   * 招呼语配图的结果（T8）：`sent` / `upload_failed` / `skipped`，空串 = 这次没试过
+   * （没选图 / 站点不支持 / 图片在本地就被拒）。
+   *
+   * **与上面三段码完全分开**：图片失败不是投递失败（文本已送达）。混进 `failure_*`
+   * 会让一条 `status=success` 的记录出现在"按失败筛选"里。
+   * **可选**：旧响应没有，缺失按空串处理。
+   */
+  image_status?: string;
+  /** 图片失败挂在哪个环节：恒为 `greeting_image`（招呼语配图）。 */
+  image_target?: string;
+  /** 图片这一支的诊断（哪一步、为什么）：给用户照着做，不参与任何筛选。 */
+  image_detail?: string;
   attempt: number;
   /**
    * #15B 你投的这个岗位在你投之后被改过（被动式：只在下一次采集时才发现）。
@@ -186,6 +228,17 @@ export interface ApplyRecord {
    *   （猜错会看到别人岗位的 diff，比不给更糟）。
    */
   queue_id?: number | null;
+  /**
+   * #18 这条记录**已经**写进求职进度、写成了哪一条（后端按与 `link_track` 完全相同的
+   * 查重键批量反查后下发）。记录表里没有这一列，所以是只读派生字段。
+   *
+   * - 有值 → 按钮渲染「查看进度 ↗」并深链到 `/tracker?track=N`，**刷新后仍然如此**；
+   * - 空 / 缺失 → 渲染「更新进度」。
+   *
+   * 不用「本次点击成功过」这种内存状态驱动按钮：刷新一次就退回「更新进度」，
+   * 用户会再点一次（后端查重兜住，体验是空转）。
+   */
+  track_id?: number | null;
   created_at: string;
   finished_at: string | null;
 }

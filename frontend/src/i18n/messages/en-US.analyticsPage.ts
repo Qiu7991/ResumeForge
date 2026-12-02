@@ -130,9 +130,12 @@ const analyticsPage = {
   "analyticsPage.resume.unverifiedClaims": "Unconfirmed claims",
   "analyticsPage.resume.missingLink": "Applications not linked to a resume",
   "analyticsPage.resume.missingLinkAction":
-    "Linking is required to see resume performance; the entry form does not offer linking yet.",
+    "Linking is required to see resume performance; edit the record in Job Tracker to add the link.",
 
   // ===== Item 17 additions: channel conversion / durations / repeats / resume effect / goal+cost =====
+  "analyticsPage.rank.applications": "Applications",
+  "analyticsPage.rank.interviewRate": "Interview rate",
+  "analyticsPage.rank.name": "Name",
   "analyticsPage.channelConversion.title": "Channel conversion",
   "analyticsPage.channelConversion.description":
     "Groups by the application record's channel field: applications, interviews reached and offers per channel. Channels and referrals are **two separate systems** — the referral channel is a record field while the referral module is its own object, so never add them together.",
@@ -171,6 +174,16 @@ const analyticsPage = {
   "analyticsPage.resumeEffect.bias":
     "Linking itself has selection bias (people link a resume for the roles they care about); results with fewer than 5 samples are unreliable.",
   "analyticsPage.resumeEffect.empty": "No applications are linked to a resume yet",
+  "analyticsPage.resumeEffect.internalOnly": "Internal resumes only",
+  "analyticsPage.resumeEffect.kindExternal": "External",
+  "analyticsPage.resumeEffect.externalTitle": "External resumes",
+  "analyticsPage.resumeEffect.externalDescription":
+    "A separate count: external resumes live in another table (their ids collide with internal ones), so they are never merged into the ranking above and get no bars.",
+  "analyticsPage.resumeEffect.externalEmpty":
+    "No applications are linked to an external resume yet",
+  "analyticsPage.resumeLink.includesExternal": "Includes external resumes",
+  "analyticsPage.resumeLink.legend":
+    "Application and progress totals include external resumes: {internal} internal · {external} external · {none} unlinked",
   "analyticsPage.goal.title": "Goal and generation cost",
   "analyticsPage.goal.description":
     "The weekly goal counts only this week (Monday–Sunday) by application date; generation cost reports tokens and duration only — no money, because the local ledger has no price table.",

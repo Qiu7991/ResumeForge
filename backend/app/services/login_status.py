@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""「登录状态」面板的服务层：三处彼此隔离的登录态，统一检测 + 缓存 + 限流。
+"""「登录状态」面板的服务层：两处彼此隔离的登录态，统一检测 + 缓存 + 限流。
 
 ## 为什么要它
 
-三处登录态（投递浏览器 profile / 网申浏览器 profile / 门户 Cookie）各有独立的存储，
+两处登录态（投递浏览器 profile / 网申浏览器 profile）各有独立的存储，
 彼此完全隔离——"投递能登、网申没登"完全可能，而界面上此前**一处都查不了**。
-用户只会在真正撞上登录墙（回读 0 条、投递失败）时才知道哪一处掉了。
+用户只会在真正撞上登录墙（投递失败）时才知道哪一处掉了。
+
+## 为什么不再有「门户 Cookie」
+
+第三个来源 ``track_cookie`` 只服务于已被整条移除的「申请状态回读」：面板上那一行既没有
+配置入口（`/tracker/probe*` 全删了），也就无从检测。留着它等于给用户一行永远无法消除的
+红点。它的凭据由迁移 ``remove_tracker_probe_settings`` 一并清除（不可恢复，见 CHANGELOG）。
 
 ## 三条硬约束（少一条就会变成"更糟的体验"）
 
@@ -26,6 +32,21 @@
 发现"未登录"。现在的判据只有三态来源：登录页特征 / 独立「登录」CTA → `logged-out`；
 账号标记（退出登录 / 个人中心…）→ `ok`；其余 → `unknown`。**公开页的内容本身永远不给 `ok`。**
 `expired` 只保留读取（老数据仍显示「已失效」），探测器不再新写。
+
+## unknown 必须带原因（原条目 7 A1）
+
+`unknown` 的 `detail` 早先是空串，界面就只剩一句「无法判断」：用户既不知道**为什么**判不出来，
+也不知道下一步能做什么（他会反复重登、反复检测）。所以兜底分支必须给一句人话。
+文案要**中立到 Cookie 场景也成立**——``_judge`` 被 Cookie / 投递浏览器 / 网申站点三处复用，
+写成「公开岗位页…」在投递入口页与 Cookie 探针上都会讲不通，所以只说「页面没有账号标记」。
+
+## 账号备注（原条目 8 A1）
+
+每个 host 一行 `AppSetting` KV（`login_account.<host>`），**不建表、不迁移**；上限
+:data:`MAX_ACCOUNT_NOTE` 字符，空串 = 清除（删行，不存空值）。它是**用户手写的备注**，
+不是实时账号，文案一律叫「账号备注」；可能含邮箱 / 手机号，**不进日志**。
+存取实现连同 KV 原语一起在 :mod:`app.services.login_status_store`（行数预算），本模块
+只负责把它挂到"行"上——站点行各自带一条，「投递浏览器」行用它入口地址的 host。
 """
 
 from __future__ import annotations
@@ -41,10 +62,21 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
-from ..models.setting import AppSetting
-from . import track_probe
-from .track_portal import looks_like_login_page
-from .track_probe_settings import read_cookie, write_settings
+from .login_page import looks_like_login_page
+from .login_status_probe import open_apply_target, read_probe_state
+
+# KV 原语与账号备注的存取都在 `login_status_store`（拆开的理由是行数预算）。
+# 名字保留 `_read_setting` / `_write_setting` / `_now`：`login_status_sites` 与既有测试
+# 都按这些名字引用，别名会把一次纯搬迁变成跨文件改写。
+from .login_status_store import (
+    MAX_ACCOUNT_NOTE,
+    _now,
+    _read_setting,
+    _write_setting,
+    normalize_account_note,
+    read_account_note,
+    write_account_note,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -99,11 +131,14 @@ _LOGIN_CTA_TOKENS = frozenset(
     }
 )
 
-#: 三个来源。`id` 同时也是 KV 后缀与前端行标识；`browser=True` 的会真的拉起浏览器。
+#: 兜底分支的 detail（原条目 7 A1）：`unknown` 必须解释"为什么"，不能只回一个空串。
+#: 措辞**中立**——Cookie / 投递入口页 / 岗位页共用这一句，不假定页面是"公开岗位页"。
+UNKNOWN_NO_MARKER_DETAIL = "页面没有账号标记（公开页无法证明登录态）"
+
+#: 两个来源。`id` 同时也是 KV 后缀与前端行标识；`browser=True` 的会真的拉起浏览器。
 SOURCES: tuple[dict[str, Any], ...] = (
     {"id": "apply_browser", "browser": True, "label": "投递浏览器"},
     {"id": "webform_browser", "browser": True, "label": "网申浏览器"},
-    {"id": "track_cookie", "browser": False, "label": "门户 Cookie"},
 )
 
 SOURCE_IDS = tuple(item["id"] for item in SOURCES)
@@ -124,21 +159,16 @@ class LoginStatusBusy(RuntimeError):
         self.remaining = remaining
 
 
-def _read_setting(db: Session, key: str) -> str:
-    row = db.get(AppSetting, key)
-    return row.value if row is not None else ""
+def _host_of(url: str) -> str:
+    """URL → 小写 host。**唯一实现**：站点清单、受限页校验、账号备注的键都用它。
 
-
-def _write_setting(db: Session, key: str, value: str) -> None:
-    row = db.get(AppSetting, key)
-    if row is None:
-        db.add(AppSetting(key=key, value=value))
-    else:
-        row.value = value
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    放在这一层而不是 `login_status_sites`：后者已经 import 了本模块，
+    反向再来一次就是循环依赖。
+    """
+    try:
+        return (urlsplit(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def _status_key(source: str) -> str:
@@ -156,22 +186,13 @@ def source_ids() -> tuple[str, ...]:
 def _default_probe_url(db: Session, source: str) -> str:
     """按来源给默认探测地址（F12：它是"某个来源"的默认值，不是全局唯一入口）。
 
-    - `apply_browser` → 当前投递站点的入口页（不变）；
-    - `webform_browser` → 最近一次网申地址（填充记录与网址历史里更晚的那条）；
-    - `track_cookie` → 投递记录页（`track_probe_settings.page_url`）。
+    - `apply_browser` → 当前投递站点的入口页；
+    - `webform_browser` → 最近一次网申地址（填充记录与网址历史里更晚的那条）。
 
     取不到一律留空：空 URL 时检测直接落 `unknown` + 原因，而不是去猜一个站点。
     """
     if source == "webform_browser":
         return _latest_webform_url(db)
-    if source == "track_cookie":
-        try:
-            from .track_probe_settings import read_settings
-
-            return str(read_settings(db).page_url or "").strip()
-        except Exception:  # noqa: BLE001 - 配置读不出来不该让整个面板 500
-            logger.warning("login_status: cannot resolve track page url", exc_info=True)
-            return ""
     try:
         # 定义在 `apply/_site_browser.py`，**没有**从 `app.services.apply` 再导出——
         # 早先那句 `from .apply import default_entry_url` 会 ImportError，被下面的
@@ -222,7 +243,7 @@ def _parse_status_record(
     """一份状态 JSON → 对外结构（含"探测地址变了就作废"的失效判定）。
 
     F12 的旧缓存失效：记下当次探测地址，读取时不一致 → `unchecked`（detail 写原因）。
-    老数据（改动前写的 JSON）没有这个键：只重置 `webform_browser` / `track_cookie`，
+    老数据（改动前写的 JSON）没有这个键：只重置 `webform_browser`，
     `apply_browser` 不动——它的默认地址一直是同一套（投递站点入口），没必要清掉。
     """
     empty = {"status": "unchecked", "checked_at": "", "detail": ""}
@@ -256,7 +277,7 @@ def read_status(db: Session, source: str, *, probe: str | None = None) -> dict[s
     return _parse_status_record(
         _read_setting(db, _status_key(source)),
         current_probe_url=current,
-        reset_legacy=source in ("webform_browser", "track_cookie"),
+        reset_legacy=source == "webform_browser",
     )
 
 
@@ -323,6 +344,15 @@ def list_statuses(db: Session) -> list[dict[str, Any]]:
             row.update(_aggregate_sites(sites))
             row["sites"] = sites
             row["probe_url"] = site_probe_url(db)
+            # 汇总行没有"自己的"账号：备注是按 host 的，逐站点各自带着（见 `sites`）。
+            # 在这里挂一条会让人以为整行共用一个账号。
+            row["host"] = ""
+            row["account"] = ""
+        else:
+            # 投递浏览器行只知道一个入口 host（如 app.mokahr.com / www.zhipin.com）；
+            # 拿到了就用同一条备注（原条目 8 A1 第 2 条）。
+            row["host"] = _host_of(row["probe_url"])
+            row["account"] = read_account_note(db, row["host"])
         items.append(row)
     return items
 
@@ -345,6 +375,11 @@ def reset_cooldowns() -> None:
         _cooldowns.clear()
 
 
+def allow_recheck(source: str) -> None:
+    with _cooldown_lock:
+        _cooldowns.pop(source, None)
+
+
 def _has_login_cta(text: str) -> bool:
     """页面上是否有一个**独立的**「登录」入口（按钮 / 链接，整行只有它）。
 
@@ -365,6 +400,10 @@ def _judge(
 
     顺序固定，`ok` 只能来自账号标记（受限页可访问由 `login_status_sites` 另行给出）：
     公开页即使正文完整、看起来一切正常，也只能是 `unknown`——"没看到登录墙"对公开页恒真。
+
+    兜底（"其余"）**必须带原因**：空 detail 会让界面只剩「无法判断」，用户既不知道为什么
+    也做不了下一步。文案刻意不说"公开岗位页"——同一个函数也在 Cookie 探针上跑，
+    那里只有"页面"这个概念。
     """
     body = str(text or "")
     path = urlsplit(href).path if href else ""
@@ -382,43 +421,32 @@ def _judge(
         return "logged-out", "页面显示登录入口"
     if len(body.strip()) < 20:
         return "unknown", "页面内容过少，无法判断"
-    return "unknown", ""
+    return "unknown", UNKNOWN_NO_MARKER_DETAIL
 
 
-def _probe_cookie(db: Session, url: str | None = None) -> tuple[LoginStatusValue, str]:
-    cookie = read_cookie(db)
-    if not cookie:
-        # **不是 expired**：从没配过和配了但失效是两件事。
-        return "unchecked", "未配置 Cookie"
-    target = probe_url(db, "track_cookie") if url is None else url
-    if not target:
-        return "unknown", "没有可用的探测地址"
-    result = track_probe._read_page(db, target, cookie, None)  # noqa: SLF001 - 复用 SSRF 逐跳校验
-    if isinstance(result, str):
-        return "unknown", result
-    text, final_url = result
-    return _judge(text, href=str(final_url or ""))
+def judge_probe_state(state: dict[str, Any]) -> tuple[LoginStatusValue, str]:
+    return _judge(
+        str(state.get("text") or ""),
+        href=str(state.get("href") or ""),
+        has_password=bool(state.get("hasPassword")),
+    )
 
 
 def _probe_browser(db: Session, source: str, url: str) -> tuple[LoginStatusValue, str]:
     if not url:
         return "unknown", "没有可用的探测地址"
+    if source == "webform_browser":
+        from .login_status_sites import _probe_webform_site
+
+        return _probe_webform_site(db, url)
     try:
-        if source == "webform_browser":
-            from .webform import browser as webform_browser
-
-            manager = webform_browser.get_browser_manager(db)
-        else:
-            from .apply import get_browser_manager
-
-            manager = get_browser_manager(db)
-        manager.start(url)
-        client = manager.client()
-        client.navigate(url)
-        text = client.evaluate("(document.body && document.body.innerText) || ''")
+        with open_apply_target(db, url) as client:
+            state = read_probe_state(
+                client, url, has_evidence=lambda state: judge_probe_state(state)[0] != "unknown"
+            )
     except Exception as error:  # noqa: BLE001 - 起不来就是"无法判断"，不是"已失效"
         return "unknown", f"浏览器没能打开探测页（{type(error).__name__}）"
-    return _judge(str(text or ""))
+    return ("unknown", state) if isinstance(state, str) else judge_probe_state(state)
 
 
 def check(db: Session, source: str) -> dict[str, Any]:
@@ -432,10 +460,7 @@ def check(db: Session, source: str) -> dict[str, Any]:
         return next(row for row in list_statuses(db) if row["id"] == source)
     _take_cooldown(source)
     target = probe_url(db, source)
-    if source == "track_cookie":
-        status, detail = _probe_cookie(db, target)
-    else:
-        status, detail = _probe_browser(db, source, target)
+    status, detail = _probe_browser(db, source, target)
     saved = _save_status(db, source, status, detail, probe=target)
     return {
         "id": source,
@@ -449,34 +474,22 @@ def relogin_url(db: Session, source: str) -> str:
     return probe_url(db, source)
 
 
-def save_track_cookie(db: Session, cookie: str) -> dict[str, Any]:
-    """写入/清除门户 Cookie，随后**自动复检一次**（否则用户登完了面板还显示旧状态）。"""
-    write_settings(db, cookie=cookie)
-    reset_cooldowns()
-    target = probe_url(db, "track_cookie")
-    if not cookie.strip():
-        saved = _save_status(db, "track_cookie", "unchecked", "未配置 Cookie", probe=target)
-        return {
-            "id": "track_cookie",
-            **{key: saved[key] for key in ("status", "checked_at", "detail")},
-        }
-    status, detail = _probe_cookie(db, target)
-    saved = _save_status(db, "track_cookie", status, detail, probe=target)
-    return {"id": "track_cookie", **{key: saved[key] for key in ("status", "checked_at", "detail")}}
-
-
 __all__ = [
     "COOLDOWN_SECONDS",
+    "MAX_ACCOUNT_NOTE",
     "SOURCE_IDS",
     "SOURCES",
+    "UNKNOWN_NO_MARKER_DETAIL",
     "LoginStatusBusy",
     "check",
     "list_statuses",
+    "normalize_account_note",
     "probe_url",
+    "read_account_note",
     "read_status",
     "relogin_url",
     "reset_cooldowns",
-    "save_track_cookie",
     "set_probe_url",
     "source_ids",
+    "write_account_note",
 ]

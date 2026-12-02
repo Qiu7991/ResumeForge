@@ -1,44 +1,60 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 简历中心的「外部简历」区块（第 21 条）：只读快照的列表 + 上传 + 行操作。
+ * 简历中心的「外部简历」区块（第 21 条）：外部简历的列表 + 上传 + 行操作。
  *
  * 挂在简历中心顶部（不新增 Tab、不改页面的筛选/分页/批量选择）：
  *
- * - 每条带「外部」标签与一行说明，操作区**没有**「编辑 / 导出 / 制作台」，只有
- *   「预览原件 / 查看文本 / 文本检查 / 用于面试 / 删除」——用户不会点进去找编辑；
- * - 扫描件（没提取到文字）标「未提取到文字」，文本检查只说明"没有文字可查"，
- *   绝不显示"检查通过"；
- * - 删除是软删（进回收站），直接执行 + 5 秒撤销 Toast；**不删物理文件**。
+ * - 列表按「文件行」排（整改 #3）：类型徽标 + 文件名 + 状态副行，岗位/时间各自成列，
+ *   详见 `ExternalResumeFileTable.tsx`；
+ * - 行操作有「查看文本 / 预览原件 / 文本检查 / 用于面试 / 收藏 / 备注 / 重命名 /
+ *   删除」；在线改字与历史版本在详情抽屉里，不挂在列表行上；
+ * - 扫描件（没提取到文字）标「未提取到文字」，主操作自动换成「预览原件」，
+ *   「用于面试」置灰并说明原因；文本检查只说明"没有文字可查"，绝不显示"检查通过"；
+ * - 单条删除是软删（进回收站），直接执行 + 5 秒撤销 Toast；**不删物理文件**；
+ * - 批量删除走「右键/⋯ → 批量选择 → 删除所选」：**先弹一次确认**（N 份、可恢复），
+ *   批量场景**不叠** 5 秒撤销——一次删十几份时撤销条只会挡住列表。
+ *
+ * ## T09 补的四件事（R9-1/2/3 + R10）
+ *
+ * - **排序**：列头三态箭头 → `sort`/`order` 参数**下推服务端**，状态存 URL
+ *   （`?sort=name&order=asc`），刷新与分享都保持；默认排序时把参数删干净。
+ * - **分页**：条数、页码由 `useExternalResumes` 管（每页 20），超过一页才出现分页器；
+ *   之前"一次取 100 条 + 不分页"在超过 100 份时会静默丢掉后面的。
+ * - **字数/排序刷新**：详情抽屉的写操作（编辑 / 恢复 / 重命名 / 收藏）通过
+ *   `onChanged` + `refreshKey`（CONTRACT 第 1 节）把列表打脏，字数与排序位置跟着变。
+ * - 文件名可点、左缘白带消失见 `ExternalResumeFileTable`。
  *
  * 组件只做呈现与交互编排：取数/上传/删除在 `useExternalResumes`，详情与文本检查在
  * `ExternalResumeDetailDrawer`，上传表单在 `ExternalResumeUploadModal`。
  */
 import { UploadOutlined } from "@ant-design/icons";
-import { App, Button, Card, Flex, Listy, Space, Tag, Typography } from "antd";
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { App, Button, Card, Flex, Space, Tag, Typography } from "antd";
+import { useCallback, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { restoreTrashItem } from "../../api/trash";
 import type { ExternalResumeItem } from "../../api/externalResumes";
+import { setExternalResumeFavorite } from "../../api/externalResumes";
+import BatchActionBar from "../../components/common/BatchActionBar";
+import BatchDeleteButton from "../../components/common/BatchDeleteButton";
 import EmptyState from "../../components/common/EmptyState";
 import ErrorState from "../../components/common/ErrorState";
 import LoadingBlock from "../../components/common/LoadingBlock";
-import { ListyItem, ListyMeta } from "../../components/common/ListyItem";
-import { RowActions, type RowActionItem } from "../../components/common/RowActions";
+import type { RowActionItem } from "../../components/common/RowActions";
 import ExternalResumeDetailDrawer from "../../features/resume/list/ExternalResumeDetailDrawer";
-import type { ExternalResumeDetailTab } from "../../features/resume/list/ExternalResumeDetailDrawer";
 import ExternalResumeUploadModal from "../../features/resume/list/ExternalResumeUploadModal";
 import { useExternalResumes } from "../../features/external-resume/useExternalResumes";
 import type { ExternalResumeFilters } from "../../features/external-resume/useExternalResumes";
+import ExternalResumeFileTable, { parseExternalSort } from "./ExternalResumeFileTable";
+import type { ExternalSortState } from "./ExternalResumeFileTable";
 import ExternalResumeFiltersBar from "./ExternalResumeFiltersBar";
+import { useExternalResumeDeepLink } from "./useExternalResumeDeepLink";
+import { useExternalResumeDetail } from "./useExternalResumeDetail";
+import { useBatchSelection } from "../../hooks/useBatchSelection";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useToast } from "../../hooks/useToast";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
-import { formatDateTime } from "../../utils/format";
-
-interface DetailState {
-  id: number;
-  tab: ExternalResumeDetailTab;
-}
+import { mqMax } from "../../theme/breakpoints";
 
 interface Props {
   /**
@@ -61,13 +77,72 @@ export default function ExternalResumePanel({
 }: Props) {
   useLocale();
   const navigate = useNavigate();
-  const { message } = App.useApp();
+  const { message, modal, notification } = App.useApp();
   const toast = useToast();
-  const { items, total, loading, error, reload, uploading, upload, remove } =
-    useExternalResumes(filters);
+  const [searchParams, setSearchParams] = useSearchParams();
+  /**
+   * 排序状态挂在 **URL**（`?sort=name&order=asc`）而不是组件状态：
+   * 刷新、分享链接、从详情退回列表都要保持"我刚才按岗位排的"。非法值由
+   * `parseExternalSort` 回落默认，不会把 `?sort=xxx` 原样发给后端换 422。
+   */
+  const sortState = parseExternalSort(searchParams.get("sort"), searchParams.get("order"));
+  // 窄档（#34）：「最近更新」列被隐藏，若当前排序正是 `updated_at`，回落到默认的
+  // `created_at`——隐藏列不该继续在后台决定行序，否则用户不知道自己按什么在排。
+  const narrow = useMediaQuery(mqMax("narrow"));
+  const effectiveSort: ExternalSortState =
+    narrow && sortState.field === "updated_at"
+      ? { field: "created_at", order: "desc", explicit: sortState.explicit }
+      : sortState;
+  const {
+    items,
+    total,
+    loading,
+    error,
+    page,
+    pageSize,
+    setPage,
+    reload,
+    uploading,
+    upload,
+    remove,
+    removeMany,
+    patchItem,
+  } = useExternalResumes({ ...filters, sort: effectiveSort.field, order: effectiveSort.order });
   const hasFilters = Boolean(filters.keyword?.trim() || filters.jobId != null);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [detail, setDetail] = useState<DetailState | null>(null);
+  const { detail, openDetail, openJobLink, openDeepLinkedResume, clearDetailFocus, closeDetail } =
+    useExternalResumeDetail();
+  /**
+   * 详情抽屉里的写操作（编辑 / 恢复 / 重命名 / 收藏）都把列表打脏一次：
+   * `changeTick` 与列表里那条的 `file_id` 一起构成 `refreshKey`，抽屉据此重取历史版本，
+   * 列表据此重取字数与排序位置。两个信号都要——编辑后 `file_id` 变（本地列表还没刷新时
+   * 靠 tick 立刻触发），收藏/重命名只改名字与时间（`file_id` 不变，只能靠 tick）。
+   */
+  const [changeTick, setChangeTick] = useState(0);
+  const handleChanged = useCallback(() => {
+    setChangeTick((tick) => tick + 1);
+    void reload();
+  }, [reload]);
+  /**
+   * 深链 `?resume=<id>`（T31 续）：提醒 / 收藏页 / 求职进度都往这里跳，之前没人读这个
+   * 参数，点过去只落在列表上。命中就开详情并把参数消费掉；不存在的 id **不静默**，
+   * 给一条可关的提示（规则与取舍见 `useExternalResumeDeepLink.ts` 的文档串）。
+   */
+  const reportMissingResume = useCallback(() => {
+    // 用 notification 而不是 message：这条要有说明文字、要能被用户主动关掉（duration 0），
+    // 而 message 既不能手动关、也没有第二行放"怎么办"。
+    notification.warning({
+      // antd v5 起 notification 的标题键是 `title`；`message` 已标 @deprecated，
+      // 守卫 `antdDeprecatedProp.test.ts` 会点名。
+      title: t("resumesPage.external.deepLinkMissing"),
+      description: t("resumesPage.external.deepLinkMissingHint"),
+      duration: 0,
+      closable: true,
+    });
+  }, [notification]);
+  useExternalResumeDeepLink({ onOpen: openDeepLinkedResume, onMissing: reportMissingResume });
+  /** 多选状态机与简历中心共用一份（`useBatchSelection`），入口只有右键与「⋯」两处。 */
+  const batch = useBatchSelection<number>();
 
   const handleUpload = async (
     file: File,
@@ -89,6 +164,38 @@ export default function ExternalResumePanel({
     } catch (err) {
       message.error(err instanceof Error ? err.message : t("resumesPage.external.uploadFailed"));
       return false;
+    }
+  };
+
+  /**
+   * 收藏切换（#33 / T28）：先乐观补丁本地这一条，再写服务端；失败回滚并提示。
+   *
+   * 不再 `reload()` 整表：收藏只是标记位，整表重载会把当页滚动位置与正在看的行冲掉。
+   * 每个 ID 独立锁定，连续点击同一个星标时只发一条请求。
+   */
+  const [pendingFavoriteIds, setPendingFavoriteIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const pendingFavoriteIdsRef = useRef(new Set<number>());
+  const handleToggleFavorite = async (item: ExternalResumeItem): Promise<void> => {
+    const pending = pendingFavoriteIdsRef.current;
+    if (pending.has(item.id)) return;
+    pending.add(item.id);
+    setPendingFavoriteIds(new Set(pending));
+    const nextFavorite = !item.favorite;
+    patchItem(item.id, {
+      favorite: nextFavorite,
+      favorited_at: nextFavorite ? new Date().toISOString() : null,
+    });
+    try {
+      await setExternalResumeFavorite(item.id, nextFavorite);
+    } catch {
+      // 回滚到点击前的状态：别让界面显示成"已收藏"而服务端没存上。
+      patchItem(item.id, { favorite: item.favorite, favorited_at: item.favorited_at });
+      message.error(t("resumesPage.external.favoriteFailed"));
+    } finally {
+      pending.delete(item.id);
+      setPendingFavoriteIds(new Set(pending));
     }
   };
 
@@ -124,38 +231,81 @@ export default function ExternalResumePanel({
     navigate(`/interview?externalResumeId=${item.id}`);
   };
 
-  const openDetail = (item: ExternalResumeItem, tab: ExternalResumeDetailTab): void => {
-    setDetail({ id: item.id, tab });
+  /**
+   * 排序写回 URL。
+   *
+   * - 回到默认排序时**删掉**两个参数：URL 干净，且与"从没排过"完全等价（后端默认值就是
+   *   `created_at desc`）；
+   * - `replace: true`：排序不该进浏览器历史，否则连点几次列头后按返回要退好几层才离开列表。
+   */
+  const handleSortChange = (next: ExternalSortState): void => {
+    const params = new URLSearchParams(searchParams);
+    if (next.explicit) {
+      params.set("sort", next.field);
+      params.set("order", next.order);
+    } else {
+      params.delete("sort");
+      params.delete("order");
+    }
+    setSearchParams(params, { replace: true });
   };
 
-  const rowActions = (item: ExternalResumeItem): RowActionItem[] => [
+  /** 页码写回 URL（#36，与排序同口径）：刷新 / 分享保持所在页；第 1 页删掉参数。 */
+  const handlePageChange = (next: number): void => {
+    setPage(next);
+    const params = new URLSearchParams(searchParams);
+    if (next <= 1) params.delete("page");
+    else params.set("page", String(next));
+    setSearchParams(params, { replace: true });
+  };
+
+  /** 详情里那条在**当前页**的 `file_id`（编辑后变了 → 抽屉的历史版本要跟着重取）。 */
+  const detailFileId = detail ? (items.find((item) => item.id === detail.id)?.file_id ?? 0) : 0;
+
+  /**
+   * 批量删除：**先确认再删**（一次删十几份，误点的代价远大于一次点击）。
+   *
+   * 与单条删除的差别是撤销：单条用 Toast 上的 5 秒撤销（软删可恢复），批量**不叠**撤销条
+   * ——十几份的撤销条会盖住列表，而且"全部恢复"的语义在 Toast 里放不下。确认弹窗里写清
+   * 「进回收站可恢复」，用户仍有兜底路径（回收站）。
+   */
+  const confirmBatchDelete = (): void => {
+    if (batch.selectedCount === 0) return;
+    const ids = [...batch.selectedIds];
+    modal.confirm({
+      title: t("resumesPage.external.batchDelete.title", { count: ids.length }),
+      content: t("common.note.trashRecovery"),
+      okText: t("common.action.delete"),
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          const { deleted, failed } = await removeMany(ids);
+          if (failed === 0) {
+            toast.success(t("resumesPage.external.batchDelete.done", { count: deleted }));
+          } else if (deleted > 0) {
+            // 部分失败要说清两个数字：假装全成功会让用户以为列表刷新出了问题。
+            toast.warning(t("resumesPage.external.batchDelete.partial", { done: deleted, failed }));
+          } else {
+            toast.error(t("resumesPage.external.batchDelete.failed"));
+          }
+        } catch (err) {
+          message.error(
+            err instanceof Error ? err.message : t("resumesPage.external.batchDelete.failed"),
+          );
+        } finally {
+          batch.exitSelecting();
+        }
+      },
+    });
+  };
+
+  /** 多选态的整行右键（与批量工具条同一组动作：目前只有「删除所选」）。 */
+  const batchActions: RowActionItem[] = [
     {
-      key: "preview",
-      label: t("resumesPage.external.preview"),
-      onClick: () => openDetail(item, "original"),
-    },
-    {
-      key: "interview",
-      label: t("resumesPage.external.useForInterview"),
-      onClick: () => handleUseForInterview(item),
-    },
-    {
-      key: "text",
-      label: t("resumesPage.external.viewText"),
-      onClick: () => openDetail(item, "text"),
-    },
-    {
-      key: "check",
-      label: t("resumesPage.external.check"),
-      onClick: () => openDetail(item, "check"),
-    },
-    {
-      key: "delete",
-      label: t("resumesPage.external.delete"),
+      key: "batch_delete",
+      label: t("common.batchBar.deleteSelected"),
       danger: true,
-      // 软删：不弹确认，撤销入口在 Toast 上（见 handleDelete）。
-      undo: true,
-      onClick: () => void handleDelete(item),
+      onClick: confirmBatchDelete,
     },
   ];
 
@@ -221,48 +371,32 @@ export default function ExternalResumePanel({
         />
       );
     }
+    // 文件行表格：呈现与事件转发在 `ExternalResumeFileTable`，这里只把"打开哪个抽屉 /
+    // 删哪一份"接上去。`openDetail` 的 tab 就是抽屉的初始页（原件 / 文本 / 检查）。
     return (
-      <Listy
+      <ExternalResumeFileTable
         items={items}
-        rowKey={(item) => item.id}
-        itemRender={(item) => {
-          // 同一份动作清单同时喂给行内按钮与「更多」菜单，避免两处漂移。
-          const actions = rowActions(item);
-          return (
-            <ListyItem
-              actions={[
-                <RowActions key="actions" primary={actions.slice(0, 2)} more={actions.slice(2)} />,
-              ]}
-            >
-              <ListyMeta
-                title={
-                  <Space size={8} wrap>
-                    <Typography.Text strong>{item.name}</Typography.Text>
-                    <Tag>{t("resumesPage.external.tag")}</Tag>
-                    {item.has_text ? null : (
-                      <Tag color="warning">{t("resumesPage.external.noText")}</Tag>
-                    )}
-                  </Space>
-                }
-                description={
-                  <Space size={8} wrap>
-                    <Typography.Text type="secondary">
-                      {t("resumesPage.external.chars", { count: item.text_chars })}
-                    </Typography.Text>
-                    {item.job_id ? (
-                      <Tag color="blue">
-                        {t("resumesPage.external.jobTag", { job: item.job_title })}
-                      </Tag>
-                    ) : null}
-                    <Typography.Text type="secondary">
-                      {formatDateTime(item.created_at)}
-                    </Typography.Text>
-                  </Space>
-                }
-              />
-            </ListyItem>
-          );
-        }}
+        loading={loading}
+        batch={batch}
+        batchActions={batchActions}
+        navigate={navigate}
+        sortState={effectiveSort}
+        onSortChange={handleSortChange}
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={handlePageChange}
+        onOpenText={(item) => openDetail(item, "text")}
+        onOpenOriginal={(item) => openDetail(item, "original")}
+        onOpenCheck={(item) => openDetail(item, "check")}
+        onUseForInterview={handleUseForInterview}
+        onDelete={(item) => void handleDelete(item)}
+        onToggleFavorite={(item) => void handleToggleFavorite(item)}
+        pendingFavoriteIds={pendingFavoriteIds}
+        // #23：列表行的「重命名 / 关联岗位」都进详情抽屉——动作条在页签上方常驻，
+        // 改名弹窗与岗位选择器都在那里，不在列表侧另起一套弹窗。
+        onRename={(item) => openDetail(item, "original")}
+        onOpenJobLink={openJobLink}
       />
     );
   };
@@ -274,9 +408,31 @@ export default function ExternalResumePanel({
           filters={filters}
           onChange={onFiltersChange}
           total={total}
-          shown={items.length}
-          loading={loading}
+          fallbackToCreated={narrow && sortState.field === "updated_at"}
         />
+      ) : null}
+      {/* 批量条只在多选态出现（默认观感与改造前一致：没有任何勾选框与工具条）。 */}
+      {batch.selecting ? (
+        <BatchActionBar
+          count={batch.selectedCount}
+          pageSelectAll={{
+            allSelected: items.length > 0 && items.every((item) => batch.isSelected(item.id)),
+            someSelected: batch.selectedCount > 0,
+            onToggle: (checked) =>
+              batch.selectPage(
+                items.map((item) => item.id),
+                checked,
+              ),
+          }}
+          pageSelectAllLabelHidden
+          onExit={batch.exitSelecting}
+        >
+          <BatchDeleteButton
+            count={batch.selectedCount}
+            noun={t("resumesPage.external.title")}
+            onDelete={confirmBatchDelete}
+          />
+        </BatchActionBar>
       ) : null}
       {body()}
     </Flex>
@@ -293,7 +449,14 @@ export default function ExternalResumePanel({
       <ExternalResumeDetailDrawer
         resumeId={detail?.id ?? null}
         initialTab={detail?.tab ?? "original"}
-        onClose={() => setDetail(null)}
+        onClose={closeDetail}
+        focusJob={detail?.focus === "job"}
+        onAutoOpened={clearDetailFocus}
+        // CONTRACT 第 1 节：写操作成功后通知列表刷新（字数、排序位置、计数）。
+        // 必须幂等：抽屉可能连着调两次（编辑后再恢复），这里只做 `reload()`。
+        onChanged={handleChanged}
+        // 外部变更信号：编辑/恢复后 `file_id` 变、其它写操作靠 `changeTick` 触发重取。
+        refreshKey={`${detail?.id ?? 0}:${detailFileId}:${changeTick}`}
       />
     </>
   );

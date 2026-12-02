@@ -9,44 +9,65 @@ import {
   FolderOutlined,
   InboxOutlined,
   LinkOutlined,
-  PlusOutlined,
   PushpinFilled,
   PushpinOutlined,
-  StarFilled,
-  StarOutlined,
+  StopOutlined,
   SplitCellsOutlined,
+  UndoOutlined,
 } from "@ant-design/icons";
-import { App, Button, Input, Listy, Segmented } from "antd";
+import { StarFilled, StarOutlined } from "@ant-design/icons";
+import { App, Button } from "antd";
 import EmptyState from "../../../components/common/EmptyState";
-import { memo, useState } from "react";
-import type { AssistantConversationBrief, ConversationFilter } from "../../../types";
+import { memo, useEffect, useRef, useState } from "react";
+import type { AssistantConversationBrief } from "../../../types";
 import type { Props } from "./ConversationSidebar.types";
 import { conversationToMaterial, exportConversation } from "../../../api/assistant";
 import { copyText } from "../../../utils/clipboard";
 import { downloadBlob } from "../../../utils/download";
 import BatchActionBar from "../../../components/common/BatchActionBar";
-import LoadingBlock from "../../../components/common/LoadingBlock";
 import { RowContextMenu, type RowActionItem } from "../../../components/common/RowActions";
 import { useBatchSelection } from "../../../hooks/useBatchSelection";
 import { useDeleteUndo } from "../../trash/useDeleteUndo";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
+import ConversationSidebarSkeleton from "./ConversationSidebarSkeleton";
+import ConversationSidebarTop from "./ConversationSidebarTop";
+import { closeAllDropdownContextMenus } from "../../../features/context-menu/useDropdownContextMenu";
+import { isInsideMenuSurface } from "../../../features/context-menu/useMenuDismiss";
+import "./assistantConversationSidebar.css";
+import {
+  groupConversations,
+  loadCollapsedGroups,
+  loadRecentExpanded,
+  pinnedConversations,
+  recentConversations,
+  saveCollapsedGroups,
+  saveRecentExpanded,
+} from "./conversationGroups";
 import ConversationSidebarRow from "./ConversationSidebarRow";
+import ConversationSidebarSections from "./ConversationSidebarSections";
 
 function ConversationSidebar({
   className,
   surface = "page",
   conversations,
   loading,
+  groupRows,
+  groupsLoading,
   activeId,
   onCreate,
   onSelect,
   onDelete,
+  onCreateInGroup,
   onRename,
   onToggleFlag,
   onArchive,
   onFork,
   onMoveToGroup,
+  onToggleMemory,
+  onCreateGroup,
+  onRenameGroup,
+  onDissolveGroup,
   onBatchDelete,
   onRestored,
   search,
@@ -56,12 +77,39 @@ function ConversationSidebar({
   const { message, modal } = App.useApp();
   // 批量选择：勾选若干段对话后一次删除。
   const batch = useBatchSelection<number>();
-  const [filter, setFilter] = useState<ConversationFilter>("all");
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editingTitle, setEditingTitle] = useState("");
-  const [actionMenuId, setActionMenuId] = useState<number | null>(null);
+  const [editingRow, setEditingRow] = useState<string | null>(null);
+  /** 「⋯」菜单的宿主行：用「分区:id」而不是裸 id——同一个会话会同时出现在置顶与最近，
+   * 只按 id 判断会让两份行同时展开菜单（2026-11-30 截图：点一个 ⋯ 弹出两张卡）。 */
+  const [actionMenuKey, setActionMenuKey] = useState<string | null>(null);
+  // 右键菜单当前开在哪一行；与「⋯」菜单一起用于抑制悬停信息卡（#14）。
+  const [contextMenuKey, setContextMenuKey] = useState<string | null>(null);
+  /** 悬停信息卡在任意行菜单打开时全局抑制，避免菜单与卡片叠在一起。 */
+  const hoverCardSuppressed = actionMenuKey !== null || contextMenuKey !== null;
+  /** 侧栏列表滚动容器：维护 data-at-end，滚到底时取消底部渐隐（#8）。 */
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [recentExpanded, setRecentExpanded] = useState(loadRecentExpanded);
+  const [collapsedGroups, setCollapsedGroups] = useState(loadCollapsedGroups);
   // 软删可撤销：单条删除不再前置确认，Toast 里给 5 秒「撤销」（见 useDeleteUndo）。
   const deleteUndo = useDeleteUndo();
+
+  useEffect(() => saveRecentExpanded(recentExpanded), [recentExpanded]);
+  // `null` = 从未改过（默认全折叠）；只有用户交互过才写本地，避免首帧把「全折叠」固化。
+  useEffect(() => {
+    if (collapsedGroups) saveCollapsedGroups(collapsedGroups);
+  }, [collapsedGroups]);
+
+  /**
+   * 右键落点在任何地方之前，先把侧栏里已开的菜单全关掉（2026-11-30 用户截图：
+   * 两张行菜单叠在一起）。在 document 捕获阶段先清场，再由目标行的 Dropdown 打开。
+   */
+  useEffect(() => {
+    const closeMenusBeforeOpen = () => {
+      setActionMenuKey(null);
+      closeAllDropdownContextMenus();
+    };
+    document.addEventListener("contextmenu", closeMenusBeforeOpen, true);
+    return () => document.removeEventListener("contextmenu", closeMenusBeforeOpen, true);
+  }, []);
 
   /** 单条删除：**先删成功，再给撤销入口**——删失败还弹「已删除 / 撤销」比不弹更糟。 */
   const removeConversation = async (conversation: AssistantConversationBrief) => {
@@ -73,29 +121,14 @@ function ConversationSidebar({
     });
   };
 
-  const visibleConversations = (conversations ?? []).filter((conversation) => {
-    if (filter === "archived") return conversation.archived;
-    if (filter === "favorite") return conversation.favorite;
-    return !conversation.archived;
-  });
+  const visibleConversations = (conversations ?? []).filter(
+    (conversation) => !conversation.archived,
+  );
 
   // 列表全量渲染（滚动由样式接管）：会话再多也是一屏内滚动，不再分页。
 
-  const startRename = (conversation: AssistantConversationBrief) => {
-    setActionMenuId(null);
-    setEditingId(conversation.id);
-    setEditingTitle(conversation.title);
-  };
-
-  const saveTitle = (id: number) => {
-    const title = editingTitle.trim();
-    if (!title) return;
-    onRename(id, title);
-    setEditingId(null);
-  };
-
   const copyShareLink = async (conversation: AssistantConversationBrief) => {
-    setActionMenuId(null);
+    setActionMenuKey(null);
     const link = `${window.location.origin}/assistant?conversation=${conversation.id}&surface=${surface}`;
     const ok = await copyText(link);
     if (ok) {
@@ -106,14 +139,14 @@ function ConversationSidebar({
   };
 
   const copyConversationId = async (conversation: AssistantConversationBrief) => {
-    setActionMenuId(null);
+    setActionMenuKey(null);
     const ok = await copyText(String(conversation.id));
     if (ok) message.success(t("assistantUi.sidebar.toast.idCopied", { id: conversation.id }));
   };
 
   /** 导出为 Markdown 文件：内容含时间、附件名、助手做过的操作与参考来源。 */
   const exportToFile = async (conversation: AssistantConversationBrief) => {
-    setActionMenuId(null);
+    setActionMenuKey(null);
     try {
       const { blob, filename } = await exportConversation(conversation.id, "md", surface);
       downloadBlob(blob, filename);
@@ -127,7 +160,7 @@ function ConversationSidebar({
 
   /** 存进资料箱：之后可以让助手读它、总结成面试复盘或整理进个人资料。 */
   const saveToMaterials = async (conversation: AssistantConversationBrief) => {
-    setActionMenuId(null);
+    setActionMenuKey(null);
     try {
       await conversationToMaterial(conversation.id, { title: conversation.title }, surface);
       message.success(t("assistantUi.sidebar.toast.savedToMaterials"));
@@ -147,7 +180,10 @@ function ConversationSidebar({
   });
 
   /** 会话的完整操作清单：三点菜单与整行右键共用同一份。 */
-  const actionsFor = (conversation: AssistantConversationBrief): RowActionItem[] => [
+  const actionsFor = (
+    conversation: AssistantConversationBrief,
+    rowKey: string,
+  ): RowActionItem[] => [
     {
       key: "pin",
       label: conversation.pinned
@@ -155,7 +191,7 @@ function ConversationSidebar({
         : t("assistantUi.sidebar.action.pin"),
       icon: conversation.pinned ? <PushpinFilled /> : <PushpinOutlined />,
       onClick: () => {
-        setActionMenuId(null);
+        setActionMenuKey(null);
         onToggleFlag(conversation, "pinned");
       },
     },
@@ -165,10 +201,7 @@ function ConversationSidebar({
         ? t("assistantUi.sidebar.action.unfavorite")
         : t("assistantUi.sidebar.action.favorite"),
       icon: conversation.favorite ? <StarFilled /> : <StarOutlined />,
-      onClick: () => {
-        setActionMenuId(null);
-        onToggleFlag(conversation, "favorite");
-      },
+      onClick: () => (setActionMenuKey(null), onToggleFlag(conversation, "favorite")),
     },
     {
       key: "link",
@@ -180,14 +213,17 @@ function ConversationSidebar({
       key: "rename",
       label: t("assistantUi.sidebar.action.rename"),
       icon: <EditOutlined />,
-      onClick: () => startRename(conversation),
+      onClick: () => {
+        setActionMenuKey(null);
+        setEditingRow(rowKey);
+      },
     },
     {
       key: "fork",
       label: t("assistantUi.sidebar.action.fork"),
       icon: <SplitCellsOutlined />,
       onClick: () => {
-        setActionMenuId(null);
+        setActionMenuKey(null);
         onFork(conversation);
       },
     },
@@ -205,15 +241,31 @@ function ConversationSidebar({
     },
     {
       key: "group",
+      showFullLabel: true,
       label: conversation.group_name
         ? t("assistantUi.group.moveCurrent", { name: conversation.group_name })
         : t("assistantUi.group.move"),
       icon: <FolderOutlined />,
       onClick: () => {
-        setActionMenuId(null);
+        setActionMenuKey(null);
         onMoveToGroup(conversation);
       },
     },
+    ...(onToggleMemory
+      ? [
+          {
+            key: "memory",
+            label: conversation.memory_off
+              ? t("assistantUi.memory.action.memoryOn")
+              : t("assistantUi.memory.action.memoryOff"),
+            icon: conversation.memory_off ? <UndoOutlined /> : <StopOutlined />,
+            onClick: () => {
+              setActionMenuKey(null);
+              onToggleMemory(conversation);
+            },
+          },
+        ]
+      : []),
     {
       key: "copy-id",
       label: t("assistantUi.sidebar.action.copyId"),
@@ -227,8 +279,12 @@ function ConversationSidebar({
         : t("assistantUi.sidebar.action.archive"),
       icon: <InboxOutlined />,
       onClick: () => {
-        setActionMenuId(null);
+        setActionMenuKey(null);
         onArchive(conversation, !conversation.archived);
+        // 归档后给出口位置提示；恢复归档不重复提示。
+        if (!conversation.archived) {
+          message.success(t("assistantUi.sidebar.toast.archived"));
+        }
       },
     },
     {
@@ -239,7 +295,7 @@ function ConversationSidebar({
       // 软删可撤销：不弹确认，撤销入口在 Toast 上（见 useDeleteUndo）。
       undo: true,
       onClick: () => {
-        setActionMenuId(null);
+        setActionMenuKey(null);
         void removeConversation(conversation);
       },
     },
@@ -266,11 +322,96 @@ function ConversationSidebar({
     });
   };
 
+  /** 一行会话（最近区、分组区与归档平铺共用同一份渲染）。 */
+  const renderRow = (
+    conversation: AssistantConversationBrief,
+    allowDoneDot = false,
+    surface: "pinned" | "recent" | "group" | "archive" = "recent",
+  ) => {
+    const menuKey = `${surface}:${conversation.id}`;
+    const actions = actionsFor(conversation, menuKey);
+    return (
+      <div>
+        <RowContextMenu
+          menuClassName="assistant-conversation-context-menu"
+          onOpenChange={(open) => {
+            if (open) setActionMenuKey(null);
+            setContextMenuKey((current) => (open ? menuKey : current === menuKey ? null : current));
+          }}
+          items={batch.selecting ? [] : onBatchDelete ? [batchSelectAction(), ...actions] : actions}
+        >
+          <ConversationSidebarRow
+            conversation={conversation}
+            activeId={activeId}
+            selecting={batch.selecting}
+            selected={batch.isSelected(conversation.id)}
+            onToggleSelected={() => batch.toggle(conversation.id)}
+            actions={actions}
+            menuOpen={actionMenuKey === menuKey}
+            onMenuOpenChange={(open) => {
+              if (open) closeAllDropdownContextMenus();
+              setActionMenuKey((current) =>
+                open ? menuKey : current === menuKey ? null : current,
+              );
+            }}
+            editing={editingRow === menuKey}
+            onFinishEditing={(title) => {
+              setEditingRow(null);
+              if (title && title !== conversation.title) onRename(conversation.id, title);
+            }}
+            onCancelEditing={() => setEditingRow(null)}
+            onSelect={() =>
+              batch.selecting ? batch.toggle(conversation.id) : onSelect(conversation.id)
+            }
+            allowDoneDot={allowDoneDot}
+            hoverCardSuppressed={hoverCardSuppressed}
+          />
+        </RowContextMenu>
+      </div>
+    );
+  };
+
+  // 时间视图与主题视图各管一边：最近区放全部（含已分组），分组区再按 group_name 重现一次。
+  // 归档筛选与批量选择保持平铺（归档不进两个区；多选时重复行会勾出同一 id 两次）。
+  const grouped = !batch.selecting;
+  const pinned = pinnedConversations(visibleConversations);
+  const recent = recentConversations(visibleConversations, recentExpanded);
+  // L-12：搜索时隐藏空组（空组没有可匹配的会话）；非空组仍按会话聚合。
+  const groups = groupConversations(
+    visibleConversations,
+    (search ?? "").trim() ? [] : (groupRows ?? []),
+  );
+  // 没有会话但有分组时仍渲染两区——组本身就是内容。
+  const hasContent = visibleConversations.length > 0 || (grouped && groups.length > 0);
+  // 没存过折叠偏好时所有组默认折叠；存过（包括显式全展开的 `[]`）就按存的那份。
+  const collapsedNames = collapsedGroups ?? groups.map((group) => group.name);
+  const hiddenRecent = visibleConversations.length - recent.length;
+
+  // #8：滚到底时取消底部渐隐（data-at-end）。直接写 dataset，不走 setState，避免滚动重渲染。
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const sync = () => {
+      el.dataset.atEnd = String(el.scrollTop + el.clientHeight >= el.scrollHeight - 1);
+    };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(sync);
+    observer?.observe(el);
+    if (el.firstElementChild) observer?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", sync);
+      observer?.disconnect();
+    };
+  }, [hasContent]);
+
   return (
     <aside className={`assistant-sidebar${className ? ` ${className}` : ""}`}>
-      <Button type="primary" block icon={<PlusOutlined />} onClick={onCreate}>
-        {t("assistantUi.sidebar.newConversation")}
-      </Button>
+      <ConversationSidebarTop
+        search={search ?? ""}
+        onSearchChange={(value) => onSearchChange?.(value)}
+        onCreate={onCreate}
+      />
       {onBatchDelete && batch.selecting && (
         <div style={{ marginTop: 8 }}>
           <BatchActionBar
@@ -294,74 +435,50 @@ function ConversationSidebar({
           </BatchActionBar>
         </div>
       )}
-      {onSearchChange && (
-        <Input
-          className="assistant-conversation-search"
-          allowClear
-          placeholder={t("assistantUi.sidebar.searchPlaceholder")}
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          aria-label={t("assistantUi.sidebar.searchAria")}
-        />
-      )}
-      <Segmented
-        className="assistant-conversation-filter"
-        block
-        value={filter}
-        options={[
-          { label: t("assistantUi.sidebar.filter.all"), value: "all" },
-          { label: t("assistantUi.sidebar.filter.favorite"), value: "favorite" },
-          { label: t("assistantUi.sidebar.filter.archived"), value: "archived" },
-        ]}
-        onChange={(value) => setFilter(value as ConversationFilter)}
-      />
-      {/* 首次加载不显示「暂无对话」（那是空态）：用 LoadingBlock 体系给加载提示；
-          刷新已有列表仍用 LoadingBlock 的遮罩模式（spinning），避免刷新时整列闪没。 */}
-      {visibleConversations.length === 0 ? (
-        <div className="assistant-conversation-list">
-          {loading ? (
-            <LoadingBlock tip={t("assistantUi.sidebar.loading")} />
+      {/* 首次加载用与真实行同高的骨架，不用整块 LoadingBlock（L-11）。 */}
+      {!hasContent ? (
+        <div className="assistant-conversation-list" ref={listRef}>
+          {loading || groupsLoading ? (
+            <ConversationSidebarSkeleton />
           ) : (
             <EmptyState inline description={t("assistantUi.sidebar.empty")} />
           )}
         </div>
       ) : (
-        <LoadingBlock spinning={loading}>
-          <Listy
-            className="assistant-conversation-list"
-            items={visibleConversations}
-            rowKey={(conversation) => conversation.id}
-            itemRender={(conversation) => (
-              <RowContextMenu
-                items={
-                  batch.selecting
-                    ? []
-                    : onBatchDelete
-                      ? [batchSelectAction(), ...actionsFor(conversation)]
-                      : actionsFor(conversation)
-                }
-              >
-                <ConversationSidebarRow
-                  conversation={conversation}
-                  activeId={activeId}
-                  selecting={batch.selecting}
-                  selected={batch.isSelected(conversation.id)}
-                  onToggleSelected={() => batch.toggle(conversation.id)}
-                  actions={actionsFor(conversation)}
-                  menuOpen={actionMenuId === conversation.id}
-                  onMenuOpenChange={(open) => setActionMenuId(open ? conversation.id : null)}
-                  editing={editingId === conversation.id}
-                  editingTitle={editingTitle}
-                  onEditingTitleChange={setEditingTitle}
-                  onFinishEditing={() => saveTitle(conversation.id)}
-                  onSelect={() =>
-                    batch.selecting ? batch.toggle(conversation.id) : onSelect(conversation.id)
-                  }
-                />
-              </RowContextMenu>
-            )}
+        <div
+          className="assistant-conversation-list assistant-conversation-sections"
+          ref={listRef}
+          onScrollCapture={(event) => {
+            // 菜单自身的滚动不算「列表滚动」：它 portal 到 body，但会经 React 树冒泡到这里（#15）。
+            if (isInsideMenuSurface(event.target)) return;
+            // 列表滚动时菜单会跟丢锚点，直接收起（L-11 双开修复）。
+            setActionMenuKey(null);
+            closeAllDropdownContextMenus();
+          }}
+        >
+          <ConversationSidebarSections
+            grouped={grouped}
+            pinned={pinned}
+            recent={recent}
+            groups={groups}
+            collapsedNames={collapsedNames}
+            recentExpanded={recentExpanded}
+            hiddenRecent={hiddenRecent}
+            visibleConversations={visibleConversations}
+            renderRow={renderRow}
+            onCreateGroup={onCreateGroup}
+            onCreateInGroup={onCreateInGroup}
+            onRenameGroup={onRenameGroup}
+            onDissolveGroup={onDissolveGroup}
+            onToggleGroup={(name) =>
+              setCollapsedGroups((current) => {
+                const base = current ?? groups.map((group) => group.name);
+                return base.includes(name) ? base.filter((item) => item !== name) : [...base, name];
+              })
+            }
+            onToggleRecentExpanded={() => setRecentExpanded((current) => !current)}
           />
-        </LoadingBlock>
+        </div>
       )}
     </aside>
   );

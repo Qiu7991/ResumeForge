@@ -31,6 +31,7 @@ function snapshot(overrides: Partial<DesktopUpdateState> = {}): DesktopUpdateSta
     request: 0,
     sequence: 1,
     error: "",
+    errorDetail: "",
     ...overrides,
   };
 }
@@ -137,5 +138,14 @@ describe("DesktopUpdateCard", () => {
 
     expect(await screen.findByText(t("update.result.uptodate"))).toBeInTheDocument();
     expect(screen.queryByText(t("update.value.unconfirmed"))).toBeNull();
+  });
+
+  it("更新提醒开关落在偏好区内，与动作按钮分开（#4）", async () => {
+    mount(snapshot());
+
+    const reminderSwitch = await screen.findByRole("switch", {
+      name: t("announcement.settings.title"),
+    });
+    expect(reminderSwitch.closest(".update-options")).not.toBeNull();
   });
 });

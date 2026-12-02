@@ -15,6 +15,7 @@ from app.models.assistant_memory import MEMORY_STATUS_ACTIVE, AssistantMemory
 from app.models.profile import utcnow
 from app.services.assistant import memory
 from app.services.assistant.memory_extract import run_extraction, should_schedule
+from assistant_memory_support import MEMORY_BLOCK_HEADER
 
 
 class _FakeProvider:
@@ -64,7 +65,7 @@ def test_memory_off_skips_injection(db_session):
     memory.create_memory(db_session, kind="city", value="杭州")
     _message(db_session, conversation, "user", "我只看杭州的机会")
 
-    assert "【关于用户的长期记忆】" in memory.render_memory_block(db_session, conversation.id)
+    assert MEMORY_BLOCK_HEADER in memory.render_memory_block(db_session, conversation.id)
 
     conversation.memory_off = True
     db_session.commit()
@@ -103,6 +104,22 @@ def test_run_extraction_is_skipped_when_memory_off(db_session):
     assert counts == {"parsed": False, "reason": "memory_off"}
     assert provider.calls == 0
     assert db_session.query(AssistantMemory).count() == 0
+
+
+def test_api_create_with_memory_off_writes_flag(client):
+    """L-13：创建即临时对话（前端首条消息懒创建时上送 memory_off）。"""
+    response = client.post(
+        "/api/assistant/conversations",
+        json={"title": "临时", "memory_off": True},
+    )
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["memory_off"] is True
+
+    detail = client.get(
+        f"/api/assistant/conversations/{created['id']}",
+    ).json()
+    assert detail["memory_off"] is True
 
 
 def test_api_toggle_memory_off_keeps_existing_memories(client):

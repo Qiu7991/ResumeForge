@@ -27,6 +27,10 @@ from sqlalchemy.orm import Session
 
 from ..config import DATA_DIR
 from ..models.user_file import UserFile
+from .user_file_refs import (
+    USER_FILE_SOURCE_TYPES,  # noqa: F401 - 再导出，守卫测试从本模块取常量
+    count_material_refs,
+)
 from .user_file_repair import ensure_copies, ensure_copy  # noqa: F401 - ensure_copies 对外门面
 
 logger = logging.getLogger(__name__)
@@ -142,6 +146,29 @@ def save_from_bytes(
     return int(row.id)
 
 
+def delete_user_file(db: Session, row: UserFile) -> None:
+    """删掉一份副本行；磁盘文件只有"同 sha 的行都删光了"才删。
+
+    按 sha256 去重意味着多行可能指向同一个 ``disk_name``：先删行再数同行，最后才动磁盘，
+    否则会把另一行还在用的文件提前删掉（预览 404、导出缺失）。
+
+    引用检查**不在本函数**：它属于业务（谁在引用这张图），由调用方先判定再调用这里。
+    """
+    disk_name = row.disk_name
+    sha = row.sha256
+    db.delete(row)
+    db.flush()
+    remaining = db.execute(select(UserFile.id).where(UserFile.sha256 == sha)).first()
+    if remaining is None:
+        path = user_files_dir(db.get_bind()) / disk_name
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            # 磁盘删不掉不该让接口失败：行已经没了，文件只是占空间，记一条 warning 即可。
+            logger.warning("删除用户文件副本的磁盘文件失败：%s", disk_name, exc_info=True)
+    db.commit()
+
+
 def _decode_data_url(data_url: str) -> tuple[bytes, str]:
     """把 data URL（或无 ``data:`` 前缀的裸 base64）解码成字节与声明的 MIME。"""
     value = (data_url or "").strip()
@@ -224,7 +251,7 @@ def find_material_file(db: Session, material_id: int, name: str) -> UserFile | N
             return row
     return rows[0] if len(rows) == 1 else None
 
-def _file_out(row: UserFile) -> dict:
+def _file_out(row: UserFile, refs: int = 0) -> dict:
     """回显结构：刻意不含 sha256 与 disk_name——它们是实现细节，不是给界面的。"""
     return {
         "id": row.id,
@@ -233,8 +260,15 @@ def _file_out(row: UserFile) -> dict:
         "size": row.size,
         "source_type": row.source_type,
         "source_ref": row.source_ref,
+        # #43 引用计数：这份原件被多少条未删除资料引用；删除/清理前必须先看它。
+        "refs": refs,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
+
+
+def file_copy_refs(db: Session, file_id: int) -> int:
+    """#43 副本被资料箱引用的条数（引用计数闸门的单一实现，删除前必须先调它）。"""
+    return count_material_refs(db, file_id)
 
 
 def list_file_copies(
@@ -259,7 +293,8 @@ def list_file_copies(
     rows = (
         query.order_by(UserFile.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     )
-    return {"items": [_file_out(row) for row in rows], "total": total}
+    items = [_file_out(row, refs=file_copy_refs(db, int(row.id))) for row in rows]
+    return {"items": items, "total": total}
 
 
 def lookup_file_copies(

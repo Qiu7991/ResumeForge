@@ -21,9 +21,9 @@ const knowledgeForm = {
   "knowledgeForm.label.source": "Source",
 
   "knowledgeForm.label.reason": "Why keep this",
+  "knowledgeForm.reasonShort": "Read this first",
   "knowledgeForm.placeholder.reason":
     "One line on why it matters (max 120), e.g. rate limiting came up in round two",
-  "knowledgeForm.hint.reason": "This line is worth more than the body: read it first next time.",
   "knowledgeForm.label.company": "Company",
   "knowledgeForm.placeholder.company": "Optional, e.g. Acme",
   "knowledgeForm.label.job": "Related job",
@@ -35,6 +35,14 @@ const knowledgeForm = {
   "knowledgeForm.hint.keyPoints": "Up to 20 points, each max 200 characters",
   "knowledgeForm.action.addKeyPoint": "Add point",
   "knowledgeForm.action.removeKeyPoint": "Remove this point",
+
+  "knowledgeForm.label.question": "Question",
+  "knowledgeForm.placeholder.question": "The question this card tests",
+  "knowledgeForm.label.template": "Card type",
+  "knowledgeForm.template.behavioral": "Behavioral",
+  "knowledgeForm.template.technical": "Technical",
+  "knowledgeForm.template.project": "Project deep-dive",
+  "knowledgeForm.template.followup": "Follow-up",
 
   "knowledgeForm.label.content": "Content",
   "knowledgeForm.error.titleRequired": "Enter a title",

@@ -34,6 +34,26 @@ export interface DropdownContextMenu {
   dropdownProps: DropdownContextMenuProps;
 }
 
+/**
+ * 同一时刻只允许一张行右键菜单（L-11）：两张叠着出现时用户分不清哪张属于哪一行。
+ * 模块级登记表而不是 Context：调用方（侧栏的行内「⋯」Popover）不在这个 hook 内，
+ * 只需要一个"把所有已开的右键菜单关掉"的入口。
+ */
+const activeContextMenuClosers = new Set<() => void>();
+
+/**
+ * 关掉所有已开的行右键菜单。
+ *
+ * 用 Set 而不是单个槽位：单槽位时后开的菜单会覆盖前一张的注销函数，一旦发生
+ * "两张同时开"（快速右键、行重渲染等），前一张就再也没人关得掉，只能等下次点空白
+ * （2026-11-30 用户截图：置顶与最近两行的菜单叠在一起）。
+ */
+export function closeAllDropdownContextMenus(): void {
+  const closers = [...activeContextMenuClosers];
+  activeContextMenuClosers.clear();
+  for (const close of closers) close();
+}
+
 export function useDropdownContextMenu(): DropdownContextMenu {
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<ContextMenuSource>("pointer");
@@ -64,6 +84,19 @@ export function useDropdownContextMenu(): DropdownContextMenu {
 
   useMenuDismiss(open, close, { closeOnOutsidePointer: true });
 
+  // 打开期间登记自己；任何新菜单打开前先关掉**所有**已开的。
+  useEffect(() => {
+    if (!open) return;
+    const closeThis = () => {
+      setOpen(false);
+      setSource("pointer");
+    };
+    activeContextMenuClosers.add(closeThis);
+    return () => {
+      activeContextMenuClosers.delete(closeThis);
+    };
+  }, [open]);
+
   /**
    * Esc 自己接：rc-menu 在关闭的同一拍会把焦点挪回菜单项，菜单随即卸载——焦点就这样
    * 掉到 body 上。捕获阶段先关，再按 `close()` 里的归还逻辑把焦点还回触发元素。
@@ -86,6 +119,7 @@ export function useDropdownContextMenu(): DropdownContextMenu {
     event.stopPropagation();
     triggerRef.current = event.currentTarget;
     setSource("keyboard");
+    closeAllDropdownContextMenus();
     setOpen(true);
   }, []);
 
@@ -103,6 +137,7 @@ export function useDropdownContextMenu(): DropdownContextMenu {
         }
         // 由指针触发：贴鼠标（antd 的 alignPoint 在 contextMenu trigger 下恒开）。
         setSource("pointer");
+        closeAllDropdownContextMenus();
         setOpen(true);
         return;
       }

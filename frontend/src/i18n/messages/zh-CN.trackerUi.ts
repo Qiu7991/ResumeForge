@@ -39,20 +39,31 @@ const trackerUi = {
 
   "trackerUi.card.emptyCompany": "（未填公司）",
   "trackerUi.card.emptyTitle": "（未填岗位）",
+  "trackerUi.card.openJob": "查看岗位详情",
+  /** 状态胶囊下拉（整改 #15）：顶部那行「推进到下一格」，`{stage}` 是下一阶段显示名。 */
+  "trackerUi.card.advanceTo": "推进到「{stage}」",
+  "trackerUi.card.statusChanged": "已改为「{status}」",
+  "trackerUi.card.statusChangeFailed": "状态没改成，请重试",
+  "trackerUi.card.aria.statusMenu": "更改 {name} 的进度状态：{status}",
   "trackerUi.card.action.edit": "编辑",
   "trackerUi.card.action.delete": "删除",
   "trackerUi.card.aria.more": "更多操作 {name}",
+  "trackerUi.card.aria.link": "打开 {name} 的关联链接（新窗口）",
   "trackerUi.card.fallbackName": "进度",
   "trackerUi.card.appliedAt": "{date} 投递",
   "trackerUi.card.statusDate": "{date} 更新",
   "trackerUi.card.resume": "简历：{title}",
   "trackerUi.card.resumeHistorical": "（历史关联）",
+  /** 外部简历标记（T6）：与内部简历同一下拉，行上要说清这一版是在别处做的原件。 */
+  "trackerUi.card.resumeExternal": "（外部）",
   "trackerUi.card.nextStep": "下一步",
   "trackerUi.card.emptyNextAction": "（未填写内容）",
   "trackerUi.card.overdue": "已过期",
   /** 逾期短标记（第 4 条）：`{days}` 是距截止日期过去的天数，当天不显示。 */
   "trackerUi.card.overdueDays": "逾期 {days} 天",
   "trackerUi.card.evidence": "依据：{evidence}",
+  /** CR-19：最近一次「已联系」跟进（`{date}` 是月-日）。 */
+  "trackerUi.card.followup": "已联系 · {date}",
 
   "trackerUi.source.apply": "投递台自动记录",
   "trackerUi.source.manual": "手动添加",

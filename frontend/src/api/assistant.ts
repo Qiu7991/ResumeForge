@@ -6,6 +6,7 @@ import type {
   AssistantConversationBrief,
   AssistantConversationDetail,
   AssistantConversationForkPayload,
+  AssistantConversationGroupRow,
   AssistantMessage,
   AssistantSurface,
   AssistantStreamEvent,
@@ -125,7 +126,17 @@ export function conversationToMaterial(
  */
 export function createAssistantConversation(
   title = "",
-  options: { welcome?: boolean; surface?: AssistantSurface; skillIds?: number[] } = {},
+  options: {
+    welcome?: boolean;
+    surface?: AssistantSurface;
+    skillIds?: number[];
+    /** #22：草稿态先选好的视角（空串 = 通用），随建会话一次写入。 */
+    personaId?: string;
+    /** L-12：建会话时直接归入某个分组（空组里的「在此组新建对话」）。 */
+    groupName?: string;
+    /** L-13：创建即临时对话（不读写助手记忆）。 */
+    memoryOff?: boolean;
+  } = {},
 ): Promise<AssistantConversationBrief> {
   return request("/assistant/conversations", {
     method: "POST",
@@ -135,22 +146,29 @@ export function createAssistantConversation(
       surface: options.surface ?? "page",
       // T14：空态先勾了技能时随建会话一起写入（服务端同事务，创建即带技能）。
       skill_ids: options.skillIds ?? [],
+      persona_id: options.personaId ?? "",
+      group_name: options.groupName ?? "",
+      memory_off: options.memoryOff ?? false,
     }),
   });
 }
 
 /**
- * 会话详情（B5 按需加载）：`options.message_limit > 0` 时后端只下发最新 N 条
- * （`has_earlier` 标记还有更早的，`messages_total` 如实给全量数）；不传 = 全量（旧行为）。
+ * 会话详情（B5 按需加载 / Q15 工具完整输出按需拉取）：`options.message_limit > 0` 时后端只下发最新 N 条
+ * （`has_earlier` 标记还有更早的，`messages_total` 如实给全量数）；`options.with_tool_results` 为真时
+ * 附带 `with_tool_results=1` 保留 `tool_calls[*].result_text`。
  */
 export function getAssistantConversation(
   id: number,
   surface: AssistantSurface = "page",
-  options: { message_limit?: number } = {},
+  options: { message_limit?: number; with_tool_results?: boolean } = {},
 ): Promise<AssistantConversationDetail> {
-  const query = options.message_limit
+  let query = options.message_limit
     ? `${surfaceQuery(surface)}&message_limit=${options.message_limit}`
     : surfaceQuery(surface);
+  if (options.with_tool_results) {
+    query = `${query}&with_tool_results=1`;
+  }
   return request(`/assistant/conversations/${id}?${query}`);
 }
 
@@ -193,6 +211,47 @@ export function updateAssistantConversation(
   return request(`/assistant/conversations/${id}?${surfaceQuery(surface)}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
+  });
+}
+
+/** 分组注册表（L-12）：空组也在这里出现，count 只数未软删会话。 */
+export function listAssistantConversationGroups(
+  surface: AssistantSurface = "page",
+): Promise<AssistantConversationGroupRow[]> {
+  return request(`/assistant/conversations/groups?${surfaceQuery(surface)}`);
+}
+
+/** 先建一个空分组；同名返回已有组（不报错）。 */
+export function createAssistantConversationGroup(
+  name: string,
+  surface: AssistantSurface = "page",
+): Promise<AssistantConversationGroupRow> {
+  return request(`/assistant/conversations/groups?${surfaceQuery(surface)}`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+/** 组级重命名：一条请求改完该组所有会话；重名即合并两组。 */
+export function renameAssistantConversationGroup(
+  from: string,
+  to: string,
+  surface: AssistantSurface = "page",
+): Promise<{ affected: number }> {
+  return request(`/assistant/conversations/groups/rename?${surfaceQuery(surface)}`, {
+    method: "POST",
+    body: JSON.stringify({ from, to }),
+  });
+}
+
+/** 解散分组：只把组内会话的 group_name 置空，不删会话。 */
+export function dissolveAssistantConversationGroup(
+  name: string,
+  surface: AssistantSurface = "page",
+): Promise<{ affected: number }> {
+  return request(`/assistant/conversations/groups/dissolve?${surfaceQuery(surface)}`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
   });
 }
 
@@ -258,6 +317,15 @@ export function sendAssistantMessage(
     compaction_threshold_tokens?: number | null;
     job_id?: number | null;
     resume_id?: number | null;
+    /**
+     * T29：`ResumeRef` 复合引用（`internal:12` / `external:7`）。新客户端只发它；
+     * `resume_id` 保留给旧客户端与旧会话重放，后端两者都给时以本字段为准。
+     */
+    resume_ref?: string | null;
+    /** #12：多选岗位 id 数组；空选择时整个字段不发。 */
+    job_ids?: number[] | null;
+    /** #12：多选简历复合引用数组；空选择时整个字段不发。 */
+    resume_refs?: string[] | null;
     include_profile?: boolean;
     web_search?: boolean;
     /**

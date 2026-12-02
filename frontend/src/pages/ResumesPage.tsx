@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 /** 简历中心：生成历史列表、收藏、预览与导出。 */
-import { App } from "antd";
+import { Alert, App } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   deleteResume,
   getResume,
-  listResumes,
   renameResume,
   updateResumeFavorite,
   updateResumeNote,
@@ -19,19 +18,16 @@ import ManualResumeModal from "../features/resume/list/ManualResumeModal";
 import ResumeDetailModal from "../features/resume/list/ResumeDetailModal";
 import { registerNewResumeHandler } from "../features/shortcuts/runtimeTargets";
 import { computeFieldDiff } from "../utils/resumeFieldDiff";
-import { useResumeListVersion } from "../features/resume/resumeListEvents";
 import type { DiffViewData } from "../types/resumeFieldDiff";
-import { useApi } from "../hooks/useApi";
 import type { ResumeBrief } from "../types";
+import { groupResumeIds } from "../features/resume/list/resumeGroups";
 import { t } from "../i18n";
 import { useLocale } from "../i18n/i18nContext";
-import {
-  DEFAULT_RESUME_SORT_STATE,
-  parseResumeSort,
-  toResumeSort,
-  type ResumeSortState,
-} from "../utils/resumeSort";
 import ResumeResultList from "./resumes/ResumeResultList";
+import {
+  readExpandedGroupKeys,
+  writeExpandedGroupKeys,
+} from "../features/resume/list/expandedGroups";
 import DeliveryArchiveModal from "../features/resume/delivery/DeliveryArchiveModal";
 import ResumeRenameModal from "./resumes/ResumeRenameModal";
 import ResumeNoteModal from "./resumes/ResumeNoteModal";
@@ -41,6 +37,10 @@ import { useResumeBatchActions } from "./resumes/useResumeBatchActions";
 import { buildResumeBatchRowActions } from "./resumes/resumeBatchActions";
 import BatchConfigModal from "../features/batch/BatchConfigModal";
 import ResumeFilterBar from "./resumes/ResumeFilterBar";
+import { useResumesPageView } from "./resumes/useResumesPageView";
+
+/** 本模块消费的深链参数（登记在 `utils/deepLinks.ts`，守卫双向比对）。 */
+export const DEEP_LINK_PARAMS: readonly string[] = ["resume_id"];
 
 export default function ResumesPage() {
   useLocale();
@@ -50,32 +50,42 @@ export default function ResumesPage() {
   const { message } = App.useApp();
   // 批量选择：勾选若干份简历后一次删除（全部进回收站，可恢复）。
   const batch = useBatchSelection<number>();
-  // 筛选 / 分页初值从 URL 读，改动后用 replace 写回（模式同 WebFormPage / JobsPage）。
-  const boolParam = (key: string): boolean | undefined => {
-    const raw = searchParams.get(key);
-    if (raw === "1") return true;
-    if (raw === "0") return false;
-    return undefined;
-  };
-  const [keyword, setKeyword] = useState(searchParams.get("keyword") ?? "");
-  const [page, setPage] = useState(Number(searchParams.get("page")) || 1);
-  const [pageSize, setPageSize] = useState(Number(searchParams.get("page_size")) || 10);
-  const [hasJobFilter, setHasJobFilter] = useState<boolean | undefined>(() => boolParam("has_job"));
+  /**
+   * 筛选 / 分页 / 排序 / 折叠切片都在 `useResumesPageView` 里（页面本体守住 500 行预算）。
+   * 两套排序状态并存的口径见该文件头：`sortState` 给服务端（平铺表列头），
+   * `groupSortState` 给折叠视图的本地组级排序。
+   */
+  const view = useResumesPageView();
+  const {
+    keyword,
+    jobId,
+    hasJobFilter,
+    page,
+    pageSize,
+    sortState,
+    groupSortState,
+    sortChanged,
+    folded,
+    pageGroups,
+    totalGroups,
+    loadedItems,
+    flatPageItems,
+    grouped,
+    loading,
+    reload,
+    patchResume,
+    error,
+    setPage,
+    setPageSize,
+    applyKeyword,
+    applyJobFilter,
+    applyHasJobFilter,
+    applySort,
+    applyGroupSort,
+    resetSort,
+  } = view;
   // 新建手写简历（R8）：以前只能从岗位页或「我的资料」进，简历中心自己没有入口。
   const [manualOpen, setManualOpen] = useState(false);
-  /**
-   * 排序（T2）：列头三态 + 「恢复默认排序」。初值从 URL 读一次（深链/刷新保持），
-   * 之后 URL 只是**输出**——每次排序都回读 URL 会让状态有两个真相。
-   * 非法值（含旧下拉框留下的 company_asc）由 parseResumeSort 回落到默认。
-   */
-  const [sortState, setSortState] = useState<ResumeSortState>(() =>
-    parseResumeSort(searchParams.get("sort")),
-  );
-  /** 排序变化：回到第 1 页（不然会停在一个"新排序下不存在的页"上）。 */
-  const applySort = useCallback((next: ResumeSortState) => {
-    setSortState(next);
-    setPage(1);
-  }, []);
 
   // 深链 ?resume_id=（RF-11 搜索直开）：挂载时读一次，数字有效才打开详情；
   // 关闭详情时把参数从 URL 移除（replace，不打历史）。镜像 JobsPage 的 job_id 模式。
@@ -85,8 +95,10 @@ export default function ResumesPage() {
   });
   // 新建 → 前往制作台：只作用于**这一次**打开（关掉详情就复位，见 onClose）。
   const [autoWorkbench, setAutoWorkbench] = useState(false);
-  const [favoriteResumeId, setFavoriteResumeId] = useState<number | null>(null);
-  const favoriteResumeIdRef = useRef<number | null>(null);
+  const [pendingFavoriteIds, setPendingFavoriteIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const pendingFavoriteIdsRef = useRef<Set<number>>(new Set());
   const [renameTarget, setRenameTarget] = useState<ResumeBrief | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -97,62 +109,19 @@ export default function ResumesPage() {
   const [diffAgainstId, setDiffAgainstId] = useState<number | null>(null);
   const [diffResult, setDiffResult] = useState<DiffViewData | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
-  const jobIdParam = searchParams.get("job_id");
-  const jobId = jobIdParam && /^\d+$/.test(jobIdParam) ? Number(jobIdParam) : undefined;
   // 岗位名由 JobFilterSelect 回传（它负责远程搜索与深链回查），Tag 与下拉共用同一份名称，
   // 避免两处各自解析出现"标签是 #3、下拉是岗位名"。
   const [jobLabel, setJobLabel] = useState("");
 
   /**
-   * 岗位筛选只改 `job_id`（选择时顺带回到第 1 页）。
-   *
-   * 刻意不用 `navigate("/resumes")`：那会把 keyword、has_job、page_size 一起清掉，
-   * 而"按岗位筛选"与"有/无目标岗位""关键词"是互相独立的三维条件。清空同理，只删 job_id。
-   *
-   * `page` 由下面那个统一写回器维护（只在 page > 1 时保留参数），所以"回到第 1 页"
-   * 表现为 URL 里没有 page、请求里的 page 是 1，与本页既有约定一致。
+   * 展开的组持久化：沿用 `resumeforge.*.v1` 惯例，坏 JSON 由 expandedGroups 容错成
+   * 「全部折叠」，不会让列表打不开。
    */
-  const applyJobFilter = useCallback(
-    (nextJobId: number | undefined) => {
-      setPage(1);
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          if (nextJobId === undefined) {
-            next.delete("job_id");
-          } else {
-            next.set("job_id", String(nextJobId));
-          }
-          return next;
-        },
-        { replace: true },
-      );
-    },
-    [setSearchParams],
-  );
-
-  /** 关键词提交（Enter / 防抖 / 清空共用）：回到第 1 页，不动岗位、排序等其它筛选。 */
-  const applyKeyword = useCallback((value: string) => {
-    setKeyword(value);
-    setPage(1);
+  const [expandedKeys, setExpandedKeysState] = useState<string[]>(() => readExpandedGroupKeys());
+  const setExpandedKeys = useCallback((keys: string[]) => {
+    setExpandedKeysState(keys);
+    writeExpandedGroupKeys(keys);
   }, []);
-
-  // T12：手写简历保存成功后广播版本号，放进 useApi 依赖里让列表自动重取。
-  const resumeListVersion = useResumeListVersion();
-  const { data, loading, reload, error } = useApi(
-    () =>
-      listResumes({
-        keyword,
-        page,
-        page_size: pageSize,
-        job_id: jobId,
-        has_job: hasJobFilter,
-        sort: toResumeSort(sortState),
-      }),
-    [keyword, page, pageSize, jobId, hasJobFilter, sortState, resumeListVersion],
-    // 回到前台静默重拉（问题 27a）：列表页最先开，避免"另一个窗口改完切回来还是旧的"。
-    { refetchOnFocus: {} },
-  );
 
   useEffect(() => {
     if (error) message.error(error);
@@ -172,30 +141,6 @@ export default function ResumesPage() {
     setSelectedIds: batch.setSelected,
   });
 
-  // 筛选 / 分页写回 URL（replace 语义）。effect 只依赖这些状态，不依赖 searchParams，
-  // 因此写回不会触发循环重渲染；job_id 参数通过 functional 更新原样保留。
-  useEffect(() => {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        const values: [string, string][] = [
-          ["keyword", keyword],
-          ["has_job", hasJobFilter === undefined ? "" : hasJobFilter ? "1" : "0"],
-          ["page", page > 1 ? String(page) : ""],
-          ["page_size", pageSize !== 10 ? String(pageSize) : ""],
-          // 默认排序不写回 URL：干净的链接比"默认值也显式写出来"更好读。
-          ["sort", sortState.explicit ? toResumeSort(sortState) : ""],
-        ];
-        for (const [key, value] of values) {
-          if (value) next.set(key, value);
-          else next.delete(key);
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  }, [keyword, hasJobFilter, page, pageSize, sortState, setSearchParams]);
-
   const remove = useCallback(
     async (id: number) => {
       try {
@@ -209,24 +154,43 @@ export default function ResumesPage() {
     [message, reload],
   );
 
+  /**
+   * 收藏：**乐观改写 + 单条合并**，不再 `await reload()`（#04）。
+   *
+   * 原来的做法是收藏成功就整表重拉（`useGroupedResumes` 每次最多补 20 页 2000 条），
+   * 列表被重新请求一遍、所有行拿到新引用，整表闪一次 loading。现在：
+   * 1. 立刻把这一条的 `favorite` 翻过来（星标即时反馈）；
+   * 2. 请求回来后**只合并** `favorite / favorited_at`（PATCH 返回的是 `ResumeOut`，
+   *    字段比列表项多，整对象替换会丢列表侧字段）；
+   * 3. 失败按原值回滚 + toast。
+   */
   const toggleFavorite = useCallback(
     async (record: ResumeBrief) => {
-      if (favoriteResumeIdRef.current !== null) return;
-      favoriteResumeIdRef.current = record.id;
-      setFavoriteResumeId(record.id);
+      // 同一行连点直接忽略；不同行可以并发——不再让整列星标为一条请求一起变灰（#6）。
+      if (pendingFavoriteIdsRef.current.has(record.id)) return;
+      pendingFavoriteIdsRef.current.add(record.id);
+      setPendingFavoriteIds(new Set(pendingFavoriteIdsRef.current));
+      const next = !record.favorite;
+      patchResume(record.id, { favorite: next });
       try {
-        await updateResumeFavorite(record.id, !record.favorite);
-        await reload();
+        const updated = await updateResumeFavorite(record.id, next);
+        // 服务端返回的是 `ResumeOut`：列表侧类型没声明 `favorited_at`，但接口确实返回它。
+        const merged = updated as { favorite: boolean; favorited_at?: string | null };
+        patchResume(record.id, {
+          favorite: merged.favorite,
+          favorited_at: merged.favorited_at ?? null,
+        });
       } catch (err) {
+        patchResume(record.id, { favorite: record.favorite });
         message.error(
           err instanceof Error ? err.message : t("resumesPage.error.favoriteUpdateFailed"),
         );
       } finally {
-        favoriteResumeIdRef.current = null;
-        setFavoriteResumeId(null);
+        pendingFavoriteIdsRef.current.delete(record.id);
+        setPendingFavoriteIds(new Set(pendingFavoriteIdsRef.current));
       }
     },
-    [message, reload],
+    [message, patchResume],
   );
 
   const batchActions = useResumeBatchActions({
@@ -239,6 +203,25 @@ export default function ResumesPage() {
     batch.selectedCount === 0 || batchActions.exporting,
   );
 
+  /**
+   * 选区摘要（#6）：从折叠表表头搬到批量栏。只数**多版本组**——用户勾一行却看到
+   * 计数从 1 跳到 N，这句话就是解释；别的页的组结构本地拿不到，只统计当前页。
+   * 页面本来就有 `pageGroups` 与 `batch.selectedIds`，不需要表格再把话传回来。
+   */
+  const wholeGroupCount = pageGroups.filter(
+    (group) =>
+      group.versionCount > 1 && groupResumeIds(group).every((id) => batch.selectedIds.has(id)),
+  ).length;
+  const batchSummary =
+    batch.selectedCount > 0
+      ? wholeGroupCount > 0
+        ? t("resumesPage.list.group.selectionSummary", {
+            count: batch.selectedCount,
+            groups: wholeGroupCount,
+          })
+        : t("resumesPage.list.group.selectionSummaryPlain", { count: batch.selectedCount })
+      : undefined;
+
   const confirmRename = async () => {
     if (!renameTarget || renaming) return;
     const title = renameValue.trim();
@@ -248,10 +231,15 @@ export default function ResumesPage() {
     }
     setRenaming(true);
     try {
-      await renameResume(renameTarget.id, title);
+      const updated = await renameResume(renameTarget.id, title);
+      // 就地写回标题与修改时间（#05）：`reload()` 会把整表打成 loading 态，
+      // 而用户改的只是这一行的名字。`updated_at` 变了，分组/排序这里会跟着重算。
+      patchResume(renameTarget.id, {
+        title: updated.title,
+        updated_at: updated.updated_at ?? null,
+      });
       message.success(t("resumesPage.rename.done"));
       setRenameTarget(null);
-      void reload();
     } catch (err) {
       message.error(err instanceof Error ? err.message : t("resumesPage.rename.failed"));
     } finally {
@@ -283,10 +271,11 @@ export default function ResumesPage() {
     if (!noteTarget || savingNote) return;
     setSavingNote(true);
     try {
-      await updateResumeNote(noteTarget.id, noteValue);
+      const updated = await updateResumeNote(noteTarget.id, noteValue);
+      // 就地写回备注（#05）：与重命名同一条理由——不为了一个字段重拉整张列表。
+      patchResume(noteTarget.id, { note: updated.note, updated_at: updated.updated_at ?? null });
       message.success(t("resumesPage.note.saved"));
       setNoteTarget(null);
-      void reload();
     } catch (err) {
       message.error(err instanceof Error ? err.message : t("resumesPage.note.saveFailed"));
     } finally {
@@ -303,7 +292,7 @@ export default function ResumesPage() {
           resumeId={previewId}
           // 全局入口没有"当前简历"上下文：把当前页列表交给弹层，用户可在这里选任意
           // 一份简历查看/删除归档的原件（W19 真实入口，不再只靠测试传 resumeId）。
-          resumeOptions={(data?.items ?? []).map((item) => ({
+          resumeOptions={loadedItems.map((item) => ({
             value: item.id,
             label: item.title,
           }))}
@@ -328,39 +317,47 @@ export default function ResumesPage() {
         jobId={jobId}
         jobLabel={jobLabel}
         hasJobFilter={hasJobFilter}
-        sortState={sortState}
+        // 「恢复默认排序」只看"当前屏幕上那套排序"是否离开默认：折叠视图归组级排序，
+        // 平铺视图归服务端排序。谁在屏幕上就复位谁（见 useResumesPageView 的 sortChanged）。
+        sortChanged={sortChanged}
         onNewResume={() => setManualOpen(true)}
         onOpenArchive={() => setArchiveOpen(true)}
         onJobFilterChange={applyJobFilter}
         onJobLabelChange={setJobLabel}
         onKeywordCommit={applyKeyword}
-        onHasJobFilterChange={(value) => {
-          setHasJobFilter(value);
-          setPage(1);
-        }}
-        onSortReset={() => applySort(DEFAULT_RESUME_SORT_STATE)}
+        onHasJobFilterChange={applyHasJobFilter}
+        onSortReset={resetSort}
       />
-      {batch.selecting && (
-        <ResumeBatchToolbar
-          count={batch.selectedCount}
-          total={data?.total ?? 0}
-          selectAllLoading={selectAllPagesLoading}
-          exporting={batchActions.exporting}
-          onSelectAll={() => void selectAllPages()}
-          onAction={batchActions.handleBatchAction}
-          onExit={batch.exitSelecting}
-        />
-      )}
+      <ResumeBatchToolbar
+        selecting={batch.selecting}
+        count={batch.selectedCount}
+        total={totalGroups}
+        summary={batchSummary}
+        selectAllLoading={selectAllPagesLoading}
+        exporting={batchActions.exporting}
+        onSelectAll={() => {
+          // CR-33：折叠视图里的「全选所有简历」会选中看不见的版本，且它是唯一一个
+          // 可能被误解为"对整组操作"的入口——明确拒绝，并告诉用户怎么继续。
+          // 平铺视图（没有可折叠的多版本）保持原行为。
+          if (!folded) {
+            void selectAllPages();
+            return;
+          }
+          message.info(t("resumes.list.selectAllFolded"));
+        }}
+        onAction={batchActions.handleBatchAction}
+        onExit={batch.exitSelecting}
+      />
       {/* 导出的「本次参数」弹窗：不随多选态卸载，确认后请求仍在跑时也能正常收起。 */}
       <BatchConfigModal mode="export" {...batchActions.configModal} />
       {error ? (
         <ErrorState description={error} onRetry={() => void reload()} />
       ) : (
         <ResumeResultList
-          data={data}
+          data={{ items: flatPageItems, total: loadedItems.length }}
           loading={loading}
           batch={batch}
-          favoriteResumeId={favoriteResumeId}
+          pendingFavoriteIds={pendingFavoriteIds}
           page={page}
           setPage={setPage}
           pageSize={pageSize}
@@ -379,6 +376,21 @@ export default function ResumesPage() {
           onSortChange={applySort}
           navigate={navigate}
           batchActions={batchRowActions}
+          groups={pageGroups}
+          totalGroups={totalGroups}
+          resumeCount={loadedItems.length}
+          groupSortState={groupSortState}
+          onGroupSortChange={applyGroupSort}
+          expandedKeys={expandedKeys}
+          setExpandedKeys={setExpandedKeys}
+        />
+      )}
+      {grouped?.truncated && (
+        <Alert
+          className="resume-group-capped"
+          type="info"
+          showIcon
+          title={t("resumes.list.capped")}
         />
       )}
       <ResumeDetailModal
@@ -426,7 +438,7 @@ export default function ResumesPage() {
         diffAgainstId={diffAgainstId}
         diffResult={diffResult}
         diffLoading={diffLoading}
-        items={data?.items ?? []}
+        items={loadedItems}
         onSelect={(value) => void selectDiffAgainst(value)}
         onClose={() => {
           if (!diffLoading) setDiffBase(null);

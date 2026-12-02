@@ -27,6 +27,7 @@ import { jobTypeLabelKey } from "../../i18n/enum/jobs";
 import { useLocale } from "../../i18n/i18nContext";
 import { jobCopyMenu } from "./jobRowCopyActions";
 import { jobStatusText, normalizeJobStatus } from "./jobStatusText";
+import { useJobExternalResumeUpload } from "./useJobExternalResumeUpload";
 
 // 值域与 pages/jobs/jobFilterOptions.ts 的 BatchAction 保持一致（新增动作两处同步改）；
 // 此处只判「有无批量操作进行中」，不区分具体动作。类型本地持有是因为 components
@@ -40,6 +41,8 @@ interface Props {
   rowSelection: TableRowSelection<JobList>;
   batchAction: BatchAction;
   favoriteJobId: number | null;
+  /** 深链定位到的行（#38）：临时底色，2 秒后由 hook 清空。 */
+  highlightedJobId?: number | null;
   page: number;
   pageSize: number;
   onToggleFavorite: (job: JobList) => void;
@@ -70,6 +73,7 @@ export default function JobTable({
   rowSelection,
   batchAction,
   favoriteJobId,
+  highlightedJobId = null,
   page,
   pageSize,
   onToggleFavorite,
@@ -90,6 +94,8 @@ export default function JobTable({
   // 「复制」的 Toast：工厂用同一个 message key 覆盖，连点不会堆成一列。
   const toast = useToast();
   const [graphJob, setGraphJob] = useState<JobList | null>(null);
+  // 「添加外部简历」的弹窗与上传流程（岗位由入口那一行预设，见 hook 文件头）。
+  const externalResumeUpload = useJobExternalResumeUpload();
   const columns: TableColumnsType<JobList> = [
     {
       title: t("jobTable.column.favorite"),
@@ -108,8 +114,9 @@ export default function JobTable({
             }
             className={`job-favorite-button${job.favorite ? " is-favorite" : ""}`}
             icon={job.favorite ? <StarFilled /> : <StarOutlined />}
-            loading={favoriteJobId === job.id}
-            disabled={batchAction !== null || favoriteJobId !== null}
+            // 收藏改为乐观更新（#41）：不再转圈，只禁用**这一行**防连点；
+            // 其它行的星标保持可点（原来的全表禁用会让翻页外的操作一起卡住）。
+            disabled={batchAction !== null || favoriteJobId === job.id}
             onClick={() => onToggleFavorite(job)}
           />
         </Tooltip>
@@ -292,6 +299,13 @@ export default function JobTable({
    */
   const secondaryActions = (job: JobList): RowActionItem[] => [
     { key: "write", label: t("jobTable.action.write"), onClick: () => onWrite(job) },
+    // 「添加外部简历」放在「写简历」之后、「查看简历」之前：三个动作是同一类
+    // （给这个岗位配一份简历），而外部简历是"别处生成、只读快照"，紧挨着写简历更顺。
+    {
+      key: "external-resume",
+      label: t("resumesPage.external.addFromJob"),
+      onClick: () => externalResumeUpload.openForJob(job),
+    },
     { key: "resumes", label: t("jobTable.action.resumes"), onClick: () => onViewResumes(job) },
     {
       key: "resume-graph",
@@ -333,6 +347,8 @@ export default function JobTable({
       <Table
         className="jobs-table"
         rowKey="id"
+        // 深链定位到的行（#38）：临时底色，2 秒后由 useJobPositionDeepLink 摘掉。
+        rowClassName={(job) => (job.id === highlightedJobId ? "job-row-highlight" : "")}
         rowSelection={selectionMode ? rowSelection : undefined}
         columns={columns}
         dataSource={jobs?.items ?? []}
@@ -382,6 +398,8 @@ export default function JobTable({
           }}
         />
       )}
+      {/* 外部简历上传弹窗：没有目标行时 `open=false`，与表格同生共死（不需要页面层知道）。 */}
+      {externalResumeUpload.modal}
     </>
   );
 }

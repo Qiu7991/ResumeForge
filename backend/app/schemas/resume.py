@@ -250,6 +250,10 @@ class ResumeBrief(BaseModel):
     revision: int = 0
     # 文档模式（W14/0054）：普通简历 1–3 页 / 长 CV 1–10 页。旧行 server_default 读作 resume。
     document_mode: ResumeMode = "resume"
+    # 投递次数（CR-33）：**只读聚合**，不是新存储列。有岗位的简历按
+    # ``application_track.job_id`` 统计整个岗位的投递条数（同岗位各版本拿到同一个数），
+    # 通用简历按 ``resume_id`` 统计本人被投递的次数；没有投递记录时为 0。
+    delivery_count: int = 0
 
 
 class ResumeOut(ResumeBrief):
@@ -391,6 +395,12 @@ class ResumeSuggestionsOut(BaseModel):
     job_title: str
     company: str
     suggestions: list[ResumeSuggestion] = Field(default_factory=list, max_length=20)
+    # #20：简历正文占提示词的字符数 / 当前模型窗口推导的上限 / 是否还能采纳建议。
+    # 旧任务结果缺这几项时回落成"可采纳"，不阻断既有列表展示。
+    chars: int = Field(default=0, ge=0)
+    limit: int = Field(default=0, ge=0)
+    can_adopt: bool = True
+    top_section: str = Field(default="", max_length=64)
 
 
 class ResumeRenderRequest(BaseModel):
@@ -454,4 +464,12 @@ class ResumeBatchRequest(BaseModel):
 
 
 class ResumeBatchDeleteResult(BaseModel):
+    """批量删除结果：实际删掉的条数 + 被跳过的条数（T06）。
+
+    ``skipped`` 为请求里"已不存在 / 已在回收站"的 id 计数。以前这类 id 会让整批
+    404、一条都不删；现在跳过它们照删其余的，同时如实报出跳过了几条，前端据此
+    提示"跳过 N 条已删除的"。老客户端只读 ``deleted``，字段有默认值所以不破坏兼容。
+    """
+
     deleted: int
+    skipped: int = 0

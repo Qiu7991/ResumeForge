@@ -12,8 +12,94 @@
 .interview-setup-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   container-type: inline-size;
+}
+
+/* 设定卡正文内边距（#21 紧凑档）：共享 settings-card 不动，只收本卡的 body 内边距。 */
+.interview-setup-card .ant-card-body {
+  padding: 16px;
+}
+
+/* #21 358px 档：标签与辅助说明都压到 18px 行高，标签下边距从 8px 收到 4px，
+   extra 去掉 30px 最小高度。约束只落在本卡，避免改到设置页其它表单。 */
+.interview-setup-card .ant-form-item-label {
+  padding-bottom: 4px !important;
+  line-height: 18px;
+}
+
+.interview-setup-card .ant-form-item-label > label {
+  height: 18px;
+  font-size: 13px;
+}
+
+.interview-setup-card .ant-form-item-extra {
+  min-height: 0;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 头像在紧凑档里不占一整行：26px 与标题同一行，卡片头从 56px 收到 36px。 */
+.interview-setup-card .jane-intro {
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.interview-setup-card .jane-avatar--intro {
+  width: 26px;
+  height: 26px;
+}
+
+/* 材料来源开关并到 Select 同一行（Q9，仅记录侧）：antd 的 Form.Item 控件容器
+   （.ant-form-item-control）才是 Select 与 extra 的共同父级，开关相对它 top: 0
+   才能与 Select 顶边齐平（旧写法加 top: 18px 实则相对控件容器下偏 18px）。
+   只限定在 .interview-material-field 内：复盘页与题库页的 MaterialSourceField 在正常流。 */
+/* antd-override: 布局无 token —— 显式固定控件容器为行内开关的相对定位锚点。 */
+.interview-material-field .ant-form-item-control {
+  position: relative;
+}
+
+.interview-material-field:has(.interview-material-source--inline) .ant-select {
+  /* 兜底 190 = 英文实测宽度，首帧不会压住；量完只会变小 */
+  width: calc(100% - var(--material-switch-w, 190px) - 8px);
+}
+
+/* 只有记录侧把开关浮到 Select 行；文件侧整块回到正常流 */
+.interview-material-field .interview-material-source--inline {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 30px;
+}
+
+.interview-material-switch {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 文件侧「当前材料」前移到来源块之前：在正常流里给来源块留 6px 呼吸间距，不影响记录侧。 */
+.interview-resume-current + .interview-material-source:not(.interview-material-source--inline) {
+  margin-top: 6px;
+}
+
+/* 岗位出口从 30px 按钮压到一行 18px 文本，和「当前材料」同一节奏。 */
+.interview-job-link-hint {
+  height: 18px;
+  margin-top: 0;
+  padding: 0;
+  line-height: 18px;
+}
+
+/* 标题与问候语同一行 baseline；头像由外层 .jane-intro 容器排列。 */
+.interview-setup-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
 }
 
 /* 材料行（问题 7）：两个材料字段单独成组；容器自己是 auto-fit 栅格，
@@ -62,17 +148,6 @@
   }
 }
 
-/* 边界文案（#41）：外层已不是栅格，普通块即可（类名保留作定位锚点）。 */
-.interview-setup-hint {
-  display: block;
-}
-
-/* 轮数说明（第 8 条）：放在字段网格下方全宽一行。留在轮数格子里时，点「指定轮数」
-   会让这段说明在窄列里折成 3 行、把整行撑高。 */
-.interview-setup-rounds-hint {
-  display: block;
-}
-
 /* 轮数（问题 05）：Segmented 与输入框同行——「指定轮数」时输入框在右侧出现。
    窄屏自动换行，不挤压两档短文案；输入框宽度跟随内容（轮数是 1–2 位数）。 */
 .interview-setup-rounds {
@@ -112,7 +187,7 @@
 /* 标签行右侧的辅助说明（「填写后覆盖风格设定」）。不带方位词：窄容器下两列会叠起来，
    「左侧/右侧」那时候就是假话。 */
 .interview-setup-label-hint {
-  margin-inline-start: 6px;
+  margin-inline-start: 4px;
   color: var(--rf-text-secondary);
   font-size: 12px;
   font-weight: 400;
@@ -124,6 +199,14 @@
 .interview-resume-current {
   display: block;
   margin-top: 4px;
+}
+
+/* 扫描件提示（T33）：与「当前材料」同一节奏，但再压一档字号——它是补充说明，
+   不能和来源本身抢同一行注意力。 */
+.interview-resume-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
 }
 
 /* 岗位侧的出口（Q3）：没有合适岗位时去岗位广场从链接导入。

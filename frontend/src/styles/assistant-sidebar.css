@@ -1,0 +1,491 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* 侧栏（历史会话）样式：2026-11-29 从 assistant-layout.css 原样搬出。
+ * 只含 .assistant-sidebar 及其后代（会话列表 / 分组 / 行 / 标题溢出）；
+ * 工作区、消息区与输入区仍在 assistant-layout.css。侧栏改版在这里增长。 */
+
+.assistant-sidebar {
+  min-width: 0;
+  /* #26 侧栏比内容区深一档，靠底色本身分层（参考 WorkBuddy/豆包 的左栏）。
+     text-body 混进 surface-alt：亮色变灰、暗色变亮，两边都是"高一层"而不是变脏。 */
+  background: color-mix(in srgb, var(--rf-text-body) 3%, var(--rf-surface-alt));
+  /* #21：它是 grid 项，默认 min-height:auto 会被内容顶高（展开「查看更多」后实测 962 > 工作区 784，
+     底部被裁掉）。压成 0 才会接受行高，让内部的滚动容器去滚。 */
+  min-height: 0;
+  padding-right: 12px;
+  border-right: 1px solid var(--rf-border-subtle);
+}
+
+/* #7 / #8 只作用于**真正的滚动容器**（侧栏的直接子节点）。
+   坑：每个区段内部的 `.ant-listy` 也带 `assistant-conversation-list` 类，
+   用后代选择器会命中它们 —— 于是「置顶」这类短列表自己也被 mask 渐隐，
+   滚动条样式/负边距也重复套在每个区段上。一律用 `>` 限定。 */
+.assistant-sidebar > .assistant-conversation-list {
+  margin-top: 12px;
+  /* 贴右：把 12px 右留白从容器外挪到容器内（行宽不变），滚动条落在侧栏边线上 */
+  margin-right: -12px;
+  padding-right: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.assistant-sidebar:hover > .assistant-conversation-list {
+  scrollbar-color: color-mix(in srgb, var(--rf-scrim) 45%, transparent) transparent;
+}
+
+/* 列表底部 28px 渐隐；滚到底（data-at-end）时取消，最后一屏不淡。 */
+.assistant-sidebar:not(.assistant-sidebar--floating) > .assistant-conversation-list {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%);
+}
+
+.assistant-sidebar:not(.assistant-sidebar--floating)
+  > .assistant-conversation-list[data-at-end="true"] {
+  mask-image: none;
+}
+
+/* 条目 34：两个区（最近 / 分组）。同一会话会在两区各出现一次，这是有意的。 */
+.assistant-conversation-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.assistant-group-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding-inline: 4px;
+}
+
+/* #10 段头的「新建分组」与分组头的两颗工具统一「悬停才出现」 */
+.assistant-group-section-head:hover .assistant-group-tools,
+.assistant-group-section-head:has(.assistant-group-tools:focus-within) .assistant-group-tools {
+  opacity: 1;
+}
+
+.assistant-group-section {
+  min-width: 0;
+}
+
+.assistant-recent-section {
+  min-width: 0;
+}
+
+.assistant-group-empty {
+  display: block;
+  padding: 6px 4px 2px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.assistant-conversation-group {
+  min-width: 0;
+}
+
+.assistant-conversation-group-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+
+.assistant-conversation-group-toggle {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  padding-inline: 4px;
+  color: var(--rf-text-body);
+}
+
+.assistant-conversation-group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-conversation-group-count {
+  flex: 0 0 auto;
+  color: var(--rf-text-secondary);
+  font-size: 12px;
+}
+
+.assistant-conversation-group-items {
+  min-width: 0;
+  padding-inline-start: 8px;
+}
+
+/*
+ * 去分页后列表全量渲染：页面形态让列表自身滚动（新对话/搜索/筛选留在视口内），
+ * 不把整页撑长；浮窗抽屉（.assistant-sidebar--floating）整体 overflow 滚动，
+ * 再嵌一层内滚会出现双滚动条，故排除。
+ */
+.assistant-sidebar:not(.assistant-sidebar--floating) > .assistant-conversation-list {
+  max-height: calc(var(--rf-viewport-h) - 300px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* #8 双栏档：列表吃满侧栏剩余高度，不再用 -300px 估算（1920×1080 下会空 188px）。 */
+@media (min-width: 1093px) {
+  .assistant-sidebar {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Q1：铺底层已由 .assistant-sidebar-resize::before 贯通整列，桌面非浮窗侧栏自身退为透明，
+     避免与铺底层叠出双线；< 1093px 抽屉与 .assistant-sidebar--floating 保持原样。 */
+  .assistant-sidebar:not(.assistant-sidebar--floating) {
+    position: relative;
+    z-index: 1;
+    background: transparent;
+    border-right-color: transparent;
+  }
+
+  .assistant-sidebar:not(.assistant-sidebar--floating) > .assistant-conversation-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
+/*
+ * 「新对话」按钮（及其下的批量操作条）与搜索输入框之间的呼吸间距。
+ * 两者原本零间距贴死（用户截图反馈）；10px 落在 8-12px 的建议带内，
+ * 与下方 Segmented 的 margin-top: 12px 同一节奏。整页与浮窗窄板共用。
+ */
+.assistant-conversation-search {
+  margin-top: 10px;
+}
+
+.assistant-conversation-filter {
+  margin-top: 12px;
+}
+
+/* List → Listy 迁移：行外壳类名由 .ant-list-item 换成 .ant-listy-item，
+   「当前对话」高亮经 :has() 作用到行外壳，行内布局（ListyItem）自带 flex。 */
+.assistant-conversation-list .ant-listy-item {
+  padding: 8px 4px;
+  border-radius: 6px;
+}
+
+.assistant-conversation-list .ant-listy-item:has(.is-active) {
+  background: var(--rf-surface-alt);
+}
+
+/* #1 三点按钮按预览稿绝对定位在行尾，不再从标题里扣掉 30px。
+   默认透明且不接指针，hover / 键盘聚焦才出现；行点击与右键菜单不受影响。 */
+.assistant-conversation-row .listy-item-actions {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.assistant-conversation-row:hover .listy-item-actions,
+.assistant-conversation-row:has(.listy-item-actions:focus-within) .listy-item-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 三点出现时让位：时间与完成点淡出，避免两个 30px 控件叠在同一段右侧。 */
+.assistant-conversation-time {
+  transition: opacity 0.1s ease;
+}
+
+.assistant-conversation-row:not(.is-selecting):hover .assistant-conversation-time,
+.assistant-conversation-row:not(.is-selecting):has(.listy-item-actions:focus-within)
+  .assistant-conversation-time {
+  opacity: 0;
+}
+
+.assistant-conversation-row:hover .assistant-row-done-dot,
+.assistant-conversation-row:has(.listy-item-actions:focus-within) .assistant-row-done-dot {
+  display: none;
+}
+
+.assistant-conversation-list .listy-item-actions {
+  gap: 0;
+}
+
+.assistant-conversation-more-button {
+  color: var(--rf-text-tertiary);
+}
+
+.assistant-conversation-more-button:hover,
+.assistant-conversation-list .ant-listy-item:has(.is-active) .assistant-conversation-more-button {
+  color: var(--rf-info);
+}
+
+.assistant-conversation-button {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--rf-text-body);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.assistant-conversation-title {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.assistant-conversation-title.is-overflowing {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 30px), transparent);
+}
+
+/* #2 进行中行：行最右 8 瓣旋转图标；hover 时图标隐藏、让位给「⋯」。 */
+.assistant-conversation-row {
+  position: relative;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.assistant-conversation-item {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.assistant-conversation-line {
+  display: flex;
+  /* #19：item 是 flex 容器，line 默认按内容收缩，标题 flex:1 撑不到行尾，
+     时间就落在标题旁边而不是右缘。让它吃满 item，时间才会对齐到同一列。 */
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.assistant-conversation-row.is-running:not(.is-selecting) .assistant-conversation-line {
+  padding-right: 26px;
+}
+
+.assistant-conversation-row.is-running .assistant-conversation-time {
+  display: none;
+}
+
+.assistant-row-spinner {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-flex;
+  color: var(--rf-info);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.assistant-row-spinner svg {
+  display: block;
+  animation: assistant-row-spin 1.1s linear infinite;
+}
+
+/* #3 完成态蓝点：置顶/最近区未读完成会话，7px 圆点 + 3px 浅蓝光圈。 */
+.assistant-row-done-dot {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rf-info);
+  box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.12);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+@keyframes assistant-row-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-row-spinner svg {
+    animation: none;
+  }
+}
+
+.assistant-conversation-row.is-running:hover .assistant-row-spinner,
+.assistant-conversation-row.is-running:has(.listy-item-actions:focus-within) .assistant-row-spinner,
+.assistant-conversation-row.is-selecting .assistant-row-spinner {
+  display: none;
+}
+
+/* #6 侧栏拖宽与渐隐光线：分隔条 6px，hover/拖动淡入上下渐隐光线。 */
+.assistant-page {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.assistant-sidebar-resize {
+  display: flex;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.assistant-sidebar-resize > .assistant-sidebar {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.assistant-sidebar-grip {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  width: 6px;
+  align-items: stretch;
+  justify-content: center;
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.assistant-sidebar-grip:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--rf-info);
+}
+
+.assistant-sidebar-grip-glow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  border-radius: 2px;
+  opacity: 0;
+  transition:
+    opacity 0.16s ease,
+    width 0.16s ease,
+    left 0.16s ease;
+  background: linear-gradient(
+    180deg,
+    rgba(22, 119, 255, 0) 0%,
+    rgba(22, 119, 255, 0.16) 14%,
+    rgba(22, 119, 255, 0.62) 50%,
+    rgba(22, 119, 255, 0.16) 86%,
+    rgba(22, 119, 255, 0) 100%
+  );
+}
+
+.assistant-sidebar-grip:hover .assistant-sidebar-grip-glow,
+.assistant-sidebar-grip:focus-visible .assistant-sidebar-grip-glow,
+.assistant-sidebar-grip.is-dragging .assistant-sidebar-grip-glow {
+  opacity: 1;
+}
+
+.assistant-sidebar-grip.is-dragging .assistant-sidebar-grip-glow {
+  left: 1.75px;
+  width: 2.5px;
+}
+
+/* #7 标题循环滚动：双份并排，溢出才启动；右侧 22px mask 渐隐。 */
+.assistant-title-mq {
+  display: inline-flex;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.assistant-title-mq-copy {
+  white-space: nowrap;
+}
+
+.assistant-title-mq.run {
+  width: max-content;
+  gap: 18px;
+  animation: assistant-title-move var(--mqd, 8s) linear infinite;
+}
+
+@keyframes assistant-title-move {
+  to {
+    transform: translateX(calc(-50% - 18px));
+  }
+}
+
+.assistant-conversation-title.is-clipped {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-title-mq.run {
+    animation: none;
+  }
+}
+
+/* #8 悬停信息卡：252px 白底圆角，标题 14/500，四行 12px。 */
+/* 卡自带白底/描边/阴影，弹层外壳的默认内边距与投影会在外面再套一圈深色框。
+   antd 6 的外壳是 .ant-popover-container（不是 .ant-popover-inner）；这里一并去掉。
+   antd-override: 私有信息卡形态，去掉外壳 padding/background/shadow 与箭头。 */
+.assistant-conversation-info-popover.ant-popover .ant-popover-container {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.assistant-conversation-info-popover .ant-popover-inner {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.assistant-conversation-info-popover .ant-popover-arrow {
+  display: none;
+}
+
+.assistant-conversation-info-popover .assistant-hovercard {
+  /* 252px 是含内边距与描边的整卡宽度：不写 border-box 会变成 282px。 */
+  box-sizing: border-box;
+  width: 252px;
+  background: var(--rf-surface);
+  border: 1px solid var(--rf-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(23, 42, 70, 0.16);
+  padding: 13px 14px 10px;
+}
+
+.assistant-hovercard-title {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assistant-hovercard-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.95;
+  color: var(--rf-text-secondary);
+  white-space: nowrap;
+}
+
+.assistant-hovercard-row .anticon {
+  width: 13px;
+  flex: none;
+  color: var(--rf-text-tertiary);
+}
+
+.assistant-hovercard-row em {
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

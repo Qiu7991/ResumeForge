@@ -96,13 +96,49 @@ export interface Track extends TrackRecord {
   created_at: string;
   updated_at: string;
   job_id: number | null;
+  /**
+   * 岗位深链（整改 #7）：这一行的岗位名能点去哪。
+   *
+   * **只读派生字段**：`job_id` 有值且岗位还在时就是它，否则后端按"同公司 + 岗位名相等
+   * 或为进度标题前缀"求唯一命中（见 `services/tracker_job_link.py`）。为 null 表示
+   * 没匹配上 / 岗位已删 / 有多个候选——此时岗位名保持纯文本，不给死链。
+   * 可选：单条详情等不做批量匹配的出口不带这个字段。
+   */
+  job_link_id?: number | null;
   resume_id: number | null;
-  /** 所用简历的标题快照（RF-17）：简历被删后仍可读；空 = 历史关联未知。 */
+  /**
+   * 关联的外部简历（T6）：用户在别处生成的 PDF / docx 原件。
+   *
+   * 与 `resume_id` **互斥**（后端契约守着，同时非空 422）；两张表 id 空间独立、会撞号，
+   * 所以下拉的值域是复合串 `internal:3` / `external:3`，**不要在这里改成裸数字**。
+   */
+  external_resume_id: number | null;
+  /**
+   * 所用简历的标题快照（RF-17 / T6）：**两种来源共用这一列**——内部简历取
+   * `resume_record.title`，外部简历取 `external_resume.name`。简历/外部简历被删后仍可读；
+   * 空 = 历史关联未知（界面标「历史关联」）。清空关联不会清空这里。
+   */
   resume_title: string;
   /** 投递渠道（RF-18）：用户自选，默认「未知」。 */
   channel: TrackChannel;
+  /** 关联链接（替代已删除的「状态回读」）：空串 = 没填。 */
+  link: string;
+  /**
+   * 最近一次「已联系」跟进决策的时刻（CR-19，naive UTC）。
+   *
+   * 只读派生字段：`GET /tracker/page` 按 `application_follow_up` 批查询补齐；
+   * `null` = 没联系过（或走的是不带该字段的旧接口/旧数据）——界面此时不显示跟进标记。
+   */
+  latest_followup?: string | null;
 }
 
+/**
+ * 提交时可写字段 = `Track` 去掉服务端生成的那些。
+ *
+ * `resume_id` / `external_resume_id` 是**可写**的关联（互斥，见 `Track.external_resume_id`），
+ * 必须留在这个类型里；`resume_title` 是只读快照，必须留在上面的 `Omit` 里。
+ * 判据：这个字段是「用户选的」还是「服务端算的」。
+ */
 export type TrackPayload = Omit<
   Track,
   "id" | "source" | "created_at" | "updated_at" | "resume_title"
@@ -167,7 +203,9 @@ export function emptyTrack(): TrackPayload {
     evidence: "",
     job_id: null,
     resume_id: null,
+    external_resume_id: null,
     channel: "unknown",
+    link: "",
   };
 }
 
@@ -191,7 +229,10 @@ export function trackPayload(track: Track, patch: Partial<TrackPayload> = {}): T
     evidence: track.evidence,
     job_id: track.job_id,
     resume_id: track.resume_id,
+    // 外部关联（T6）：漏这一行就是「保存后外部关联消失」——五处同批改的其中一处。
+    external_resume_id: track.external_resume_id,
     channel: track.channel,
+    link: track.link,
     ...patch,
   };
 }

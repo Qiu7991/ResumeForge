@@ -4,14 +4,15 @@
  * 纯展示：列头文案、结果/失败分类的渲染与行内动作。数据加载、筛选、批次分组与
  * 删除/重投的行为留在面板本体。
  */
-import { EyeOutlined, RedoOutlined } from "@ant-design/icons";
-import { Button, Space, Tag, Typography } from "antd";
+import { EyeOutlined, PictureOutlined, RedoOutlined } from "@ant-design/icons";
+import { Button, Space, Tag, Tooltip, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import ApplyRecordTrackButton from "./ApplyRecordTrackButton";
 import JdChangeBadge from "./insights/JdChangeBadge";
 import { RowActions } from "../../components/common/RowActions";
 import { formatDateTime } from "../../utils/format";
 import { TASK_ITEM_STATUS_META, failureLabel, type ApplyRecord } from "../../types";
+import { applyResumeLabel } from "./resumeLinkLabel";
 import { t } from "../../i18n";
 import {
   STEP_LABEL_KEYS,
@@ -51,16 +52,38 @@ export function buildApplyRecordColumns({
           )}
           {/* #15B JD 变更（被动式）：徽标与抽屉整块在组件里，本文件只挂一行。 */}
           <JdChangeBadge record={record} />
+          {/* #18：写没写过是这一行自己的事实（后端 track_id），刷新后仍然成立。
+              小字、次要色，追加在副行里，不另起一行——记录行已经三行了。 */}
+          {record.track_id != null && (
+            <Typography.Text type="secondary" className="apply-record-tracked">
+              {t("applyRecords.track.linked")}
+            </Typography.Text>
+          )}
         </Space>
       ),
     },
     {
       title: t("applyRecords.column.result"),
       dataIndex: "status",
-      width: 80,
-      render: (value: ApplyRecord["status"]) => {
+      // T8：成功行可能还要挂一枚「图片未送达」，80 放不下两枚标签（会挤成两行）。
+      width: 148,
+      render: (value: ApplyRecord["status"], record) => {
         const meta = TASK_ITEM_STATUS_META[value];
-        return <Tag color={meta.color}>{t(TASK_ITEM_STATUS_LABEL_KEYS[value])}</Tag>;
+        return (
+          <Space size={4} wrap>
+            <Tag color={meta.color}>{t(TASK_ITEM_STATUS_LABEL_KEYS[value])}</Tag>
+            {/* T8：图片没送到**不改**投递结果，所以它是一枚附在结果旁边的说明标签，
+                而不是另一种结果。文案与说明统一取 `applyQueue.image.*`
+                （同一件事在队列、记录、设置三处必须是同一句话）。 */}
+            {record.image_status === "upload_failed" && (
+              <Tooltip title={record.image_detail || t("applyQueue.image.notDeliveredHint")}>
+                <Tag color="orange" icon={<PictureOutlined />}>
+                  {t("applyQueue.image.notDelivered")}
+                </Tag>
+              </Tooltip>
+            )}
+          </Space>
+        );
       },
     },
     {
@@ -106,9 +129,11 @@ export function buildApplyRecordColumns({
     {
       title: t("applyRecords.column.resume"),
       dataIndex: "resume_title",
-      width: 120,
+      width: 140,
       ellipsis: true,
-      render: (v: string) => v || "-",
+      // T30：外部简历投的记录显示「外部 · xxx.pdf」（前缀走语言包），内部简历只显示标题；
+      // 两者都空才显示 `-`（当时没解析出可用简历）。
+      render: (_value: string, record: ApplyRecord) => applyResumeLabel(record, "-"),
     },
     {
       title: t("applyRecords.column.greeting"),

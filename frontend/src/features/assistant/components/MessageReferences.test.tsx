@@ -67,4 +67,47 @@ describe("message references (F36)", () => {
     fireEvent.keyDown(resumeChip, { key: "Enter" });
     expect(onOpenReference).toHaveBeenCalledWith("resume", 9);
   });
+
+  it("renders an external resume kept only in `resume_ref` and routes it to the external page", () => {
+    const onOpenReference = vi.fn();
+    render(
+      <MessageReferences
+        refs={{ resume_ref: "external:7", resume_kind: "external", resume_title: "Uploaded PDF" }}
+        onOpenReference={onOpenReference}
+      />,
+    );
+    expect(screen.getByText("Uploaded PDF")).toBeTruthy();
+    fireEvent.click(screen.getByRole("link"));
+    // 外部简历的 id 不能送进内部简历详情（两张表 id 会撞号）。
+    expect(onOpenReference).toHaveBeenCalledWith("external_resume", 7);
+  });
+
+  it("renders every job and resume in the #15 arrays, in order", () => {
+    const onOpenReference = vi.fn();
+    const { container } = render(
+      <MessageReferences
+        refs={{
+          job_id: 7,
+          job_title: "Growth Ops",
+          job_company: "Acme",
+          job_ids: [7, 8],
+          job_titles: ["Growth Ops", "Platform PM"],
+          resume_id: 9,
+          resume_refs: ["internal:9", "external:3"],
+          resume_titles: ["Growth resume", "Uploaded PDF"],
+        }}
+        onOpenReference={onOpenReference}
+      />,
+    );
+    expect(container.querySelectorAll(".assistant-ref-chip")).toHaveLength(4);
+    expect(screen.getByText("Growth Ops · Acme")).toBeTruthy();
+    expect(screen.getByText("Platform PM")).toBeTruthy();
+    expect(screen.getByText("Growth resume")).toBeTruthy();
+    expect(screen.getByText("Uploaded PDF")).toBeTruthy();
+    const links = screen.getAllByRole("link");
+    fireEvent.click(links[1]);
+    expect(onOpenReference).toHaveBeenCalledWith("job", 8);
+    fireEvent.click(links[3]);
+    expect(onOpenReference).toHaveBeenCalledWith("external_resume", 3);
+  });
 });

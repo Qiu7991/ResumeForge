@@ -26,6 +26,29 @@
   .assistant-page {
     height: calc(var(--rf-viewport-h) - var(--rf-header-height) - var(--rf-content-pad) * 2);
     min-height: 0;
+    /* #21：auto 行按 max-content 定高，侧栏展开「查看更多」后会把行撑到 962，
+       溢出行高、底部被裁（窗口本身不滚）。钉成 1fr 后两个栅格项都接受页面高。 */
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  /* Q1：桌面非浮窗双栏下，把左栏底色与右分隔线从 .app-content 内边距铺满到导航右缘、
+     页头下沿与窗口底。必须挂在 .assistant-sidebar-resize 上才能继承 --assistant-sidebar-w。 */
+  .assistant-page:not(.assistant-page--floating) .assistant-sidebar-resize {
+    position: relative;
+  }
+
+  .assistant-page:not(.assistant-page--floating) .assistant-sidebar-resize::before {
+    content: "";
+    position: absolute;
+    top: calc(-1 * var(--rf-content-pad, 24px));
+    bottom: calc(-1 * var(--rf-content-pad, 24px));
+    left: calc(-1 * var(--rf-content-pad, 24px));
+    box-sizing: border-box;
+    width: calc(var(--assistant-sidebar-w, 280px) + var(--rf-content-pad, 24px) - 6px);
+    background: color-mix(in srgb, var(--rf-text-body) 3%, var(--rf-surface-alt));
+    border-right: 1px solid var(--rf-border-subtle);
+    pointer-events: none;
+    z-index: 0;
   }
 
   .assistant-workspace {
@@ -62,118 +85,8 @@
   overflow-y: auto;
 }
 
-.assistant-sidebar {
-  min-width: 0;
-  padding-right: 12px;
-  border-right: 1px solid var(--rf-border-subtle);
-}
-
-.assistant-conversation-list {
-  margin-top: 12px;
-}
-
-/*
- * 去分页后列表全量渲染：页面形态让列表自身滚动（新对话/搜索/筛选留在视口内），
- * 不把整页撑长；浮窗抽屉（.assistant-sidebar--floating）整体 overflow 滚动，
- * 再嵌一层内滚会出现双滚动条，故排除。
- */
-.assistant-sidebar:not(.assistant-sidebar--floating) .assistant-conversation-list {
-  max-height: calc(var(--rf-viewport-h) - 300px);
-  overflow-y: auto;
-}
-
-/*
- * 「新对话」按钮（及其下的批量操作条）与搜索输入框之间的呼吸间距。
- * 两者原本零间距贴死（用户截图反馈）；10px 落在 8-12px 的建议带内，
- * 与下方 Segmented 的 margin-top: 12px 同一节奏。整页与浮窗窄板共用。
- */
-.assistant-conversation-search {
-  margin-top: 10px;
-}
-
-.assistant-conversation-filter {
-  margin-top: 12px;
-}
-
-/* List → Listy 迁移：行外壳类名由 .ant-list-item 换成 .ant-listy-item，
-   「当前对话」高亮经 :has() 作用到行外壳，行内布局（ListyItem）自带 flex。 */
-.assistant-conversation-list .ant-listy-item {
-  padding: 8px 4px;
-  border-radius: 6px;
-}
-
-.assistant-conversation-list .ant-listy-item:has(.is-active) {
-  background: var(--rf-surface-alt);
-}
-
-.assistant-conversation-list .listy-item-actions {
-  gap: 0;
-}
-
-.assistant-conversation-more-button {
-  color: var(--rf-text-tertiary);
-}
-
-.assistant-conversation-more-button:hover,
-.assistant-conversation-list .ant-listy-item:has(.is-active) .assistant-conversation-more-button {
-  color: var(--rf-info);
-}
-
-.assistant-conversation-button {
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--rf-text-body);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-
-.assistant-conversation-title {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.assistant-conversation-flags {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: 6px;
-  color: var(--rf-favorite);
-  font-size: 12px;
-  vertical-align: 1px;
-}
-
-.assistant-conversation-flags .anticon-pushpin {
-  color: var(--rf-info);
-}
-
-.assistant-conversation-title.is-overflowing {
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 30px), transparent);
-  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 30px), transparent);
-}
-
-.assistant-conversation-title > span {
-  display: inline-block;
-  min-width: 100%;
-  will-change: transform;
-}
-
-.assistant-conversation-button:hover .assistant-conversation-title.is-overflowing > span,
-.assistant-conversation-button:focus-visible .assistant-conversation-title.is-overflowing > span {
-  animation: assistant-conversation-title-scroll 3.6s ease-in-out 0.55s infinite alternate;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .assistant-conversation-button:hover .assistant-conversation-title.is-overflowing > span,
-  .assistant-conversation-button:focus-visible .assistant-conversation-title.is-overflowing > span {
-    animation: none;
-  }
-}
+/* 侧栏（.assistant-sidebar 及其后代）已拆到 assistant-sidebar.css：
+ * 侧栏改版要有独立的增长空间，本文件已贴 500 行预算。 */
 
 /*
  * 三行式工作区：标题 / 可滚动的消息区 / 固定在底部的输入区。
@@ -200,7 +113,6 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 12px;
   border-bottom: 1px solid var(--rf-border-subtle);
 }
 
@@ -209,7 +121,14 @@
 }
 
 .assistant-header-titles {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+/* 「视角·通用」永远贴最右，不被长标题挤走。 */
+.assistant-header-actions {
+  flex: none;
+  margin-left: auto;
 }
 
 /* 技能指示贴着标题行，不抢标题的位置，也不因为长名字把标题挤变形。 */
@@ -231,8 +150,68 @@
   /* 吃掉标题与输入区之外的全部高度，并在内部滚动（吸底跟随见 useAssistantAutoScroll）。 */
   flex: 1 1 auto;
   min-height: 320px;
-  padding: 18px 4px;
   overflow-y: auto;
+}
+
+/* #11：页头 / 今日简报 / 消息 / 输入区共用同一条 760px 内容列。
+   页头原先"通栏贴左"、简报自贴 16px、消息与输入区各自 760 居中，于是 1440 下出现
+   三套左缘（标题 564 / 简报 556 / 消息 619），1920 下标题与消息差 287px、页头右控件
+   还比内容右缘多出 55px。四块统一进同一条列：宽度上限一样、左右内边距一样，
+   内容左缘与右缘自然对齐。
+   仅页面形态：浮窗卡片（`.assistant-page--floating`）保持自身紧凑布局，不套这条限宽。 */
+.assistant-page:not(.assistant-page--floating) .assistant-header {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 24px 12px;
+}
+
+/* 今日简报/任务条也走同一条 760 列，不能各自贴不同的左缘
+   （上方 `.assistant-breadth` 的可压缩/自滚行为保留，这里只补宽度与内边距）。 */
+/* 内容列宽：消息正文与输入区共用一条连续列宽（Q19）。
+   写成变量是因为消息区要拿它算居中内边距（见下方 #24）。 */
+.assistant-page:not(.assistant-page--floating) {
+  --rf-assistant-col: clamp(840px, 60vw, 1080px);
+}
+
+/* #26 今日简报/任务条与页头共用一条左缘：之前它跟着内容列居中，宽屏下标题顶左、
+   简报却浮在页面中间，读起来像两个不相干的模块。现在铺满内容区、左右各留 24px。 */
+.assistant-breadth {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 24px 8px;
+}
+
+.assistant-page:not(.assistant-page--floating) .assistant-messages {
+  width: 100%;
+  max-width: var(--rf-assistant-col);
+  margin: 0 auto;
+  padding: 0 26px;
+}
+
+/* #24 滚动条贴到界面最右：消息区是滚动容器，之前它自己就是那条 840 列，
+   滚动条便停在内容右缘（1920 下离窗口还有 237px）。改成"容器铺到内容区右缘、
+   正文用内边距居中"：滚动条落在窗口右侧，正文左右位置与原来逐像素一致。
+   高度上它仍是 flex 子项，吸底/滚动逻辑不受影响。 */
+@media (min-width: 1093px) {
+  .assistant-page:not(.assistant-page--floating) .assistant-messages {
+    /* 负右外边距吃掉 .app-content 的右内边距，滚动条才能贴到窗口边（不是列边）。 */
+    width: auto;
+    max-width: none;
+    margin: 0 calc(-1 * var(--rf-content-pad)) 0 0;
+    /* 50% 按**包含块**（工作区）算：左右各让出 (工作区 − 列宽)/2，再补原来的 26px 内边距；
+       右侧额外加回被负边距吃掉的那一段，正文右缘保持不动。 */
+    padding-inline: max(26px, calc(50% - var(--rf-assistant-col) / 2 + 26px))
+      calc(max(26px, calc(50% - var(--rf-assistant-col) / 2 + 26px)) + var(--rf-content-pad));
+  }
+}
+
+.assistant-page:not(.assistant-page--floating) .assistant-composer {
+  max-width: var(--rf-assistant-col);
+  margin: 0 auto;
+  /* 内边距归 assistant-composer.css 管（单层卡片后需要上下内边距）；
+     这里只负责列宽，别再用 0 26px 覆盖掉它。 */
 }
 
 /* 「回到底部」（问题 A）：流式期间用户上翻退出吸底后的悬浮按钮。
@@ -359,12 +338,30 @@
   font-size: 12px;
 }
 
-/* 弹层：每项两行（名字 + 一句说明）。名字行左侧不留空，打勾在右端。 */
+/* 弹层：按用途分三组，每项两行（名字 + 一句说明）。八项约 500px，必须限高加滚动（#23）。 */
 .assistant-persona-menu {
   display: grid;
   gap: 2px;
   width: 300px;
   max-width: 78vw;
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+}
+
+.assistant-persona-group {
+  display: grid;
+  gap: 2px;
+}
+
+.assistant-persona-group + .assistant-persona-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--rf-border-subtle);
+}
+
+.assistant-persona-group-title {
+  padding: 6px 8px 2px;
+  font-size: 11px;
 }
 
 .assistant-persona-menu-hint {
@@ -408,4 +405,66 @@
   color: var(--rf-text-secondary);
   font-size: 12px;
   line-height: 1.45;
+}
+
+/* ===== #3 完成跨页提醒卡 =====
+   全局挂载在 GlobalOverlays：右下角 300px，层级 40（与批量 AI 浮条同档，远低于弹层基座）。 */
+.assistant-done-card {
+  position: fixed;
+  right: 24px;
+  bottom: 88px;
+  z-index: 40;
+  width: 300px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--rf-border);
+  border-radius: 10px;
+  background: var(--rf-surface);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--rf-brand) 16%, transparent);
+}
+
+.assistant-done-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-done-card-icon {
+  flex: 0 0 auto;
+  color: var(--rf-info);
+}
+
+.assistant-done-card-title {
+  flex: 1 1 auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rf-text-body);
+}
+
+.assistant-done-card-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  padding: 4px;
+  background: transparent;
+  color: var(--rf-text-secondary);
+  cursor: pointer;
+}
+
+.assistant-done-card-body {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--rf-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-done-card-actions {
+  margin-top: 4px;
+  display: flex;
+  justify-content: flex-end;
 }

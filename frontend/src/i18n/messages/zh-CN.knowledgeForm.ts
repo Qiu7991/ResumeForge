@@ -19,8 +19,8 @@ const knowledgeForm = {
   "knowledgeForm.label.source": "来源",
 
   "knowledgeForm.label.reason": "为什么记这条",
+  "knowledgeForm.reasonShort": "回看时先看这句",
   "knowledgeForm.placeholder.reason": "一句话说明为什么值得记（≤120 字），如：二面被问到限流",
-  "knowledgeForm.hint.reason": "这句话比正文更值钱：以后回看时先看它。",
   "knowledgeForm.label.company": "关联公司",
   "knowledgeForm.placeholder.company": "可选，如：字节跳动",
   "knowledgeForm.label.job": "关联岗位",
@@ -32,6 +32,14 @@ const knowledgeForm = {
   "knowledgeForm.hint.keyPoints": "最多 20 条，每条 ≤200 字",
   "knowledgeForm.action.addKeyPoint": "添加要点",
   "knowledgeForm.action.removeKeyPoint": "删除这条要点",
+
+  "knowledgeForm.label.question": "题干",
+  "knowledgeForm.placeholder.question": "这张卡要自测的问题",
+  "knowledgeForm.label.template": "题型",
+  "knowledgeForm.template.behavioral": "行为面",
+  "knowledgeForm.template.technical": "技术面",
+  "knowledgeForm.template.project": "项目深挖",
+  "knowledgeForm.template.followup": "反问",
 
   "knowledgeForm.label.content": "正文内容",
   "knowledgeForm.error.titleRequired": "请填写标题",

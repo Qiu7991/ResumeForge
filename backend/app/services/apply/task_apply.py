@@ -18,6 +18,9 @@ from ...models.apply import (
     FAILURE_SITE_UNSUPPORTED,
     FAILURE_UNCONFIRMED,
     FAILURE_UNKNOWN,
+    IMAGE_STATUS_SENT,
+    IMAGE_STATUS_SKIPPED,
+    IMAGE_STATUS_UPLOAD_FAILED,
     ITEM_STATUS_FAILED,
     ITEM_STATUS_RUNNING,
     ITEM_STATUS_SKIPPED,
@@ -27,6 +30,7 @@ from ...models.apply import (
     STEP_IDLE,
     STEP_OPENING,
     STEP_SUBMITTING,
+    STEP_UPLOADING,
     STEP_VERIFYING,
     STOP_REASON_DONE,
     STOP_REASON_ERROR,
@@ -45,6 +49,13 @@ from ..sites.base import SiteFailure
 from ..sites.registry import get_registry
 from .blocklist import skip_if_blocked
 from .failure_taxonomy import classify_failure
+from .greeting_image import (
+    GreetingImageError,
+    get_greeting_image_setting,
+    record_image_result,
+    resolve_image_ids,
+    stage_greeting_images,
+)
 from .greeting_templates import render_greeting_template
 from .pacing import interruptible_sleep as interruptible_sleep
 from .task_apply_helpers import (
@@ -305,17 +316,18 @@ def execute_item(
     adapter = registry.resolve_for_job(job)
     if adapter is None:
         raise SiteFailure(FAILURE_SITE_UNSUPPORTED, apply_service.unsupported_site_message(job))
-    resume = apply_service.resolve_resume(session, job.id, item.resume_id)
-    if resume is None and adapter.requires_resume:
+    # T30：内部简历 / 外部简历原件都从 ``resume_plan`` 出（附件只记 external_resume.file_id）。
+    plan = apply_service.resume_plan(session, job, item)
+    if plan.resume is None and plan.file_id is None and adapter.requires_resume:
         # 资料不足是用户可解决的前置条件，按软跳过处理（不计失败、不触发熔断），
         # 但留下 profile_insufficient 分类，统计与界面才能把它和站点故障区分开。
         raise ItemSkip(
-            "未找到可用简历：请先在简历中心为该岗位生成简历后再投递",
+            plan.missing_reason or "未找到可用简历：请先在简历中心为该岗位生成简历后再投递",
             category=FAILURE_PROFILE_INSUFFICIENT,
             step=STEP_FILLING,
             target="resume_upload",
         )
-    data = apply_service.build_apply_data(session, resume)
+    data = apply_service.build_apply_data(session, plan.resume)
     # 招呼语闸门：开启「发送前必须确认」时，**用户确认过**的那段文字才是放行凭据。
     # 只有字还不够——按岗位批量生成的文案在用户保存前同样是未确认状态。
     # 没有就跳过：绝不拿默认招呼语或 AI 草稿悄悄替用户发出去（那正是他要避免的群发）。
@@ -337,7 +349,9 @@ def execute_item(
     # 提前替换会让队列里的文案与用户看到的不一致；未知花括号原样保留（见渲染函数）。
     greeting = render_greeting_template(
         greeting,
-        company=item.company, job_title=item.job_title, name=str(data.get("name", "")),
+        company=item.company,
+        job_title=item.job_title,
+        name=str(data.get("name", "")),
     )
 
     step_started = time.monotonic()
@@ -391,6 +405,129 @@ def execute_item(
         raise SiteFailure(FAILURE_UNCONFIRMED, "未能确认投递成功，请在浏览器中核对")
     if outcome.greeting_sent:
         item.greeting = outcome.greeting_sent
+    # 文本确认送达之后才补发图片（落点 B：失败可隔离，重试不会重复发招呼语）。
+    _upload_greeting_images(session, task, item, client, adapter)
+
+
+def _upload_greeting_images(
+    session: Any, task: ApplyTask, item: ApplyTaskItem, client: CdpClient, adapter: Any
+) -> None:
+    """招呼语送达后补发图片：**任何失败都不改投递状态**。
+
+    为什么整个函数不抛异常：招呼语已经发出去了。把这条判失败会让用户重投一次——招聘方会
+    收到两条招呼语，而图片最多只是没发出去。所以每一步的失败都收成
+    ``image_status`` + 一句能照着做的诊断（``image_target`` 恒为招呼语配图）。
+
+    临时文件的清理放在 ``finally``：无论上传成功、站点报错还是内部异常，目录都必须消失
+    （里面是用户的截图，不该留在系统临时目录里）。
+    """
+    setting = get_greeting_image_setting(session)
+    image_ids = resolve_image_ids(item.image_ids, setting)
+    if not image_ids:
+        # 没选图 = 连这一步都不开：不做"空列表也去点一下上传按钮"这种多余动作
+        # （反证用例断言的正是 CDP 调用序列里不出现 setFileInputFiles）。
+        return
+
+    site_key = str(getattr(adapter, "key", ""))
+    adapter_version = str(getattr(adapter, "version", "") or "0")
+    step_started = time.monotonic()
+    task.current_step = STEP_UPLOADING
+    session.commit()
+    record_step(
+        task,
+        item,
+        STEP_UPLOADING,
+        site_key=site_key,
+        adapter_version=adapter_version,
+        since=step_started,
+    )
+
+    uploader = getattr(adapter, "upload_greeting_images", None)
+    if uploader is None:
+        record_image_result(
+            session,
+            item,
+            status=IMAGE_STATUS_SKIPPED,
+            detail=f"当前站点适配器（{site_key or '未知'}）不支持自动附带图片，本次只发了文本招呼语",
+            file_ids=image_ids,
+        )
+        return
+
+    try:
+        staging = stage_greeting_images(session, image_ids)
+    except GreetingImageError as exc:
+        # 本地校验不通过（图被删了 / 超过 2MB / 加起来超过 5MB / 不是图片）：
+        # 一张都没交给站点，如实记 skipped —— 用户改一次设置就能解决。
+        record_image_result(
+            session, item, status=IMAGE_STATUS_SKIPPED, detail=str(exc), file_ids=image_ids
+        )
+        return
+    except Exception:  # noqa: BLE001 - 准备图片失败同样不能打死这条已送达的投递
+        logger.exception("准备招呼语配图失败 task_id=%s item_id=%s", task.id, item.id)
+        record_image_result(
+            session,
+            item,
+            status=IMAGE_STATUS_SKIPPED,
+            detail="准备图片文件时发生内部错误，请查看后端日志；文本招呼语已送达",
+            file_ids=image_ids,
+        )
+        return
+
+    try:
+        # 发图按「公司名 + 岗位名」两个键定位招聘方（只按公司名会在同公司多个 HR 时发错人，R23）；
+        # 两个键筛完不唯一就明确失败，绝不盲点第一条。签名见 sites/boss_apply_image.py。
+        uploader(client, staging.paths(), company=str(item.company or ""), job_title=str(item.job_title or ""))
+    except SiteFailure as exc:
+        # 站点的图片上传失败（形态不符 / 找不到控件 / 气泡没出现）：分类是站点给的，
+        # 但**这条投递仍然算成功**——文本已经发出去了。
+        record_image_result(
+            session,
+            item,
+            status=IMAGE_STATUS_UPLOAD_FAILED,
+            detail=f"{exc.category}：{exc.detail}",
+            file_ids=staging.file_ids(),
+        )
+    except CdpError as exc:
+        record_image_result(
+            session,
+            item,
+            status=IMAGE_STATUS_UPLOAD_FAILED,
+            detail=f"发送图片时与浏览器通信失败：{exc}",
+            file_ids=staging.file_ids(),
+        )
+    except GreetingImageError as exc:
+        record_image_result(
+            session,
+            item,
+            status=IMAGE_STATUS_UPLOAD_FAILED,
+            detail=str(exc),
+            file_ids=staging.file_ids(),
+        )
+    except Exception:  # noqa: BLE001 - 见函数开头：图片这支的异常一律就地消化
+        logger.exception("发送招呼语配图失败 task_id=%s item_id=%s", task.id, item.id)
+        record_image_result(
+            session,
+            item,
+            status=IMAGE_STATUS_UPLOAD_FAILED,
+            detail="发送图片时发生内部错误，请查看后端日志；文本招呼语已送达",
+            file_ids=staging.file_ids(),
+        )
+    else:
+        # 「发给了谁」必须落库（2026-11-24 队列 #17 万事云：回报已发出、实际发到别人会话，
+        # 只写"已发出 N 张"事后无法核对）。标题由适配器发图成功时核对通过后回报。
+        target = str(getattr(adapter, "greeting_image_target", "") or "")
+        who = f"向「{target}」" if target else "随招呼语"
+        detail = f"已{who}发出 {len(staging.images)} 张图片"
+        record_image_result(
+            session,
+            item,
+            status=IMAGE_STATUS_SENT,
+            detail=detail,
+            file_ids=staging.file_ids(),
+        )
+    finally:
+        # 无论上面走哪条分支（含成功），临时文件都必须删掉：里面是用户的截图。
+        staging.cleanup()
 
 
 __all__ = [

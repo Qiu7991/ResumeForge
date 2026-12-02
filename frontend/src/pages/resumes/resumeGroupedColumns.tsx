@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * 折叠视图的列定义（方案 A「岗位分区列表」，2026-11-26；#13 尺寸 / #15 收藏列 2026-11-27）。
+ *
+ * 六列：岗位 / 简历（两行身份）｜收藏｜最近更新｜投递｜操作。原来那张表的病根都在这里：
+ *
+ * - 第一列表头写「简历标题」，多版本组里渲染的却是岗位名 —— 现在列名叫「岗位 / 简历」，
+ *   单元格按"这一行是什么"自己决定主身份。
+ * - 多版本组的「目标岗位」列是空的（只有 `versionCount === 1` 才给 Tag），一大块白。
+ *   现在岗位名就是主身份、公司进副行，不再有空的整列。
+ * - 列内重复文案（「最近更新 {time}」上方表头已经叫「最近更新」）—— 现在只渲染时间值，
+ *   数字用 `tabular-nums` 纵向对齐；投递 0 次显示 `—` 而不是"投递过 0 次"。
+ *
+ * 排序是**本地组级**的（`utils/groupSort`）：三态列头、默认态不显示箭头，与岗位广场
+ * 同一套交互，但排序对象是"组"而不是"简历"。服务端排序仍由平铺表与数据层使用。
+ *
+ * 文件名小写开头是有意的：本模块导出的是**纯构造函数**（`buildGroupedColumns`），
+ * 在里面调 `t()` 是替调用方取文案，由 `ResumeGroupedTable` 的 `useLocale()` 负责订阅
+ * 语言变化（见 `src/i18n/localeSubscription.test.ts` 里 `isComponentFile` 的说明）。
+ */
+import { Button, Tag } from "antd";
+import type { TableColumnsType } from "antd";
+import { t } from "../../i18n";
+import { formatDateTime } from "../../utils/format";
+import { groupSortDirections, groupSortOrderFor, type GroupSortState } from "../../utils/groupSort";
+import type { ResumeGroup } from "../../features/resume/list/resumeGroups";
+import { GROUP_COLUMN_WIDTHS } from "./resumeGroupLayout";
+import type { GroupMenuContext } from "./resumeGroupMenu";
+import { GroupExpandButton, GroupRowActions } from "./groupRowInteraction";
+import { buildFavoriteColumn, FavoriteCell } from "./resumeFavoriteColumn";
+import GroupFavoriteBadge from "./GroupFavoriteBadge";
+
+/**
+ * 列定义入参。
+ *
+ * **只放会影响列结构的东西**（#05）：`narrow` / `groupSortState`。
+ * 展开状态通过 `GroupExpandProvider` 交给 `GroupExpandButton` / `GroupRowActions`
+ * 自行订阅；多选态通过 `SelectionModeProvider` 交给动作格与收藏格（#6）——
+ * 这里放 `isExpanded` / `selecting` 的话，每次展开或切多选都会让 `columns` 换引用、整表重建。
+ */
+export interface GroupedColumnArgs {
+  menuCtx: GroupMenuContext;
+  groupSortState: GroupSortState;
+  onGroupSortChange: (next: GroupSortState) => void;
+  setPreviewId: (id: number) => void;
+  /** 窄档（`mqMax("narrow")`）：收窄时间列，收起「投递」列。 */
+  narrow: boolean;
+}
+
+/** 多版本组 / 单版本组 / 通用简历的主身份都是"岗位名或简历标题"，副行各有各的写法。 */
+function identityOf(group: ResumeGroup): { primary: string; secondary: string } {
+  if (group.jobId === null)
+    return { primary: group.latest.title, secondary: group.latest.job_title };
+  return { primary: group.jobTitle || `#${group.jobId}`, secondary: group.company };
+}
+
+/**
+ * 第一列：两行身份 + 自绘展开按钮。
+ *
+ * 三档渲染：
+ * - 多版本组：主行岗位名（**纯文本**，R25）+「N 个版本」chip；副行「公司 · 最新版本 {标题}」。
+ * - 单版本组：主行岗位名（**纯文本**）；副行「公司 · 该版本标题」（→ 详情）。
+ * - 通用简历（无 job_id）：主行简历标题（→ 自己的详情）；副行「通用简历」tag + 求职意向。
+ *
+ * ## 岗位名为什么不再是链接（R25）
+ *
+ * 原来它是 `Button type="link"` → `/jobs?job_id=N`：用户想看清岗位名，点一下就整页
+ * 跳到岗位广场；通用简历一旦有两个版本还会拼出 `/jobs?job_id=null`。跳转没有消失，
+ * 只是挪进了右键/「⋯」菜单（`secondaryActionsFor` 的 `open_job`）——**误触优先于可发现性**。
+ * 平铺表的同名列同一口径。
+ *
+ * 通用简历的主行仍是按钮：它打开的**就是这一行自己的详情**（不离开上下文），
+ * 与"被带走"是两件事。副行里最新版本的标题也保留详情入口。
+ */
+function groupIdentity(group: ResumeGroup, args: GroupedColumnArgs) {
+  const { setPreviewId } = args;
+  const { primary, secondary } = identityOf(group);
+  const isGeneral = group.jobId === null;
+  const stacked = group.versionCount > 1;
+
+  /**
+   * 展开按钮占位：单版本组没有"展开"这回事，但箭头位仍要留出来，
+   * 否则同列里带箭头与不带箭头的岗位名左缘差 20px，读起来像两级缩进。
+   *
+   * 按钮本体（`GroupExpandButton`）自行订阅展开上下文：展开状态变化时只重渲染这一个
+   * 按钮，不会让 `columns` 换引用（#05）。命名口径见 `groupRowInteraction.tsx`。
+   */
+  const expandSlot = stacked ? (
+    <GroupExpandButton groupKey={group.key} />
+  ) : (
+    <span className="rf-group-expand-placeholder" aria-hidden="true" />
+  );
+
+  const primaryNode = isGeneral ? (
+    <Button
+      type="link"
+      className="table-text-link rf-group-identity-name"
+      onClick={() => setPreviewId(group.latest.id)}
+    >
+      {primary}
+    </Button>
+  ) : (
+    <span className="rf-group-identity-name" title={primary}>
+      {primary}
+    </span>
+  );
+
+  return (
+    <div className="rf-group-identity">
+      <div className="rf-group-identity-main">
+        {expandSlot}
+        {primaryNode}
+        {stacked ? (
+          <Tag className="rf-group-count">
+            {t("resumesPage.list.group.versionCount", { count: group.versionCount })}
+          </Tag>
+        ) : null}
+      </div>
+      <div className="rf-group-identity-sub">
+        {isGeneral ? (
+          <>
+            <Tag color="purple">{t("resumes.list.general")}</Tag>
+            {secondary ? <span>{t("resumes.list.intent", { job: secondary })}</span> : null}
+          </>
+        ) : (
+          <>
+            {secondary ? (
+              <>
+                <span>{secondary}</span>
+                <span className="rf-group-dot">·</span>
+              </>
+            ) : null}
+            {stacked ? (
+              <span>
+                {t("resumesPage.list.group.latestVersion", { title: group.latest.title })}
+              </span>
+            ) : (
+              <Button
+                type="link"
+                className="table-text-link"
+                onClick={() => setPreviewId(group.latest.id)}
+              >
+                {group.latest.title}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 操作列：入参只有 `menuCtx` 与多选态；多版本组的「展开 / 收起」由 `GroupRowActions`
+ * 内部订阅展开上下文（#05），这里不再需要 `isExpanded`。
+ */
+function groupActions(group: ResumeGroup, args: GroupedColumnArgs) {
+  return <GroupRowActions group={group} menuCtx={args.menuCtx} />;
+}
+
+/** 五列定义。`narrow` 时**不下发**投递列——见文件头的说明。 */
+export function buildGroupedColumns(args: GroupedColumnArgs): TableColumnsType<ResumeGroup> {
+  const { groupSortState, narrow } = args;
+
+  /**
+   * 三态列头：升 → 降 → 取消回默认。默认态不显示箭头（`groupSortOrderFor` 返回 null），
+   * 所以不会出现"表头永远高亮、而「恢复默认排序」按钮却是灰的"这种自相矛盾。
+   */
+  const sortProps = (
+    columnKey: "identity" | "updated" | "delivery",
+    hintKey:
+      | "resumesPage.list.sort.identity"
+      | "resumesPage.list.sort.updated"
+      | "resumesPage.list.sort.delivery",
+  ) => ({
+    sorter: true as const,
+    sortOrder: groupSortOrderFor(columnKey, groupSortState),
+    sortDirections: groupSortDirections(columnKey),
+    showSorterTooltip: { title: t(hintKey) },
+  });
+
+  const columns: TableColumnsType<ResumeGroup> = [
+    /**
+     * 收藏列（#15 / #17；L-04）：多版本组行渲染只读聚合徽标（0 / 部分 / 全部），不再一键
+     * 收藏 `latest`；单版本组行与平铺表、版本行一样仍是可点的 `FavoriteCell`。展开后每个
+     * 版本各有自己的星星（同一列、同一竖线）。
+     *
+     * 它排在身份列之前（#17）：与岗位广场、平铺表一致，第一列就是收藏。它不参与排序
+     * （`sorter` 缺省）：排序是组级的，按"有没有收藏"排队会把组打散成
+     * "收藏过的版本最近更新"这种说不清的次序。
+     */
+    buildFavoriteColumn<ResumeGroup>(
+      (group) => group.latest,
+      (group) =>
+        group.versionCount > 1 ? (
+          <GroupFavoriteBadge count={group.favoriteCount} total={group.versionCount} />
+        ) : (
+          <FavoriteCell record={group.latest} />
+        ),
+    ),
+    {
+      title: t("resumesPage.list.column.titleJob"),
+      key: "identity",
+      ...sortProps("identity", "resumesPage.list.sort.identity"),
+      render: (_, group) => groupIdentity(group, args),
+    },
+    {
+      title: t("resumes.list.column.lastUpdated"),
+      key: "updated",
+      width: narrow ? GROUP_COLUMN_WIDTHS.updatedNarrow : GROUP_COLUMN_WIDTHS.updated,
+      ...sortProps("updated", "resumesPage.list.sort.updated"),
+      render: (_, group) =>
+        group.latestUpdatedAt ? (
+          <span className="rf-group-num">{formatDateTime(group.latestUpdatedAt)}</span>
+        ) : (
+          <span className="rf-group-empty">—</span>
+        ),
+    },
+  ];
+
+  if (!narrow) {
+    columns.push({
+      title: t("resumes.list.column.delivery"),
+      key: "delivery",
+      width: GROUP_COLUMN_WIDTHS.delivery,
+      ...sortProps("delivery", "resumesPage.list.sort.delivery"),
+      render: (_, group) =>
+        group.deliveryCount > 0 ? (
+          <span className="rf-group-num">
+            {t("resumesPage.list.group.deliveryCount", { count: group.deliveryCount })}
+          </span>
+        ) : (
+          <span className="rf-group-empty">—</span>
+        ),
+    });
+  }
+
+  columns.push({
+    title: t("resumes.list.column.actions"),
+    key: "actions",
+    width: GROUP_COLUMN_WIDTHS.actions,
+    align: "right",
+    render: (_, group) => <span className="rf-group-actions">{groupActions(group, args)}</span>,
+  });
+
+  return columns;
+}

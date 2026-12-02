@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* 收藏列（#15，2026-11-27）。
+
+   列宽 48 与"居中"由 `resumeFavoriteColumn.tsx` 的 `buildFavoriteColumn` 给出，这里只管
+   一件事：**横向内边距清零**。
+
+   表格默认会给每个 td 16px（折叠表是 `--rf-group-cell-pad-x`），星标就会在 48px 里
+   偏左 16px；而版本行的收藏格本身没有内边距，两处一错位，"星标同一竖线"立刻失效。
+
+   `!important` 是必须的：折叠表的 `td` 规则带 `.resume-group-table` 前缀，权重比单类名高，
+   不加就压不住。 */
+
+.rf-favorite-cell {
+  padding-inline: 0 !important;
+}
+
+/* 多版本组行聚合指示器（L-04）：命中区与 large 图标按钮同尺寸 40×40，图标同默认字号；
+   只读静态节点，不挂按钮 hover / focus 态。 */
+.rf-group-favorite-badge {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 部分收藏：实心 45% 不透明度（颜色仍取 --rf-favorite，不写死 hex）。 */
+.rf-group-favorite-badge--partial {
+  opacity: 0.45;
+}
+
+/* 0 收藏：空心星弱化一档，避免与部分实心态混淆。 */
+.rf-group-favorite-badge--none {
+  opacity: 0.5;
+}

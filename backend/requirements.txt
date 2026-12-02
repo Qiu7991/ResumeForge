@@ -4,13 +4,13 @@
 # `pip install -r requirements.txt` abort with UnicodeDecodeError before it
 # reads a single pin.
 fastapi==0.162.7
-starlette==1.9.0
+starlette==1.10.0
 # Multipart form parsing for the referral note-image upload endpoint.
-python-multipart==0.0.32
+python-multipart==0.0.34
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.8
-pydantic==2.14.1
-pydantic-settings==2.16.2
+pydantic==2.14.4
+pydantic-settings==2.16.3
 httpx==0.28.1
 jinja2==3.1.6
 alembic==1.20.1
@@ -26,6 +26,14 @@ pillow==13.0.0
 # The audit gate is blocking, so staying on 6.19.0 turns CI red.
 pypdf==6.21.4
 pypdfium2==5.14.0
+# Text-block geometry for in-app editing of uploaded PDF resumes (MIT). pdfminer.six is the
+# only maintained pure-Python PDF layout analyser: pypdf extracts text without coordinates,
+# so it cannot say where a line sits or how big it is. PyMuPDF/iText are AGPL and therefore
+# not usable (see the license rule in AGENTS.md). Its cryptography dependency (Apache-2.0)
+# only unlocks encrypted PDFs, which we reject anyway. cryptography ships a wheel for
+# Windows, Linux and Apple silicon, but not for Intel macOS since 50.x - see the known
+# limitation in CHANGELOG.md (2.4.0 ships no Intel macOS build).
+pdfminer.six==20260107
 # Server-side PDF export: fpdf2 embeds a system CJK font so the resume PDF can be
 # downloaded directly. fonttools is its font-parsing backend; pinning it keeps
 # the first-run install reproducible. 4.66+ requires Python >=3.11, which is

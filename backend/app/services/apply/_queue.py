@@ -18,7 +18,6 @@ from ...models.apply import (
 )
 from ...models.job import Job
 from ...models.profile import utcnow
-from ...models.resume import ResumeRecord
 from ...schemas.apply import ApplyQueueItemOut, ApplyQueueListOut, QueueStatus, TaskItemStatus
 from ..sites.base import SiteAdapter
 from ..sites.registry import get_registry
@@ -37,7 +36,9 @@ from ._queue_resolve import (
     resolve_resume,
 )
 from .blocklist import load_blocklist
+from .greeting_image import normalize_image_ids
 from .lifecycle import job_history
+from .resume_link import external_names, stored_link
 from .signals import favorite_of, reference_score
 
 __all__ = [
@@ -112,6 +113,7 @@ def _queue_out(
     *,
     cache: dict[str, Any] | None = None,
     resume_titles: dict[int, str] | None = None,
+    external_titles: dict[int, str] | None = None,
     matches: dict[int, JobMatchAnalysis] | None = None,
 ) -> ApplyQueueItemOut:
     """队列条目的出口结构：准入摘要 + 能否投递 + 参考分/收藏（14B）+ 生命周期（15A/15B）。
@@ -130,11 +132,21 @@ def _queue_out(
         match = latest_match(db, item.job_id)
     admission = _admission_of_match(match) if match is not None else None
     hard_gate = match.hard_gate if match is not None and match.hard_gate in HARD_GATES else None
-    # 15A/15B：僵尸分与 JD 变更都来自同一份采集历史，一次读库（见 lifecycle.job_history）。
-    history = job_history(db, job, cache=cache)
-    # 这个条目**实际会投哪份**简历：岗位专属 → 默认简历。已显式选定且命中预取字典时直接用预取标题。
-    if item.resume_id is not None and resume_titles is not None and item.resume_id in resume_titles:
-        effective_resume_id: int | None = item.resume_id
+    # 这个条目**实际会投哪份**简历：外部简历优先（T30），否则岗位专属 → 默认简历。
+    if item.external_resume_id is not None:
+        effective_resume_id = None
+        if external_titles is not None:
+            effective_resume_title = external_titles.get(int(item.external_resume_id), "")
+        else:
+            effective_resume_title = external_names(db, [item.external_resume_id]).get(
+                int(item.external_resume_id), ""
+            )
+    elif (
+        item.resume_id is not None
+        and resume_titles is not None
+        and item.resume_id in resume_titles
+    ):
+        effective_resume_id = item.resume_id
         effective_resume_title = resume_titles[item.resume_id]
     else:
         effective_resume = resolve_resume(db, item.job_id, item.resume_id)
@@ -144,15 +156,21 @@ def _queue_out(
             else (effective_resume.id if effective_resume is not None else None)
         )
         effective_resume_title = effective_resume.title if effective_resume is not None else ""
+    # 15A/15B：僵尸分与 JD 变更都来自同一份采集历史，一次读库（见 lifecycle.job_history）。
+    history = job_history(db, job, cache=cache)
     return ApplyQueueItemOut(
         id=item.id,
         job_id=item.job_id,
         job_title=item.job_title,
         company=item.company,
         resume_id=effective_resume_id,
+        external_resume_id=item.external_resume_id,
         resume_title=effective_resume_title,
         greeting=item.greeting,
         greeting_confirmed=bool(item.greeting_confirmed),
+        # T8：配图只回引用 id（列表接口绝不下发 data URL）。脏值在这里收敛一次，
+        # 前端拿到的永远是"去重、正整数"的数组，不必各写一份判空逻辑。
+        image_ids=normalize_image_ids(item.image_ids),
         sort_order=item.sort_order,
         status=_as_queue_status(item.status),
         admission=admission,
@@ -197,6 +215,8 @@ def list_queue(db: Session, limit: int = MAX_QUEUE_LIST) -> list[ApplyQueueItemO
     # 简历标题与匹配结论同样整页一次取回（原先每行各一次 db.get / latest_match）：
     # 500 条队列 = 1000 次多余的主键/单行查询，而这两份数据在出口处只用于填充字段。
     resume_titles = _resume_titles(db, [item.resume_id for item in items])
+    # T30：外部简历名同样整页一次取回（否则每行一次主键查询）。
+    external_titles = external_names(db, [item.external_resume_id for item in items])
     matches = _matches_by_job_id(db, [item.job_id for item in items])
     # 参考分要现算：资料文本整页只读一次，简历文本逐岗位不同（见 signals.reference_score）。
     cache: dict[str, Any] = {}
@@ -211,6 +231,7 @@ def list_queue(db: Session, limit: int = MAX_QUEUE_LIST) -> list[ApplyQueueItemO
             last_applies.get(item.job_id) if item.job_id is not None else None,
             cache=cache,
             resume_titles=resume_titles,
+            external_titles=external_titles,
             matches=matches,
         )
         for item in items
@@ -310,19 +331,22 @@ def add_to_queue(db: Session, request: Any) -> list[ApplyQueueItemOut]:
                 # 投递前仍要用户逐条确认。未知/空结论绝不默认放行。
             next_order += 1
             greeting = _clip_greeting(entry.greeting)
-            # 入队即把「这个岗位用哪份简历」定下来：显式指定优先，否则绑定该岗位最近一份
-            # 岗位版简历。招呼语随后按这份简历生成，避免运行时规则变化导致"说的和投的不是同一份"。
-            resume_id = entry.resume_id
-            if resume_id is None:
-                # 只固化**岗位专属**简历；默认简历不写进队列——用户在设置里换了默认，
-                # 已经入队的条目要跟着变（运行时 resolve_resume 再回落）。
+            # T30：入队时就把"用哪份简历"收敛成三元组（内外互斥 + 外部简历必须还存在）。
+            # 放在准入判断之后：先回答"这个岗位能不能投"，再回答"用哪份投"。
+            linked_resume_id, linked_external_id, _title = stored_link(
+                db, entry.resume_id, entry.external_resume_id
+            )
+            if linked_resume_id is None and linked_external_id is None:
+                # 两边都空 = 按默认规则；只固化**岗位专属**简历，默认简历不写进队列——
+                # 用户在设置里换了默认，已经入队的条目要跟着变（运行时 resolve_resume 再回落）。
                 fallback = _job_specific_resume(db, job.id)
-                resume_id = fallback.id if fallback is not None else None
+                linked_resume_id = fallback.id if fallback is not None else None
             queue_item = ApplyQueueItem(
                 job_id=job.id,
                 job_title=job.title,
                 company=job.company,
-                resume_id=resume_id,
+                resume_id=linked_resume_id,
+                external_resume_id=linked_external_id,
                 greeting=greeting,
                 # 入队时自带文案 = 调用方已经确认过这段字（界面上没有这条路径，保留给 API）。
                 greeting_confirmed=bool(greeting),
@@ -345,11 +369,11 @@ def add_to_queue(db: Session, request: Any) -> list[ApplyQueueItemOut]:
 
 
 def update_queue_item(db: Session, item_id: int, payload: Any) -> ApplyQueueItemOut:
-    """更新队列条目的招呼语/简历，并回填准入结论与能否投递标记。"""
+    """更新队列条目的招呼语 / 简历 / 配图，并回填准入结论与能否投递标记。"""
     item = db.get(ApplyQueueItem, item_id)
     if item is None:
         raise ApplyNotFound("投递队列条目不存在或已被移除")
-    resume_changed = payload.resume_id is not None and payload.resume_id != item.resume_id
+    before_resume = (item.resume_id, item.external_resume_id)
     if payload.greeting is not None:
         item.greeting = _clip_greeting(payload.greeting)
         # 默认语义：能在编辑弹窗里保存，就说明用户看过这段字。批量生成显式传 False，
@@ -357,11 +381,33 @@ def update_queue_item(db: Session, item_id: int, payload: Any) -> ApplyQueueItem
         item.greeting_confirmed = payload.confirm_greeting is not False and bool(item.greeting)
     elif payload.confirm_greeting is not None:
         item.greeting_confirmed = bool(payload.confirm_greeting) and bool(item.greeting.strip())
-    if payload.resume_id is not None:
-        resume = db.get(ResumeRecord, payload.resume_id)
-        if resume is None:
-            raise ApplyNotFound("指定的简历不存在")
-        item.resume_id = resume.id
+    # T30：简历这一侧的 PATCH 语义——**只提交一个键**也要能表达改选：
+    # - 显式给 `external_resume_id` 非空 = 换成外部简历，内部 id 随之清空；
+    # - 显式给 `resume_id` 非空 = 换成内部简历，外部 id 随之清空；
+    # - 两键都给 null = 改回"按默认规则为该岗位找简历"，两个关联都清空。
+    # "改选要清另一侧"只能在这里做：schema 看不到库里已存的那一侧（与 R14 提醒同一分层）。
+    fields = getattr(payload, "model_fields_set", set())
+    if "resume_id" in fields or "external_resume_id" in fields:
+        wanted_resume = getattr(payload, "resume_id", None)
+        wanted_external = getattr(payload, "external_resume_id", None)
+        merged_resume = wanted_resume if "resume_id" in fields else item.resume_id
+        merged_external = (
+            wanted_external if "external_resume_id" in fields else item.external_resume_id
+        )
+        if wanted_external is not None:
+            merged_resume = None
+        if wanted_resume is not None:
+            merged_external = None
+        # stored_link 一次做完全部校验（互斥 / 外部简历还存在 / 内部简历还存在），
+        # 不合格就 422 或 404，绝不留一个悬空 id 落到执行期。
+        item.resume_id, item.external_resume_id, _title = stored_link(
+            db, merged_resume, merged_external
+        )
+    image_ids = getattr(payload, "image_ids", None)
+    if image_ids is not None:
+        # 行内覆盖（T8）：**空列表是"这条不发图"**，不是"没改"——两者必须区分开，
+        # 否则用户清空选择之后仍会退回全局默认图，等于没法关掉单条的配图。
+        item.image_ids = normalize_image_ids(image_ids)
     # 换简历 = 招呼语对不上新简历了，默认回到未确认。例外是同一次请求里**显式确认了
     # 一段非空招呼语**（编辑弹窗的「保存并确认」，通常发生在换完简历、刚重新生成之后）：
     # 用户确认的就是眼前这段字，再强制他保存第二次只会让人觉得"保存了还是不行"。
@@ -371,6 +417,7 @@ def update_queue_item(db: Session, item_id: int, payload: Any) -> ApplyQueueItem
         and payload.greeting is not None
         and bool(item.greeting.strip())
     )
+    resume_changed = (item.resume_id, item.external_resume_id) != before_resume
     if resume_changed and not keeps_confirmation:
         item.greeting_confirmed = False
     item.updated_at = utcnow()

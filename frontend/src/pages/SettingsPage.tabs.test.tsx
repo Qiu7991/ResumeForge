@@ -194,7 +194,7 @@ function activeCardTitles(): string[] {
 }
 
 describe("SettingsPage 分组导航", () => {
-  it("renders the ten sections under three nav groups", async () => {
+  it("renders the eleven sections under three nav groups", async () => {
     renderPage();
     await waitFor(() => expect(apiMocks.getLLMConfig).toHaveBeenCalledOnce());
 
@@ -207,6 +207,8 @@ describe("SettingsPage 分组导航", () => {
       t("connections.tab"),
       t("settings.tab.appearance"),
       t("settings.tab.interaction"),
+      // CR-29：通知设置单独成组，排在「交互」之后、「数据」之前（界面类之后、数据类之前）。
+      t("notificationsSettings.nav"),
       t("settings.tab.data"),
       t("settings.tab.backup"),
       t("settings.tab.about"),
@@ -328,6 +330,23 @@ describe("SettingsPage 分组导航", () => {
       expect(activeCardTitles().length).toBeGreaterThan(0);
     },
   );
+
+  it("shows build time and short commit in the about group", async () => {
+    vi.stubGlobal("__RF_BUILD_TIME__", "2026-11-29T01:00:00Z");
+    vi.stubGlobal("__RF_GIT_COMMIT__", "fb798a35");
+    try {
+      renderPage("/settings?tab=about");
+      await waitFor(() => expect(apiMocks.getLLMConfig).toHaveBeenCalledOnce());
+      expect(await screen.findByTestId("build-info")).toHaveTextContent(
+        t("settings.about.buildFull", {
+          time: "2026-11-29T01:00:00Z",
+          commit: "fb798a35",
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("jumps to the voice section and highlights the card when searching 音色", async () => {
     renderPage();

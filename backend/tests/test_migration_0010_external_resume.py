@@ -65,13 +65,21 @@ def test_head_is_external_resume_migration(migrated):
 
 
 def test_upgrade_creates_documented_columns_and_indexes(migrated):
-    """列与索引逐个点名：与清单 `21.3 的轻量表一致（多一列少一列都要显式改这里）。"""
+    """列与索引逐个点名：与清单 `21.3 的轻量表一致（多一列少一列都要显式改这里）。
+
+    `original_file_id` 由 0029 落地、`favorite` / `favorited_at` / `note` 由 0031 落地；
+    断言仍是**精确集合**（多一列少一列都红），只是把后续迁移合法加上的列补进清单。
+    """
     assert {
         "id",
         "file_id",
+        "original_file_id",
         "name",
         "text",
         "text_chars",
+        "favorite",
+        "favorited_at",
+        "note",
         "job_id",
         "created_at",
         "updated_at",
@@ -104,7 +112,9 @@ def test_downgrade_drops_the_table_and_upgrade_brings_it_back(tmp_path):
 
         # 退到本迁移之前：按 revision 名定位 0010 的父版本，表必须真的消失。
         # （不数步数：链尾每加一条迁移，步数都会过期。）
-        command.downgrade(config, prior_revision("_external_resume"))
+        # 这里必须给**精确**的定位串：T6 的 ``0025_track_external_resume`` 也以
+        # ``_external_resume`` 结尾，只写后缀会命中两条（prior_revision 会大声失败）。
+        command.downgrade(config, prior_revision("0010_external_resume"))
         assert alembic_version_of(engine) != head
         assert _TABLE not in _table_names(engine)
 

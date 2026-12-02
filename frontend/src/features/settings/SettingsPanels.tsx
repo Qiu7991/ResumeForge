@@ -15,9 +15,10 @@
  *   （助手行为里的网申填表、操作习惯里的批量操作）。
  */
 import type { ComponentProps } from "react";
-import { Typography } from "antd";
+import { Card, Typography } from "antd";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
+import { buildInfo, buildLabel } from "../../buildInfo";
 import LLMConfigCard from "./LLMConfigCard";
 import ModelWindowReferenceButton from "./ModelWindowReferenceButton";
 import EmbeddingProviderCard from "./EmbeddingProviderCard";
@@ -27,6 +28,7 @@ import BatchOperationCard from "./BatchOperationCard";
 import AssistantRelaxedModeCard from "./AssistantRelaxedModeCard";
 import AssistantLimitCard from "./AssistantLimitCard";
 import AssistantToolsCard from "../assistant/tools/AssistantToolsCard";
+import McpServersCard from "./mcp/McpServersCard";
 import AssistantMemoryCard from "./AssistantMemoryCard";
 import AgentTaskEventsCard from "./AgentTaskEventsCard";
 import JobPreferenceCard from "../job-preference/JobPreferenceCard";
@@ -42,14 +44,16 @@ import ResumeFontCard from "./ResumeFontCard";
 import NavigationSettingsCard from "./NavigationSettingsCard";
 import ShortcutSettingsCard from "./ShortcutSettingsCard";
 import DatasetsCard from "./DatasetsCard";
+import ArchivedConversationsCard from "./ArchivedConversationsCard";
 import ExportSaveCard from "./ExportSaveCard";
 import StorageStatsCard from "./StorageStatsCard";
 import BackupStatusCard from "./BackupStatusCard";
 import ManualBackupsCard from "./ManualBackupsCard";
+import BackupUsageGuide from "./BackupUsageGuide";
 import PrivacyCard from "./PrivacyCard";
 import UpdateCard from "./UpdateCard";
-import AnnouncementSettingsCard from "./AnnouncementSettingsCard";
 import HelpDiagnosticsCard from "./HelpDiagnosticsCard";
+import NotificationsCard from "./NotificationsCard";
 import ReminderPopupCard from "./ReminderPopupCard";
 import DesktopLaunchAtLoginCard from "./DesktopLaunchAtLoginCard";
 import ConnectionsCard from "./ConnectionsCard";
@@ -164,6 +168,8 @@ export function ConnectionsPanel() {
       <ConnectionsCard />
       {/* C 组：更新源 / 字体源 / RAG 资产源 / 浏览器端口，可编辑、可恢复默认。 */}
       <SystemSourcesCard />
+      {/* #28 MCP 服务器：接第三方工具（HTTP 或本机 stdio）。默认全禁，工具要逐项勾选。 */}
+      <McpServersCard />
     </>
   );
 }
@@ -204,6 +210,16 @@ export function InteractionPanel() {
   );
 }
 
+/** 通知（CR-29）：六个开关，决定什么该打断用户。 */
+export function NotificationsPanel() {
+  useLocale();
+  return (
+    <>
+      <NotificationsCard />
+    </>
+  );
+}
+
 /** 数据与存储：数据集本身 + 导出产物落盘位置 + 存储占用。 */
 export interface DataPanelProps {
   datasetsCard: ComponentProps<typeof DatasetsCard>;
@@ -214,6 +230,8 @@ export function DataPanel({ datasetsCard }: DataPanelProps) {
   return (
     <>
       <DatasetsCard {...datasetsCard} />
+      {/* #5 已归档会话：恢复回列表或软删，与数据集同属"数据怎么管"一组。 */}
+      <ArchivedConversationsCard />
       {/* 导出产物落盘位置：本质是"数据存哪里"的选择，与数据集同组。 */}
       <ExportSaveCard />
       {/* 存储占用（RF-25）：数据目录各分项的体积与文件数，只读展示。 */}
@@ -227,6 +245,8 @@ export function BackupPanel() {
   useLocale();
   return (
     <>
+      {/* 备份用途引导（#5）：先讲三种备份的分工，再进具体卡。 */}
+      <BackupUsageGuide />
       {/* 自动备份保护状态（RF-05）：是否被保护、最近成功、快照清单。 */}
       <BackupStatusCard />
       {/* 手动备份（RF-25）：backups/ 目录的快照清单与逐份可恢复清理。 */}
@@ -236,16 +256,28 @@ export function BackupPanel() {
   );
 }
 
-/** 更新与帮助：版本更新、公告提醒、诊断与提醒弹窗行为。 */
+/** 更新与帮助：版本更新（含「更新提醒」开关）、诊断与提醒弹窗行为。 */
 export function AboutPanel() {
   useLocale();
+  // L-21：构建时间与短提交号，构建期注入；都缺时整行隐藏，不显示半截文案。
+  const build = buildLabel(buildInfo());
   return (
     <>
       <UpdateCard />
-      <AnnouncementSettingsCard />
       <HelpDiagnosticsCard />
       {/* 提醒弹窗是"应用行为"而不是"外观"：与版本、诊断同组更符合用户的找法。 */}
       <ReminderPopupCard />
+      {build.mode === "none" ? null : (
+        <Card size="small">
+          <Typography.Text data-testid="build-info" type="secondary" style={{ fontSize: 12 }}>
+            {build.mode === "both"
+              ? t("settings.about.buildFull", { time: build.time, commit: build.commit })
+              : build.mode === "time"
+                ? t("settings.about.buildTime", { time: build.time })
+                : t("settings.about.buildCommit", { commit: build.commit })}
+          </Typography.Text>
+        </Card>
+      )}
     </>
   );
 }

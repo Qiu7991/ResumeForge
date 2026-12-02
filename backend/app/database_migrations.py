@@ -23,16 +23,20 @@ ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
 # 2.0 基线：纯 CREATE 语句、无存在性判断，结构自检重放时必须跳过它。
 # 与 tests/migration_refs.py 的 BASELINE_REVISION 同值；这里不能从 tests 导入。
 _BASELINE_REVISION = "0001_baseline_v2"
-# 历史二开重编号桥接：合并上游 2.3.1 前，本地生产库停在旧编号的二开迁移上
-# （当时接在 0017 之后）。上游 2.2+ 占用了 0018–0022，二开迁移随之顺延到 0023–0024；
-# 仅在本机启动路径（repair_schema=True）把这两个已确认的旧编号回拨到 0017，
-# 让 alembic 顺序执行上游 0018–0022 与幂等的 0023–0024。备份导入路径（repair_schema=False）
-# 不走桥接，保持 fail-closed 校验。
-_LEGACY_FORK_REVISIONS_ANCHOR = "0017_agent_task_params"
-LEGACY_FORK_REVISIONS = frozenset(
-    {"0018_fork_apply_greeting_plan_aijob", "0019_candidate_job_score"}
-)
+# 历史二开重编号桥接：2.1.0 时代二开迁移接在 0017 之后（0018–0019），2.3.1 时代顺延到
+# 0023–0024、接在 0022 之后。仅在本机启动路径（repair_schema=True）按版本号回拨到对应锚点，
+# 让 alembic 顺序执行上游迁移与幂等的二开迁移。备份导入路径（repair_schema=False）不走桥接，
+# 保持 fail-closed 校验。
+_LEGACY_FORK_REVISION_ANCHORS: dict[str, str] = {
+    "0018_fork_apply_greeting_plan_aijob": "0017_agent_task_params",
+    "0019_candidate_job_score": "0017_agent_task_params",
+    "0023_fork_apply_greeting_plan_aijob": "0022_company_research_run",
+    "0024_candidate_job_score": "0022_company_research_run",
+}
+LEGACY_FORK_REVISIONS = frozenset(_LEGACY_FORK_REVISION_ANCHORS)
 _LEGACY_FORK_REVISIONS = LEGACY_FORK_REVISIONS
+# 兼容既有启动测试：2.1.0 时代所有旧二开编号统一回拨到 0017。
+_LEGACY_FORK_REVISIONS_ANCHOR = "0017_agent_task_params"
 
 
 def application_tables() -> tuple[str, ...]:
@@ -294,18 +298,43 @@ def run_database_migrations(
     backup_path = backup_sqlite_database(bind) if backup and _database_has_user_data(bind) else None
     # Reuse the application's connection so sqlite:///:memory: is migrated in
     # place instead of creating and discarding a second in-memory database.
-    with bind.begin() as connection:
-        if repair_schema and current_revision in _LEGACY_FORK_REVISIONS:
-            logger.warning(
-                "检测到合并前的旧二开迁移号 %s，先回拨版本号到 %s 再顺序补齐上游迁移",
-                current_revision,
-                _LEGACY_FORK_REVISIONS_ANCHOR,
-            )
-            connection.execute(
-                text("UPDATE alembic_version SET version_num = :rev"),
-                {"rev": _LEGACY_FORK_REVISIONS_ANCHOR},
-            )
-        config.attributes["connection"] = connection
-        command.upgrade(config, "head")
+    #
+    # SQLite 用 AUTOCOMMIT + 临时关外键跑迁移（2026-11-24，T6 的 0025 暴露）。
+    #
+    # ``batch_alter_table`` 重建表是「建临时表 → INSERT … SELECT → **DROP 原表** → 改名」。
+    # 这条链在本应用的连接上有两个必死点，命令行 ``alembic upgrade`` 却没事——因为 env.py
+    # 自建的引擎**不装** ``_configure_sqlite_connection`` 那套 PRAGMA：
+    #   1. ``PRAGMA foreign_keys=ON``：SQLite 在开外键时不允许在同一事务里 DROP 一张仍被
+    #      语句引用的表，直接抛 ``database table is locked``。逐条二分过：foreign_keys 是
+    #      元凶，busy_timeout / journal_mode=WAL 单独跑都通过。
+    #   2. ``PRAGMA foreign_keys`` 在事务里是 **no-op**，所以必须先 AUTOCOMMIT 再关。
+    # 关外键不丢校验：SQLite 的 ``foreign_key_check`` 靠测试与迁移前的整库快照兜底，而
+    # 批量重建本来就要绕过逐行校验（重建期间中间态表不可能满足外键）。
+    # 还原放在 ``finally``：这条连接会回到池里被应用继续用，留着 OFF 会让级联删除静默失效。
+    is_sqlite = bind.dialect.name == "sqlite"
+    with bind.connect() as connection:
+        if is_sqlite:
+            connection = connection.execution_options(isolation_level="AUTOCOMMIT")
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        try:
+            if repair_schema and current_revision in _LEGACY_FORK_REVISION_ANCHORS:
+                anchor = _LEGACY_FORK_REVISION_ANCHORS[current_revision]
+                logger.warning(
+                    "检测到合并前的旧二开迁移号 %s，先回拨版本号到 %s 再顺序补齐上游迁移",
+                    current_revision,
+                    anchor,
+                )
+                connection.execute(
+                    text("UPDATE alembic_version SET version_num = :rev"),
+                    {"rev": anchor},
+                )
+                # SQLite 在 AUTOCOMMIT 下已直接生效；其他方言需要显式提交这次回拨。
+                if not is_sqlite:
+                    connection.commit()
+            config.attributes["connection"] = connection
+            command.upgrade(config, "head")
+        finally:
+            if is_sqlite:
+                connection.exec_driver_sql("PRAGMA foreign_keys=ON")
     logger.info("数据库迁移完成 revision=%s", head_revision)
     return backup_path

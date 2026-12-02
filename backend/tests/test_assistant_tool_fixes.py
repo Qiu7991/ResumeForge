@@ -23,11 +23,18 @@ from app.models.apply import (
     ApplyTaskItem,
 )
 from app.models.job import Job
+from app.models.reminder import (
+    REMINDER_OCCURRENCE_STATUS_DONE,
+    REMINDER_OCCURRENCE_STATUS_SKIPPED,
+    REMINDER_STATUS_ARCHIVED,
+    ReminderOccurrence,
+)
 from app.models.resume import ResumeRecord
 from app.models.resume_template import TEMPLATE_KIND_FORMAT
 from app.schemas.reminder import ReminderCreate
 from app.services.assistant_tools import _TOOLS, execute_tool, tool_names
 from app.services.feature_catalog import build_capability_map
+from app.services.reminder_occurrences import open_occurrence
 from app.services.reminder_service import create_reminder
 from app.services.resume.resume_template_store import create_user_template
 
@@ -193,8 +200,24 @@ def _reminder(db_session, title: str):
     )
 
 
-@pytest.mark.parametrize("status", ["done", "dismissed"])
-def test_update_reminder_marks_done_or_dismissed(db_session, status):
+@pytest.mark.parametrize(
+    ("status", "occurrence_status", "plan_status"),
+    [
+        ("done", REMINDER_OCCURRENCE_STATUS_DONE, REMINDER_STATUS_ARCHIVED),
+        # #02 新契约：跳过（dismissed/skipped）同样视为收尾——一次性提醒被忽略等于
+        # "这件事不做了"，没有下一次 occurrence 后计划归档；旧 CR-28 的
+        # "skipped 仍 active"口径已废弃（见 AUDIT §5 归档判定）。
+        ("dismissed", REMINDER_OCCURRENCE_STATUS_SKIPPED, REMINDER_STATUS_ARCHIVED),
+    ],
+)
+def test_update_reminder_marks_done_or_dismissed(
+    db_session, status, occurrence_status, plan_status
+):
+    """CR-28：旧二态动作落在「这一次」（occurrence）上，计划本身只有 active/archived。
+
+    单次提醒做完（done）或跳过（dismissed）且没有下一次 → 计划归档；那一次分别置
+    done / skipped，没有待办留下。
+    """
     reminder = _reminder(db_session, f"参加二面-{status}")
 
     result = execute_tool(
@@ -202,7 +225,15 @@ def test_update_reminder_marks_done_or_dismissed(db_session, status):
     )
     assert result.changed is True
     db_session.refresh(reminder)
-    assert reminder.status == status
+    assert reminder.status == plan_status
+    occurrences = (
+        db_session.query(ReminderOccurrence)
+        .filter(ReminderOccurrence.reminder_id == reminder.id)
+        .all()
+    )
+    assert [row.status for row in occurrences] == [occurrence_status]
+    # 没有下一次：计划不再有未处理的"这一次"。
+    assert open_occurrence(db_session, reminder.id) is None
 
 
 def test_update_reminder_rejects_unknown_status(db_session):

@@ -3,11 +3,20 @@
 import { App } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ApiError } from "../../api/client";
 import { getJob, listJobs } from "../../api/jobs";
 import { useApi } from "../../hooks/useApi";
 import { t } from "../../i18n";
 import type { Job, JobList } from "../../types";
 import { DEFAULT_JOB_SORT_STATE, type JobSortState } from "../../utils/jobSort";
+import { useJobPositionDeepLink } from "./useJobPositionDeepLink";
+
+/** 本模块消费的深链参数（登记在 `utils/deepLinks.ts`，守卫双向比对）。 */
+export const DEEP_LINK_PARAMS: readonly string[] = ["job_id", "collect_task_ids"];
+
+export type JobFavoritePatch = Partial<
+  Pick<Job, "favorite" | "favorited_at" | "favorited_at_estimated">
+>;
 
 export function useJobsPageState() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -24,6 +33,9 @@ export function useJobsPageState() {
   });
   const [page, setPage] = useState(Number(searchParams.get("page")) || 1);
   const [pageSize, setPageSize] = useState(Number(searchParams.get("page_size")) || 10);
+  // 数据完整度筛选（CR-36）：缺公司 + 缺薪资 + 无来源链接。进 URL（?incomplete=1）所以
+  // 链接可分享、刷新不丢；判定口径只在后端 `filtered_query` 里，这里只持有一个布尔。
+  const [incomplete, setIncomplete] = useState(searchParams.get("incomplete") === "1");
   // 排序（E）：**只存在组件状态里**，不进 URL。离开岗位广场（组件卸载）即恢复默认，
   // 从简历中心回来不会停在上次的排序上；URL 里的 sort/order 也不再被读取。
   // 后端是分页排序的唯一权威——绝不能在前端对本页数据本地排序（分页会错）。
@@ -48,6 +60,9 @@ export function useJobsPageState() {
   const [detailRequestTick, setDetailRequestTick] = useState(0);
 
   const linkedJobId = Number(searchParams.get("job_id")) || null;
+  // 进入页面时 URL 里就带着的 job_id（挂载时冻结）：只有深链到达才自动翻页定位，
+  // 页内点开一行不重复请求 position、也不闪高亮（那一行本来就在眼前）。
+  const [entryJobId] = useState<number | null>(linkedJobId);
   const collectTaskIdsKey = searchParams.get("collect_task_ids") ?? "";
   const collectTaskIds = useMemo(
     () => [
@@ -66,6 +81,7 @@ export function useJobsPageState() {
     loading,
     reload,
     error,
+    setData,
   } = useApi(
     () =>
       listJobs({
@@ -73,12 +89,13 @@ export function useJobsPageState() {
         job_type: jobType,
         status,
         source_kind: sourceKind || undefined,
+        incomplete_only: incomplete || undefined,
         sort: sortState.sort,
         order: sortState.order ?? undefined,
         page,
         page_size: pageSize,
       }),
-    [keyword, jobType, status, sourceKind, sortState, page, pageSize],
+    [keyword, jobType, status, sourceKind, incomplete, sortState, page, pageSize],
     // 回到前台静默重拉（问题 27a）：岗位列表是第二个开启的列表页。
     { refetchOnFocus: {} },
   );
@@ -95,6 +112,7 @@ export function useJobsPageState() {
           ["job_type", jobType],
           ["status", status],
           ["source_kind", sourceKind],
+          ["incomplete", incomplete ? "1" : ""],
           ["page", page > 1 ? String(page) : ""],
           ["page_size", pageSize !== 10 ? String(pageSize) : ""],
           // 排序不进 URL（E）：显式删除，清掉旧链接里残留的 sort/order。
@@ -109,7 +127,7 @@ export function useJobsPageState() {
       },
       { replace: true },
     );
-  }, [keyword, jobType, status, sourceKind, page, pageSize, setSearchParams]);
+  }, [keyword, jobType, status, sourceKind, incomplete, page, pageSize, setSearchParams]);
 
   // 详情与 ?job_id= 同步：打开详情只写 URL（可分享/刷新后恢复），岗位本体由下面的
   // effect 统一经 getJob 拉全量——列表项已瘦身（JobList），这里不再直接复用。
@@ -163,11 +181,59 @@ export function useJobsPageState() {
       })
       .catch((err) => {
         if (seq !== detailRequestSeq.current) return;
+        if (err instanceof ApiError && err.status === 404) {
+          // 岗位已被软删：toast 一次并把 job_id 从 URL 去掉。否则每个 jobs 重载都
+          // 会重新拉一次、再报一次（锁存在失败分支被清空正是为了"再点一次可重试"）。
+          openedLinkedJobId.current = null;
+          message.error(t("jobsPage.position.gone"));
+          setSearchParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              next.delete("job_id");
+              return next;
+            },
+            { replace: true },
+          );
+          return;
+        }
         // 失败不锁死：清空锁存，用户再点一次这一行（或重新点开）就会重新拉取。
         openedLinkedJobId.current = null;
         message.error(err instanceof Error ? err.message : t("jobsPage.detail.loadFailed"));
       });
-  }, [detailRequestTick, jobs, linkedJobId, loading, message]);
+  }, [detailRequestTick, jobs, linkedJobId, loading, message, setSearchParams]);
+
+  /** 只合并收藏相关字段（列表项是瘦身版 JobList：整对象替换会丢掉 has_description）。 */
+  const patchJob = useCallback(
+    (jobId: number, patch: JobFavoritePatch) => {
+      setData((previous) => {
+        if (!previous) return { items: [], total: 0 };
+        return {
+          ...previous,
+          items: previous.items.map((item) => (item.id === jobId ? { ...item, ...patch } : item)),
+        };
+      });
+    },
+    [setData],
+  );
+
+  /** 顶部定位条的「清除筛选并定位」：清空全部筛选并回到第 1 页。 */
+  const clearFilters = useCallback(() => {
+    setKeyword("");
+    setJobType("");
+    setStatus("");
+    setSourceKind("");
+    setIncomplete(false);
+    setPage(1);
+  }, []);
+
+  const { highlightedJobId, positionMissing, clearFiltersAndLocate } = useJobPositionDeepLink({
+    entryJobId,
+    detailJobId: detailJob?.id ?? null,
+    filters: { keyword, jobType, status, sourceKind, incomplete, sortState, pageSize },
+    jobs,
+    setPage,
+    clearFilters,
+  });
 
   return {
     keyword,
@@ -178,6 +244,8 @@ export function useJobsPageState() {
     setStatus,
     sourceKind,
     setSourceKind,
+    incomplete,
+    setIncomplete,
     sortState,
     applySort,
     page,
@@ -188,6 +256,10 @@ export function useJobsPageState() {
     setDetailJob,
     openDetail,
     closeDetail,
+    patchJob,
+    highlightedJobId,
+    positionMissing,
+    clearFiltersAndLocate,
     collectTaskIdsKey,
     collectTaskIds,
     jobs,

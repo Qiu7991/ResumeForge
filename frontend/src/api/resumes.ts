@@ -97,9 +97,15 @@ export function deleteResume(id: number): Promise<void> {
 
 /**
  * 批量软删除简历（P2-4）：一次请求删完（全部进回收站），不再前端逐条 N 连发。
- * 任一 id 不存在或已删除时整批失败（404），不会出现"删了一半"的状态；一次最多 5000 份。
+ * 一次最多 5000 份。
+ *
+ * T06 起**不再是全有或全无**：请求里"已不存在 / 已在回收站"的 id 会被后端跳过，
+ * 其余照删。`deleted` 是真正删掉的条数，`skipped` 是被跳过的条数——调用方必须
+ * 把 skipped 说出来，不然用户会以为"点了删除只少了几条"是丢数据。
  */
-export function batchDeleteResumes(resumeIds: number[]): Promise<{ deleted: number }> {
+export function batchDeleteResumes(
+  resumeIds: number[],
+): Promise<{ deleted: number; skipped: number }> {
   return request("/resumes/batch-delete", {
     method: "POST",
     body: JSON.stringify({ resume_ids: resumeIds }),
@@ -153,6 +159,9 @@ export function generateResumeSuggestions(
  *
  * `instructions` 为空表示整体重新生成（事实不变、表达重写）；非空表示只修改
  * 提出的内容——「只改提出的内容」这条约束由后端提示词强制，前端无法绕过。
+ *
+ * 预算走 ``analysis``（180s）：修订要等完整 JSON，``default`` 的 15s 在长简历 +
+ * 慢模型下会误超时（#21）。
  */
 export function reviseResume(id: number, instructions: string): Promise<ResumeDetail> {
   return request(`/resumes/${id}/revise`, {

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""外部简历（清单 `21）：上传 / 列表 / 改名 / 关联岗位 / 软删 / 原件 / 文本检查。
+"""外部简历（清单 `21）：上传 / 列表 / 改名 / 关联岗位 / 软删 / 原件 / 文本检查 / 在线改字。
 
-**只读快照**：外部简历独立成表（见 `models/external_resume.py`），这里只维护这一张表 +
-`user_file` 的副本登记，**不碰** `resume_record` / 版式 / 导出。文件由既有
+外部简历独立成表（见 `models/external_resume.py`），这里维护这一张表 + `user_file` 的
+副本登记，**不碰** `resume_record` / 内部版式 / 内部导出。文件由既有
 `user_files.save_from_bytes` 落盘（sha256 去重、安全命名、自愈补写），所以备份的资产
 类别不用改——`user_files/` 本来就是按 `user_file` 整表收集的。
 
@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import mimetypes
 from pathlib import Path
 from typing import NamedTuple
 
-from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from ..models.external_resume import ExternalResume
+from ..models.external_resume import SOURCE_UPLOAD, ExternalResume, ExternalResumeRevision
 from ..models.job import Job
 from ..models.user_file import UserFile
 from ..schemas.external_resume import (
@@ -36,7 +36,6 @@ from ..schemas.external_resume import (
     ExternalResumeAnalysisOut,
     ExternalResumeBrief,
     ExternalResumeDetail,
-    ExternalResumeUpdateInput,
 )
 from . import trash
 from .document_text import (
@@ -49,7 +48,19 @@ from .document_text import (
     extract_material_text,
     material_suffix,
 )
+from .external_resume_actions import _live_job, update_external_resume  # noqa: F401  (re-export)
 from .external_resume_analysis import analyze_external_resume
+from .external_resume_pdf_scan import normalize_cid_encoding
+from .external_resume_queries import (  # noqa: F401  (re-export)
+    DEFAULT_EXTERNAL_SORT_KEY,
+    DEFAULT_EXTERNAL_SORT_ORDER,
+    ExternalResumeSortKey,
+    ExternalResumeSortOrder,
+    get_external_resume,
+    job_titles,
+    list_external_resumes,
+    user_file_mimes,
+)
 from .user_files import save_from_bytes, user_files_dir
 
 logger = logging.getLogger(__name__)
@@ -61,6 +72,13 @@ SOURCE_TYPE = "external_resume"
 # 没有文字层时的用户警告。措辞刻意说"暂时"：面试材料链路仍可对扫描件做视觉识别，
 # 用户之后可以用那条通道；这里只是**不做**，不是这份文件永久没用。
 NO_TEXT_WARNING = "这份文件没有文字层，暂时无法检查内容"
+# 图片型简历（#30）：按"无正文"入库，不做文字提取；识别文字是 #31 的链路，这里只提示。
+IMAGE_NO_TEXT_WARNING = "图片型简历没有文字层，可用「识别文字」提取"
+#: 外部简历额外接受的图片后缀（#30）。图片**不进** `MATERIAL_TEXT_SUFFIXES`——那是
+#: 正文提取链路的白名单，塞进去会让提取层误判；这里单独维护一份外部简历自己的收档集合。
+EXTERNAL_IMAGE_SUFFIXES = frozenset({"jpg", "jpeg", "png", "webp"})
+#: 外部简历可收后缀 = 文本提取白名单 + 图片后缀。
+EXTERNAL_ACCEPT_SUFFIXES = MATERIAL_TEXT_SUFFIXES | EXTERNAL_IMAGE_SUFFIXES
 # 提取层"没有可提取的文字"的两种文案（pdf/txt 与 docx 各一句）。命中它们表示文件本身
 # 合法、只是没有文字层，按"允许空正文"处理；其余 ValueError（损坏 / 加密 / 不支持）
 # 必须原样抛出去当失败——两种结果对用户是两件事，不能一起静默。
@@ -90,13 +108,57 @@ def validate_upload(original_name: str, content: bytes) -> None:
     suffix = material_suffix(original_name)
     if suffix == ".doc":
         raise ValueError(MATERIAL_LEGACY_DOC)
-    if suffix.lstrip(".") not in MATERIAL_TEXT_SUFFIXES:
+    if suffix.lstrip(".") not in EXTERNAL_ACCEPT_SUFFIXES:
         raise ValueError(MATERIAL_UNSUPPORTED)
     if not content:
         raise ValueError("文件是空的")
     if len(content) > MAX_EXTERNAL_RESUME_BYTES:
         size_mb = MAX_EXTERNAL_RESUME_BYTES // (1024 * 1024)
         raise ValueError(f"文件超过 {size_mb} MB，无法上传")
+
+
+#: 浏览器"我不知道这是什么"的万能答案。Windows 上传 .md / .doc 时经常报它。
+OCTET_STREAM = "application/octet-stream"
+
+#: 本功能接受的后缀 → MIME（`MATERIAL_TEXT_SUFFIXES` 的镜像）。
+#: 不只靠 `mimetypes.guess_type`：它读操作系统的映射表，Windows 上 `guess_type("note.md")`
+#: 返回 `(None, None)`（本机实测），正好漏掉这个 bug 的主场。写死这五档，三平台一致；
+#: 不认识的后缀才交给 `guess_type`。
+_SUFFIX_MIMES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "txt": "text/plain",
+    "md": "text/markdown",
+    "markdown": "text/markdown",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+}
+
+
+def resolve_mime(original_name: str, mime: str) -> str:
+    """上传时声明的 MIME 归一：``application/octet-stream`` 与空串按扩展名重新猜一次。
+
+    为什么必须做（T09 / R9）：列表的类型徽标与"能不能在浏览器里直接预览"都读
+    ``user_file.mime``，而前端**先看扩展名、后看 MIME**（``utils/fileKind.ts``）。Windows
+    上传的 ``.md`` 常带 ``application/octet-stream``，原样落库后判断只能靠文件名兜底。
+
+    归一顺序：剥掉 ``; charset=`` 参数并小写；**不是** octet-stream 就原样保留（浏览器给
+    的精确值比猜的可信）；是万能答案或空串才猜——先 :data:`_SUFFIX_MIMES`（跨平台确定），
+    再 ``mimetypes.guess_type``；都猜不到就保留原值（猜不到就承认猜不到，不编类型）。
+    """
+    cleaned = (mime or "").split(";", 1)[0].strip().lower()
+    if cleaned and cleaned != OCTET_STREAM:
+        return cleaned
+    suffix = material_suffix(original_name or "").lstrip(".")
+    known = _SUFFIX_MIMES.get(suffix)
+    if known:
+        return known
+    guessed, _encoding = mimetypes.guess_type(original_name or "")
+    if guessed:
+        return guessed
+    return cleaned or OCTET_STREAM
 
 
 def prepare_upload(original_name: str, content: bytes) -> ExtractedUpload:
@@ -108,8 +170,17 @@ def prepare_upload(original_name: str, content: bytes) -> ExtractedUpload:
     """
     validate_upload(original_name, content)
     name = _display_name(original_name)
+    # 图片型简历（#30）：没有文字层可提，直接按"无正文"入库；视觉识别是 #31 的链路。
+    if material_suffix(name).lstrip(".") in EXTERNAL_IMAGE_SUFFIXES:
+        return ExtractedUpload(name=name, text="", warnings=[IMAGE_NO_TEXT_WARNING])
+    payload = content
+    if material_suffix(name) == ".pdf":
+        # fpdf2 2.9 + OTF 导出的 PDF 用内嵌 CMap 做 /Encoding，pdfminer 只按 CMap **名字**
+        # 查表，读出来是零个字形——不先归一化成 /Identity-H，本应用自己导出的 PDF 会被
+        # 误判成扫描件（正文空、"没有文字层"）。归一化只作用于解析副本，原件不动。
+        payload = normalize_cid_encoding(content)[0]
     try:
-        extracted = extract_material_text(name, content, render_scan_pages=False)
+        extracted = extract_material_text(name, payload, render_scan_pages=False)
     except ValueError as exc:
         if str(exc) in _NO_TEXT_MESSAGES:
             return ExtractedUpload(name=name, text="", warnings=[NO_TEXT_WARNING])
@@ -119,16 +190,6 @@ def prepare_upload(original_name: str, content: bytes) -> ExtractedUpload:
     if not text:
         warnings.append(NO_TEXT_WARNING)
     return ExtractedUpload(name=name, text=text, warnings=list(dict.fromkeys(warnings)))
-
-
-def _live_job_or_none(db: Session, job_id: int | None) -> Job | None:
-    """关联岗位必须存在且未删；给了非法 id 就明确失败，而不是悄悄丢关联。"""
-    if job_id is None:
-        return None
-    job = trash.get_live(db, Job, job_id)
-    if job is None:
-        raise ValueError("关联岗位不存在或已被删除")
-    return job
 
 
 def create_external_resume(
@@ -147,12 +208,14 @@ def create_external_resume(
     函数内部自己提取）。文件登记与建行在同一事务里；磁盘文件由既有副本库管理。
     """
     prepared = extracted or prepare_upload(original_name, content)
-    job = _live_job_or_none(db, job_id)
+    job = _live_job(db, job_id)
     save_from_bytes(
         db,
         content,
         original_name=original_name or prepared.name,
-        mime=mime,
+        # 归一在这里而不是接口层：`create_external_resume` 是**唯一**把 mime 落库的入口
+        # （上传接口、测试夹具、将来的批量导入都走它），放在接口层就会有第二条路绕过。
+        mime=resolve_mime(original_name or prepared.name, mime),
         source_type=SOURCE_TYPE,
         source_ref="",
     )
@@ -163,71 +226,34 @@ def create_external_resume(
     display = (name or "").strip()[:MAX_NAME_CHARS] or prepared.name
     row = ExternalResume(
         file_id=user_file.id,
+        # 首传那份：编辑另存新版本后，"回到原件"仍指它（#5）。
+        original_file_id=user_file.id,
         name=display,
         text=prepared.text,
         text_chars=len(prepared.text),
         job_id=job.id if job is not None else None,
     )
     db.add(row)
+    db.flush()
+    # 上传也记一版（source=upload）：历史列表从第一天起就是完整的，
+    # 不必让读侧为"升级前的老行"另写一条补录逻辑。
+    db.add(
+        ExternalResumeRevision(
+            resume_id=int(row.id),
+            file_id=int(user_file.id),
+            text_chars=len(prepared.text),
+            has_text=bool(prepared.text.strip()),
+            source=SOURCE_UPLOAD,
+        )
+    )
     db.commit()
     db.refresh(row)
     logger.info("已保存外部简历 id=%s file_id=%s chars=%s", row.id, row.file_id, row.text_chars)
     return row, list(prepared.warnings)
 
 
-def list_external_resumes(
-    db: Session, *, keyword: str = "", job_id: int | None = None, page: int = 1, page_size: int = 20
-) -> tuple[list[ExternalResume], int]:
-    """Filter before paging; deleted jobs never contribute searchable metadata."""
-    query = (
-        db.query(ExternalResume)
-        .outerjoin(Job, and_(ExternalResume.job_id == Job.id, trash.live_only(Job)))
-        .filter(trash.live_only(ExternalResume))
-    )
-    if job_id is not None:
-        query = query.filter(ExternalResume.job_id == job_id)
-    cleaned = (keyword or "").strip()
-    if cleaned:
-        # Preserve existing LIKE semantics: percent and underscore remain wildcards.
-        pattern = f"%{cleaned}%"
-        query = query.filter(
-            or_(
-                ExternalResume.name.like(pattern),
-                Job.title.like(pattern),
-                Job.company.like(pattern),
-            )
-        )
-    total = query.count()
-    rows = (
-        query.order_by(ExternalResume.created_at.desc(), ExternalResume.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-    )
-    return rows, total
-
-
-def get_external_resume(db: Session, resume_id: int) -> ExternalResume | None:
-    """按 id 取一条未删除的外部简历；已在回收站里的当作不存在（404）。"""
-    return trash.get_live(db, ExternalResume, resume_id)
-
-
-def job_titles(db: Session, job_ids: list[int]) -> dict[int, str]:
-    """批量取关联岗位标题（列表页一个查询搞定，避免 N+1）。"""
-    wanted = [job_id for job_id in set(job_ids) if job_id]
-    if not wanted:
-        return {}
-    rows = db.query(Job.id, Job.title).filter(Job.id.in_(wanted)).filter(trash.live_only(Job)).all()
-    return {int(job_id): str(title or "") for job_id, title in rows}
-
-
-def user_file_mimes(db: Session, file_ids: list[int]) -> dict[int, str]:
-    """批量取副本 MIME（列表页一个查询搞定；前端据此决定原件预览形态）。"""
-    wanted = [file_id for file_id in set(file_ids) if file_id]
-    if not wanted:
-        return {}
-    rows = db.query(UserFile.id, UserFile.mime).filter(UserFile.id.in_(wanted)).all()
-    return {int(file_id): str(mime or "") for file_id, mime in rows}
+# ── 只读查询层（列表过滤 / 排序 / 批量标题与 MIME）见 external_resume_queries.py ──
+# 这里转调导出，保持既有 `service.list_external_resumes` 等访问方式不变。
 
 
 def brief_of(row: ExternalResume, *, job_title: str = "", mime: str = "") -> ExternalResumeBrief:
@@ -240,37 +266,47 @@ def brief_of(row: ExternalResume, *, job_title: str = "", mime: str = "") -> Ext
         has_text=bool((row.text or "").strip()),
         job_id=row.job_id,
         job_title=job_title,
+        favorite=bool(row.favorite),
+        favorited_at=row.favorited_at,
+        note=row.note or "",
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
 
 
-def detail_of(row: ExternalResume, *, job_title: str = "", mime: str = "") -> ExternalResumeDetail:
+def detail_of(
+    row: ExternalResume,
+    *,
+    job_title: str = "",
+    mime: str = "",
+    current_source: str = "",
+) -> ExternalResumeDetail:
     return ExternalResumeDetail(
         **brief_of(row, job_title=job_title, mime=mime).model_dump(),
         text=row.text or "",
+        current_source=current_source,
     )
 
 
-def update_external_resume(
-    db: Session, row: ExternalResume, payload: ExternalResumeUpdateInput
-) -> ExternalResume:
-    """改名 / 关联岗位（PATCH）。
+def current_revision_source(db: Session, row: ExternalResume) -> str:
+    """当前版本来源（upload / edit / recognize / restore）。
 
-    `job_id` 只有在调用方**显式传了**这个键时才处理：`model_fields_set` 区分"没传"
-    （保留原关联）与"传 null"（取消关联）——只用 None 当默认值会让取消关联做不到。
+    定位"指向当前 `file_id` 的那一条版本"：详情回显与「识别前核对」都用它判断这一版
+    是上传原件还是改过字的副本。**查询留在服务层**——API 层只做回显拼装（
+    `test_api_layer_rules` 守着这条分层）。
     """
-    if payload.name is not None:
-        display = payload.name.strip()[:MAX_NAME_CHARS]
-        if not display:
-            raise ValueError("名称不能为空")
-        row.name = display
-    if "job_id" in payload.model_fields_set:
-        job = _live_job_or_none(db, payload.job_id)
-        row.job_id = job.id if job is not None else None
-    db.commit()
-    db.refresh(row)
-    return row
+    if row.file_id is None:
+        return ""
+    found = (
+        db.query(ExternalResumeRevision.source)
+        .filter(
+            ExternalResumeRevision.resume_id == row.id,
+            ExternalResumeRevision.file_id == row.file_id,
+        )
+        .order_by(ExternalResumeRevision.created_at.desc(), ExternalResumeRevision.id.desc())
+        .first()
+    )
+    return found[0] if found is not None else ""
 
 
 def delete_external_resume(db: Session, row: ExternalResume) -> None:
@@ -341,6 +377,10 @@ def analyze(db: Session, row: ExternalResume) -> ExternalResumeAnalysisOut:
 
 
 __all__ = [
+    "DEFAULT_EXTERNAL_SORT_KEY",
+    "DEFAULT_EXTERNAL_SORT_ORDER",
+    "ExternalResumeSortKey",
+    "ExternalResumeSortOrder",
     "NO_TEXT_WARNING",
     "SOURCE_TYPE",
     "TRASH_KEY",

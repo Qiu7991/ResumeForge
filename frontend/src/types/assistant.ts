@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /** AI 求职助手会话、消息和流式事件类型。 */
 
+import type { ResumeKind } from "./resumeRef";
+
 export interface AssistantConversationBrief {
   id: number;
   title: string;
@@ -18,11 +20,17 @@ export interface AssistantConversationBrief {
   updated_at: string;
 }
 
+/** 分组注册表的一行（L-12）：空组 count=0，软删会话不计。 */
+export interface AssistantConversationGroupRow {
+  name: string;
+  count: number;
+}
+
 /** 助手入口作用域：侧栏主助手与投投悬浮球历史彼此隔离。 */
 export type AssistantSurface = "page" | "floating";
 
-/** 会话列表筛选：全部 / 收藏 / 已归档。 */
-export type ConversationFilter = "all" | "favorite" | "archived";
+/** 会话列表筛选：收藏与归档入口已移出侧栏，当前仅保留「全部」。 */
+export type ConversationFilter = "all";
 
 /**
  * 思考强度：空串表示不发送该参数，沿用服务商默认。
@@ -136,56 +144,15 @@ export interface AssistantWriteProposal {
 }
 
 /**
- * 工具参数的安全投影（#13C）：白名单键带值（后端已截到 120 字符），其余键只有名字。
- * 前端工具卡展开后只渲染这份，不直接展示 `arguments` 里的全部字段。
+ * 工具调用及安全投影类型（从本文件拆出以保持 500 行预算，导入路径不变）。
  */
-export interface AssistantToolArgPreview {
-  key: string;
-  /** 白名单键的值；非白名单键没有这个字段。 */
-  value?: string;
-}
-
-/**
- * 简历文档写操作的结构化预览（#13D）：界面据此显示「旧值 → 新值」与「撤销」。
- * `version_id` 是写前自动留档的命名版本（撤销点）；`before` 为 null 表示新增。
- * 空值/缺省兼容更早存下的历史消息（那时没有这个字段）。
- */
-export interface AssistantToolWritePreview {
-  before: string | null;
-  after: string | null;
-  version_id: number | null;
-  undo_text: string;
-  resume_id: number | null;
-  /** 写入之后的简历 revision：撤销时作为条件写的 expected_revision。 */
-  revision: number | null;
-}
-
-/** 助手调用过一次工具的记录；写在助手消息的 context 里，供历史回看。 */
-export interface AssistantToolCall {
-  name: string;
-  arguments: Record<string, unknown>;
-  /** #13C 参数的安全投影；缺省（更早的历史消息）按空数组处理。 */
-  args_preview?: AssistantToolArgPreview[];
-  /** #13D 简历文档写操作的 diff / 撤销入口；没有就是 null/缺省。 */
-  preview?: AssistantToolWritePreview | null;
-  summary: string;
-  link: string;
-  ok: boolean;
-  error: string;
-  /**
-   * 这次调用是否真的改动了用户的数据（后端 `ToolResult.changed`）。
-   *
-   * 可选是因为它随功能一起加的：更早存下的历史消息里没有这个字段，缺失按"没改动"处理，
-   * 不能据此**主动**声称改动过——这类信息只有后端说了才算数。折叠标题里的「改动了 N 项」
-   * 就靠它，所以前端不再自己按工具名猜哪些是写操作（猜一份就会与后端漂移）。
-   */
-  changed?: boolean;
-  /**
-   * 写入提案（RF-01，可选）：这次调用被转成了待确认提案而没有执行。
-   * 更早存下的历史消息里没有这个字段。
-   */
-  proposal?: AssistantWriteProposal;
-}
+export type {
+  AssistantToolArgPreview,
+  AssistantToolCall,
+  AssistantToolMcpSource,
+  AssistantToolWritePreview,
+} from "./assistantToolTypes";
+import type { AssistantToolCall } from "./assistantToolTypes";
 
 /**
  * 写操作终态回写的结构化摘要（T01-A）。
@@ -216,14 +183,32 @@ export interface AssistantQuotedMessage {
  */
 export interface AssistantMessageReferences {
   job_id?: number | null;
+  /** #15 多份关联：按顺序保存的岗位 id 与标题快照。 */
+  job_ids?: number[] | null;
+  job_titles?: string[];
   job_title?: string;
   job_company?: string;
+  /**
+   * **只有内部简历**才会填这里（T29）。外部简历的 id 绝不写进 `resume_id`：两张表的 id 会撞号，
+   * 拿它去开详情会打开别人的记录。外部简历看 `resume_ref` / `resume_kind`。
+   */
   resume_id?: number | null;
+  resume_refs?: string[] | null;
+  resume_titles?: string[];
+  /** 复合引用（`internal:12` / `external:7`）；T29 之后新消息一律带它。 */
+  resume_ref?: string;
+  /** 复合引用指向哪张表；旧消息没有这个字段（那时只可能是内部简历）。 */
+  resume_kind?: ResumeKind;
   resume_title?: string;
 }
 
-/** 引用片点击后的跳转目标。 */
-export type AssistantReferenceKind = "job" | "resume";
+/**
+ * 引用片点击后的跳转目标。
+ *
+ * T29：外部简历（`external:7`）与内部简历开的是**两个**详情页（`/resumes/external?resume=7`
+ * 与 `/resumes?resume_id=7`），所以渠道必须分开——拿外部 id 去开内部详情会打开别人的简历。
+ */
+export type AssistantReferenceKind = "job" | "resume" | "external_resume";
 
 /**
  * 一条用户消息发送时勾选的技能（T24，消息级）。气泡前缀渲染为「使用 X」；
@@ -257,6 +242,9 @@ export interface AssistantMessage {
   context: {
     job_id?: number | null;
     resume_id?: number | null;
+    /** T29 复合引用（`internal:12` / `external:7`）：编辑重跑时按原消息恢复。 */
+    resume_ref?: string;
+    resume_kind?: ResumeKind;
     /**
      * 发送时选中的岗位/简历标题快照（F36）。后端只在查到对象时写入，所以历史消息里可能没有；
      * 有它之后岗位改名/删除也能在气泡里显示当时引用的名字。
@@ -301,6 +289,13 @@ export interface AssistantMessage {
     context_usage?: ContextUsage;
     /** T23：这一轮注入的记忆（id + 内容快照）；没有注入时是空数组或缺失。 */
     memories?: AssistantMessageMemory[];
+    /**
+     * #33 这一轮从消息创建到收尾的耗时（毫秒），由**后端**在落终态时写入。
+     * 缺失 = 更早的历史消息（那时还没这个字段），界面不显示任何时长，也不补 0。
+     */
+    duration_ms?: number;
+    /** #33 这一轮的工具调用次数（后端按 `tool_calls` 计数）；缺失同上。 */
+    tool_calls_count?: number;
   };
   /** superseded（#13A）：被「重新生成」取代的旧回答，后端过滤后不会下发，仅作类型完整。 */
   status: "pending" | "complete" | "error" | "cancelled" | "superseded";
@@ -406,6 +401,8 @@ export interface ContextUsage {
   partial: boolean;
   /** 上一轮实测输入 token；`null` = 服务商没报告（显示「本次未报告」）。 */
   usage_actual: number | null;
+  /** L-15b：本轮被 MCP 工具声明预算挡下、未下发的工具数；缺省 / 0 = 没有被挡。 */
+  mcp_omitted_tools?: number;
   /** 压缩状态（#10）；`null` / 缺省 = 这个会话从来没压缩过。 */
   compaction?: ContextCompactionState | null;
 }
@@ -440,29 +437,11 @@ export const CONTEXT_USAGE_BUCKET_KEYS = [
   "skills",
 ] as const;
 
-export type AssistantStreamEvent =
-  | {
-      type: "start";
-      user_message_id: number;
-      assistant_message_id: number;
-      conversation_title: string;
-    }
-  | { type: "progress"; message: string }
-  | {
-      type: "sources";
-      sources: AssistantSource[];
-      source_map?: AssistantSourceNumber[];
-      error: string;
-    }
-  | ({
-      type: "tool";
-    } & AssistantToolCall)
-  | { type: "write_proposal"; proposal: AssistantWriteProposal }
-  | { type: "delta"; text: string }
-  | { type: "reasoning"; text: string }
-  // 上下文用量（需求 #6）：每轮拼装完下发一次，面板据此显示这一轮真正发出去什么。
-  | { type: "context_usage"; usage: ContextUsage }
-  // 工具轮次到顶：后端先停下并如实上报轮数，前端据此给「继续」入口（需求 #5）。
-  | { type: "round_limit"; rounds: number }
-  | { type: "done"; message: AssistantMessage }
-  | { type: "error"; message: string; code?: string };
+/**
+ * 助手 SSE 流事件（协议本体）。
+ *
+ * 2026-11-28 拆到 `./assistantStreamEvents`：本文件已顶到 500 行预算，而流事件是
+ * 文件里最独立的一块。**导入路径不变**——这里转出，既有
+ * `from ".../types/assistant"` 的引用全部照常工作。
+ */
+export type { AssistantStreamEvent } from "./assistantStreamEvents";

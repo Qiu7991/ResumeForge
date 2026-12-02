@@ -21,10 +21,17 @@
  *
  * 第六点（#32）：**技能二级改成"悬停浮出"**——一级留在原地，鼠标在「技能」行停留 150ms 后
  * 从右侧浮出二级、移出 300ms 收起（`compact` 没有横向余量，保持点击整块替换；点击与键盘都保留）。
+ *
+ * 第七点（T11）：面板是 `Dropdown` 的浮层、portal 到 body，**不在**投投卡片的子树里。
+ * 卡片弹窗开着时，antd 的焦点陷阱会把面板里刚聚焦的搜索框抢回右上角关闭按钮 ——
+ * 岗位 / 简历这两个远程搜索因此一个字都打不进。修法是给浮窗路径挂 `tt-popup-exempt`：
+ * 信号由 `TouTouAssistantCard` 的 Provider 给出（显式 `exemptPopups` 可覆盖），
+ * 只标面板与这两个下拉；页面内的同款控件不标，照旧被陷阱接管。
  */
 
 import { useEffect, useState } from "react";
 import {
+  ApiOutlined,
   ExperimentOutlined,
   LeftOutlined,
   PaperClipOutlined,
@@ -37,10 +44,19 @@ import { ASSISTANT_ACCEPT, MAX_ATTACHMENT_COUNT } from "../../assistantUtils";
 import { layer } from "../../../../theme/tokens";
 import { t } from "../../../../i18n";
 import { useLocale } from "../../../../i18n/i18nContext";
-import { useJobSearchSelect, useResumeSearchSelect } from "../../../../hooks/remoteSearchOptions";
+import { useJobSearchSelect } from "../../../../hooks/remoteSearchOptions";
+import { useResumeRefSelect } from "../../../../hooks/useResumeRefSelect";
+import {
+  MAX_JOB_SELECTIONS,
+  MAX_RESUME_SELECTIONS,
+} from "../../hooks/useAssistantContextSelection";
+import { TOU_TOU_POPUP_EXEMPT_CLASS } from "../../../tou-tou/touTouCardGuards";
+import { useTouTouPopupExemption } from "../../../tou-tou/touTouPopupExemption";
 import { SkillPicker } from "./SkillChips";
 import AssistantToolsEntryRow from "../../tools/AssistantToolsEntryRow";
 import AssistantToolsDrawer from "../../tools/AssistantToolsDrawer";
+import AssistantMcpDrawer from "../../tools/AssistantMcpDrawer";
+import { useAssistantMcpServers } from "../../tools/useAssistantMcpServers";
 import type { AssistantSkill } from "../../../../types";
 import type {
   ConversationSkillBudget,
@@ -62,21 +78,41 @@ export {
 export interface AddMenuProps {
   /** 浮窗形态：弹层要抬到卡片之上，否则被卡片盖住。 */
   compact: boolean;
+  /**
+   * T11：面板与面板里的下拉要不要挂「焦点豁免」标记（`tt-popup-exempt`）。
+   *
+   * 省略（`undefined`）时跟随渲染树：投投浮窗里由 `TouTouAssistantCard` 挂的
+   * `TouTouPopupExemptionProvider` 给出 `true`；页面形态没有 Provider，默认 `false`。
+   * 显式传值只给测试与将来"两种形态同树"的场景用（覆盖 Provider）。
+   *
+   * 判据**不能**用 `compact`：窄屏的页面形态也传 `compact`，那样会把页面内的
+   * composer 一起豁免掉。
+   *
+   * 为什么需要它：面板是 antd `Dropdown` 的浮层、portal 到 body，不在
+   * `.tt-assistant-card` 子树里；弹窗开着时 antd 的焦点陷阱会把面板里刚聚焦的
+   * 搜索框抢回右上角关闭按钮（一个字打不进）。
+   */
+  exemptPopups?: boolean;
   /** 生成中：整块入口不可点（不能边发边改上下文）。 */
   sending: boolean;
   /** 正在读取的附件数（>0 时不能再加，也不该继续发）。 */
   attachmentReads: number;
   /** 已选附件数（到上限就不能再加）。 */
   attachmentsCount: number;
-  jobId: number | undefined;
-  resumeId: number | undefined;
+  /** #12：已选岗位 id 数组（最多 3）。 */
+  jobIds: number[];
+  /**
+   * T29 / #12：已选简历的复合引用数组（`internal:12` / `external:7`，最多 2）。
+   * 与提醒表单同一个 `useResumeRefSelect`，「内部简历 / 外部简历」两组一起给。
+   */
+  resumeRefs: string[];
   skillCatalog: AssistantSkill[];
   selectedSkills: ConversationSkillItem[];
   skillBudget: ConversationSkillBudget | null;
   skillsLoaded: boolean;
   togglingSkillId: number | null;
-  onJobChange: (value: number | undefined) => void;
-  onResumeChange: (value: number | undefined) => void;
+  onJobIdsChange: (ids: number[]) => void;
+  onResumeRefsChange: (refs: string[]) => void;
   onToggleSkill: (skill: AssistantSkill, enabled: boolean) => void;
   onManageSkills: () => void;
   onAddAttachment: (file: File) => void;
@@ -84,28 +120,35 @@ export interface AddMenuProps {
 
 export default function AddMenu({
   compact,
+  exemptPopups,
   sending,
   attachmentReads,
   attachmentsCount,
-  jobId,
-  resumeId,
+  jobIds,
+  resumeRefs,
   skillCatalog,
   selectedSkills,
   skillBudget,
   skillsLoaded,
   togglingSkillId,
-  onJobChange,
-  onResumeChange,
+  onJobIdsChange,
+  onResumeRefsChange,
   onToggleSkill,
   onManageSkills,
   onAddAttachment,
 }: AddMenuProps) {
   // 本组件用模块级 t()：必须订阅语言变化。
   useLocale();
+  // T11：浮窗形态由渲染树告知。Hook 必须无条件调用（不能写进 `??` 右边）。
+  const providerPopupExempt = useTouTouPopupExemption();
+  const popupExempt = exemptPopups ?? providerPopupExempt;
   const jobSelect = useJobSearchSelect();
-  const resumeSelect = useResumeSearchSelect();
+  // T29：与提醒表单同一个选择器（内部 / 外部并行查、分组、外部项带格式徽标）。
+  const resumeSelect = useResumeRefSelect();
   const [open, setOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  // #17：MCP 启用台数只在面板打开后拉；点开抽屉看明细。
+  const mcp = useAssistantMcpServers(open);
+  const [drawer, setDrawer] = useState<"tools" | "mcp" | null>(null);
   const {
     skillsOpen,
     skillQuery,
@@ -134,13 +177,13 @@ export default function AddMenu({
 
   // 已选值保显示（P0-1）：深链 / 页面侧带入的 id 也要显示标题而不是 `#id`。
   useEffect(() => {
-    void jobSelect.ensure(jobId);
+    jobIds.forEach((id) => void jobSelect.ensure(id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId]);
+  }, [jobIds]);
   useEffect(() => {
-    void resumeSelect.ensure(resumeId);
+    resumeRefs.forEach((ref) => void resumeSelect.ensure(ref));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeId]);
+  }, [resumeRefs]);
 
   // Esc 关闭：面板挂在 body 上，键盘事件不经过触发器，所以监听在 document 上。
   // 二级开着时的 Esc 走二级自己的 React 处理器（带 `stopPropagation`）——antd 的 Dropdown
@@ -163,6 +206,22 @@ export default function AddMenu({
   };
 
   const attachDisabled = sending || attachmentReads > 0 || attachmentsCount >= MAX_ATTACHMENT_COUNT;
+  // #12：多选上限 3 份岗位 / 2 份简历；到上限后未选项禁用，Tooltip 说明还能选几份。
+  const jobOptions = jobSelect.options.map((option) => ({
+    ...option,
+    disabled:
+      jobIds.length >= MAX_JOB_SELECTIONS && !jobIds.includes(option.value) ? true : undefined,
+  }));
+  const resumeGroups = resumeSelect.groups.map((group) => ({
+    ...group,
+    options: group.options.map((option) => ({
+      ...option,
+      disabled:
+        resumeRefs.length >= MAX_RESUME_SELECTIONS && !resumeRefs.includes(option.value)
+          ? true
+          : undefined,
+    })),
+  }));
   // 搜索：名称与描述都参与匹配；查询为空时原样返回（不复制一份数组）。
   const normalizedQuery = skillQuery.trim().toLowerCase();
   const filteredSkills = normalizedQuery
@@ -221,38 +280,75 @@ export default function AddMenu({
   const emptyClass = skillsOpen && noSkillMatch ? " is-empty" : "";
   /** 浮出层是「技能」行的子元素，一级面板的 overflow-y 会把它裁没；浮出期间让出裁切。 */
   const flyoutOpenClass = !stacked && skillsOpen ? " is-flyout-open" : "";
-  const panelClass = `composer-add-panel${stacked ? emptyClass : ""}${flyoutOpenClass}`;
+  /**
+   * T11：面板（以及它的技能浮出层，后者是面板的子元素）在浮窗形态下挂豁免标记。
+   *
+   * 标记必须落在**面板根节点**上，不能只挂到两个 `Select` 的下拉：远程搜索的输入框
+   * 是 `Select` 自己的 input，位置在面板里（`.composer-add-panel .ant-select-input`），
+   * 不在 `.ant-select-dropdown` 里 —— 只标下拉的话，输入框照样被焦点陷阱抢走
+   * （真机反证：只去掉下拉标记，输入框仍能打进去；去掉面板标记才会红）。
+   */
+  const popupExemptClass = popupExempt ? ` ${TOU_TOU_POPUP_EXEMPT_CLASS}` : "";
+  /** 两个 `Select` 的下拉也标一份：面板标的是输入框，下拉是另一棵 body 浮层。 */
+  const popupExemptClassNames = popupExempt
+    ? { popup: { root: TOU_TOU_POPUP_EXEMPT_CLASS } }
+    : undefined;
+  const panelClass = `composer-add-panel${stacked ? emptyClass : ""}${flyoutOpenClass}${popupExemptClass}`;
   const flyoutClass = `composer-add-panel composer-add-flyout${emptyClass}${
     placement?.flipLeft ? " is-left" : ""
-  }`;
+  }${popupExemptClass}`;
 
   const rootPanel = (
     <>
       <div className="composer-add-row">
         <span className="composer-add-row-label">{t("composerAddMenu.section.job")}</span>
-        <Select
-          size="small"
-          allowClear
-          className="composer-add-select"
-          aria-label={t("assistantComposer.aria.jobSelect")}
-          placeholder={t("assistantComposer.placeholder.job")}
-          value={jobId}
-          onChange={onJobChange}
-          {...jobSelect.selectProps}
-        />
+        <Tooltip
+          title={
+            jobIds.length >= MAX_JOB_SELECTIONS ? t("assistantComposer.context.jobLimit") : null
+          }
+          placement="top"
+        >
+          <Select
+            mode="multiple"
+            size="small"
+            allowClear
+            className="composer-add-select"
+            aria-label={t("assistantComposer.aria.jobSelect")}
+            placeholder={t("assistantComposer.placeholder.job")}
+            value={jobIds}
+            onChange={onJobIdsChange}
+            {...jobSelect.selectProps}
+            options={jobOptions}
+            // T11：放在 spread 之后，避免将来 selectProps 长出自己的 classNames 时把它盖掉。
+            classNames={popupExemptClassNames}
+          />
+        </Tooltip>
       </div>
       <div className="composer-add-row">
         <span className="composer-add-row-label">{t("composerAddMenu.section.resume")}</span>
-        <Select
-          size="small"
-          allowClear
-          className="composer-add-select"
-          aria-label={t("assistantComposer.aria.resumeSelect")}
-          placeholder={t("assistantComposer.placeholder.resume")}
-          value={resumeId}
-          onChange={onResumeChange}
-          {...resumeSelect.selectProps}
-        />
+        <Tooltip
+          title={
+            resumeRefs.length >= MAX_RESUME_SELECTIONS
+              ? t("assistantComposer.context.resumeLimit")
+              : null
+          }
+          placement="top"
+        >
+          <Select
+            mode="multiple"
+            size="small"
+            allowClear
+            className="composer-add-select"
+            aria-label={t("assistantComposer.aria.resumeSelect")}
+            placeholder={t("assistantComposer.placeholder.resume")}
+            value={resumeRefs}
+            onChange={onResumeRefsChange}
+            {...resumeSelect.selectProps}
+            options={resumeGroups}
+            // T11：同上（简历下拉）。
+            classNames={popupExemptClassNames}
+          />
+        </Tooltip>
       </div>
       {/* 附件：数量与体积限制、toast 全部照旧——这里只是把同一颗按钮挪进面板。
           提示包在 Upload **外面**（Tooltip 依赖的是可收事件的包裹层）：包在里面等于让
@@ -328,11 +424,25 @@ export default function AddMenu({
           </div>
         ) : null}
       </div>
+      <Button
+        type="text"
+        size="small"
+        className="composer-add-action"
+        icon={<ApiOutlined />}
+        aria-label={t("assistantTools.mcpEntry", { count: mcp.enabledCount })}
+        onClick={() => {
+          setOpen(false);
+          closeSkills();
+          setDrawer("mcp");
+        }}
+      >
+        {t("assistantTools.mcpEntry", { count: mcp.enabledCount })}
+      </Button>
       <AssistantToolsEntryRow
         onOpen={() => {
           setOpen(false);
           closeSkills();
-          setToolsOpen(true);
+          setDrawer("tools");
         }}
       />
     </>
@@ -377,7 +487,8 @@ export default function AddMenu({
           </Dropdown>
         </span>
       </Tooltip>
-      <AssistantToolsDrawer open={toolsOpen} onClose={() => setToolsOpen(false)} />
+      <AssistantToolsDrawer open={drawer === "tools"} onClose={() => setDrawer(null)} />
+      <AssistantMcpDrawer open={drawer === "mcp"} onClose={() => setDrawer(null)} />
     </>
   );
 }

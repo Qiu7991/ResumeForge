@@ -13,7 +13,7 @@ import { useState } from "react";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import AgentTaskPanel from "./AgentTaskPanel";
-import { bucketOf, visibleTasks } from "./agentTaskView";
+import { bucketOf, taskArtifactRef, visibleCardTasks } from "./agentTaskView";
 import { useAgentTasks } from "./useAgentTasks";
 
 /** 与后端 task_tools.ASSISTANT_TASK_SOURCE 逐字一致。 */
@@ -22,14 +22,20 @@ export const ASSISTANT_TASK_SOURCE = "assistant";
 export default function AssistantTaskStrip({ enabled = true }: { enabled?: boolean }) {
   useLocale();
   const [open, setOpen] = useState(true);
-  const { tasks, error, start, resume, pause, cancel } = useAgentTasks({ enabled });
-  const assistantTasks = visibleTasks(tasks).filter(
+  const { tasks, error, start, resume, pause, cancel, approve } = useAgentTasks({ enabled });
+  const assistantTasks = visibleCardTasks(tasks).filter(
     (task) => task.source === ASSISTANT_TASK_SOURCE,
   );
   if (!enabled) return null;
   // 没有进行中/待确认的助手任务时整条不渲染：完成的卡在首页任务区看，助手页保持干净。
+  // 例外是带产物的终态任务（会诊报告 / 调研简报 / 面试复盘）：只读产物完成后仍要能被
+  // 用户打开；只保留最近 3 条。
   const activeTasks = assistantTasks.filter((task) => bucketOf(task.status) !== "finished");
-  if (activeTasks.length === 0) return null;
+  const finishedArtifacts = assistantTasks
+    .filter((task) => bucketOf(task.status) === "finished" && taskArtifactRef(task) !== null)
+    .slice(0, 3);
+  const shownTasks = [...activeTasks, ...finishedArtifacts];
+  if (shownTasks.length === 0) return null;
 
   return (
     <Card
@@ -54,13 +60,14 @@ export default function AssistantTaskStrip({ enabled = true }: { enabled?: boole
       {open ? (
         <div style={{ marginTop: 8 }}>
           <AgentTaskPanel
-            tasks={activeTasks}
+            tasks={shownTasks}
             error={error}
             activeLimit={3}
-            finishedPreviewLimit={0}
+            finishedPreviewLimit={finishedArtifacts.length > 0 ? 3 : 0}
             onStart={(id) => void start(id)}
             onResume={(id) => void resume(id)}
             onCancel={(id) => void cancel(id)}
+            onApprove={(id, step) => void approve(id, step)}
             onPause={(id) => void pause(id)}
           />
         </div>

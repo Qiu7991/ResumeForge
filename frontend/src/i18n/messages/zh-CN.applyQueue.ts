@@ -253,13 +253,31 @@ const applyQueue = {
   "applyQueue.insights.fit.loading": "正在算关键词覆盖…",
   "applyQueue.insights.fit.error": "关键词覆盖算不出来；队列不受影响，可以继续。",
   "applyQueue.insights.fit.empty": "这几条没有更合适的简历，保持现有指派即可。",
+  // 四列（整改 #17）：岗位 / 现在 / 建议换成 / 操作。每一侧一栏，主行简历名 + 副行覆盖率。
   "applyQueue.insights.fit.column.job": "岗位",
-  "applyQueue.insights.fit.column.current": "当前简历",
+  "applyQueue.insights.fit.column.current": "现在",
   "applyQueue.insights.fit.column.coverage": "覆盖率",
-  "applyQueue.insights.fit.column.recommended": "推荐简历",
+  "applyQueue.insights.fit.column.recommended": "建议换成",
   "applyQueue.insights.fit.column.after": "换后",
   "applyQueue.insights.fit.column.gain": "提升",
   "applyQueue.insights.fit.column.action": "操作",
+  // 用途说明与口径解释：整改前这页一个字都没有，用户看不出在干什么。
+  "applyQueue.insights.fit.intro":
+    "队列里这些条目的简历是自动挑的。下面按岗位关键词重新算了一遍覆盖率，给出可以换成的更合适的版本。换用只改这条的简历关联，不动简历内容。",
+  "applyQueue.insights.fit.coverageHelpLabel": "关键词覆盖率",
+  "applyQueue.insights.fit.coverageHelp": "岗位描述里的关键词，有多大比例出现在这份简历里",
+  "applyQueue.insights.fit.now.unspecified": "未指定（按默认规则自动选）",
+  "applyQueue.insights.fit.coverageLine": "覆盖率 {percent}%",
+  "applyQueue.insights.fit.coverageNone": "覆盖率 —",
+  // chip 三态：没有基线写「新指派」（绝不写「+N」，那是"从无到 N"不是"提升 N"）。
+  "applyQueue.insights.fit.chip.new": "新指派",
+  "applyQueue.insights.fit.chip.noChange": "无需更换",
+  "applyQueue.insights.fit.bestRow": "已是最优",
+  "applyQueue.insights.fit.bestSub": "没有更高的覆盖率",
+  "applyQueue.insights.fit.untitledResume": "未命名简历 #{id}",
+  "applyQueue.insights.fit.summary": "{total} 个岗位 · {swappable} 个可换 · {best} 个已最优",
+  "applyQueue.insights.fit.cancel": "取消",
+  "applyQueue.insights.fit.swapAllCount": "全部换用（{count}）",
   "applyQueue.insights.fit.coverage": "{percent}%",
   "applyQueue.insights.fit.gain": "+{gain}",
   "applyQueue.insights.fit.recommendInline": "推荐简历：{title}（关键词覆盖 {from}% → {to}%）",
@@ -308,6 +326,59 @@ const applyQueue = {
   "applyQueue.insights.jdChange.noId": "这条记录没有对应的队列条目，看不到前后对比。",
   "applyQueue.insights.jdChange.added": "新增",
   "applyQueue.insights.jdChange.removed": "删除",
+
+  // ===== T8 招呼语附带图片 =====
+  // 这一组集中在 applyQueue.image.*（含投递记录行用的那一个）：文案按"一件功能"归档，
+  // 而不是按页面切两半——「配图没送到」这句话在队列、记录、设置三处指的是同一件事，
+  // 拆到两个语言包迟早出现两种说法。
+  "applyQueue.image.rowBadge": "配图 {count}",
+  "applyQueue.image.rowBadgeHint": "投递时会在招呼语之后补发这 {count} 张图片",
+  "applyQueue.image.rowAria": "已选 {count} 张配图",
+  "applyQueue.image.notDelivered": "图片未送达",
+  "applyQueue.image.notDeliveredHint": "文本招呼语已送达；图片没有发出去，不影响这条投递的结果。",
+  "applyQueue.image.editorLabel": "附带图片（这一条）",
+  "applyQueue.image.editorExtra":
+    "不选 = 跟随「投递设置」里的默认图片；选了就只发这几张（最多 {count} 张），不会再叠加默认图。",
+  "applyQueue.image.editorPlaceholder": "跟随设置里的默认图片",
+  "applyQueue.image.editorOption": "{name}（{size}）",
+  // CR-18：配图就地上传 / 删除（队列行与设置页共用同一个选择器）。
+  "applyQueue.image.upload": "上传图片",
+  "applyQueue.image.uploaded": "已上传这张图片",
+  "applyQueue.image.uploadedBatch": "已上传 {count} 张图片",
+  "applyQueue.image.uploadFailed": "图片上传失败，换一张试试",
+  "applyQueue.image.uploadFailedNamed": "「{name}」上传失败：{reason}",
+  "applyQueue.image.pasteHint": "也可以直接粘贴截图（Ctrl+V）",
+  // 上传前的两道闸：格式、体积。拒绝必须说清是哪个文件、为什么——静默丢弃最招人烦。
+  "applyQueue.image.rejectNotImage": "这不是图片：{name}（只支持 PNG / JPG / WebP / GIF）",
+  "applyQueue.image.rejectTooLarge": "图片 {name}（{size}）超过 {limit} 上限，请压缩后再传",
+  "applyQueue.image.rejectEmpty": "{name} 是空文件，换一张试试",
+  "applyQueue.image.unnamedFile": "未命名文件",
+  // 失败托盘：批量里失败的那几张留在原地，可重试、也可自己关掉。
+  "applyQueue.image.failedTray": "下面这些没有上传成功，可以重试：",
+  "applyQueue.image.retry": "重试",
+  "applyQueue.image.dismissFailure": "忽略",
+  "applyQueue.image.dismissFailureAria": "不再尝试上传 {name}",
+  "applyQueue.image.deleteAria": "删除图片 {name}",
+  "applyQueue.image.deleted": "已删除这张图片",
+  "applyQueue.image.deleteFailed": "删除失败，请稍后重试",
+  "applyQueue.image.inUse": "使用中",
+  // R21：本条要发（横向缩略图）与图片库分开；× 只移除、不删库。
+  "applyQueue.image.followDefault": "跟随默认图片",
+  "applyQueue.image.addTile": "选择图片",
+  "applyQueue.image.addTileAria": "打开图片库选择配图（已选 {count} / {max}）",
+  "applyQueue.image.previewAria": "预览 {name}",
+  "applyQueue.image.removeAria": "从这一条移除 {name}",
+  "applyQueue.image.removeOnly": "已从这一条移除；图片仍在图片库里",
+  "applyQueue.image.removeOnlyHint": "「×」只把这张图从这一条拿掉，不会删除图片库里的文件。",
+  "applyQueue.image.library": "图片库",
+  "applyQueue.image.librarySummary": "共 {total} 张 · 已选 {count} 张",
+  "applyQueue.image.libraryEmpty": "图片库里还没有图片，先上传一张。",
+  "applyQueue.image.manageInSettings":
+    "要删除图片请到「投递设置 → 附带图片」；这里只选这一条要发的。",
+  "applyQueue.image.maxReached": "已达 {count} 张上限，先移除一张再加。",
+  "applyQueue.image.toggleAria": "选择 {name}（{size}）",
+  "applyQueue.image.lightboxHint": "Esc 关闭",
+  "applyQueue.image.lightboxClose": "关闭预览",
 } as const;
 
 export default applyQueue;

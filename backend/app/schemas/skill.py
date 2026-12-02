@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""助手技能 Schema：列表项、详情、创建与更新。"""
+"""助手技能 Schema：列表项、详情、创建与更新，以及导入/安装的请求与响应。"""
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -11,10 +12,10 @@ MAX_SKILL_DESCRIPTION_CHARS = 255
 # 这组数字必须与**模型看到的工具描述**一致（create_skill / update_skill 的 description），
 # 由 backend/tests/test_skill_limits_guard.py 正则交叉校验——两处写不同数字时模型会按
 # 更宽的口径调用，最后在保存时撞 422，用户看到的是"助手说能加，实际加不进去"。
-MAX_SKILL_PROMPT_CHARS = 4_000
+MAX_SKILL_PROMPT_CHARS = 12_000
 MAX_SKILL_FILE_CHARS = 20_000
-MAX_SKILL_FILES = 10
-# 单文件限制挡不住"10 个都贴着上限"的技能包；合计上限才是真正约束上下文/备份体积的那条。
+MAX_SKILL_FILES = 30
+# 单文件限制挡不住"30 个都贴着上限"的技能包；合计上限才是真正约束上下文/备份体积的那条。
 MAX_SKILL_TOTAL_FILE_CHARS = 60_000
 MAX_SKILL_FILE_PATH_CHARS = 255
 
@@ -27,14 +28,23 @@ class AssistantSkillFileInput(BaseModel):
 
     @field_validator("path")
     @classmethod
-    def path_must_be_flat(cls, value: str) -> str:
-        """知识文件名只允许一层，且不能带路径符号——读取时直接按名字匹配。"""
+    def path_must_stay_inside_the_skill(cls, value: str) -> str:
+        """知识文件路径最多两层（``references/x.md``），且不能越出技能目录。
+
+        #24 起导入要吃 Agent Skills 标准包，标准包用 ``references/`` ``assets/``
+        ``scripts/`` 区分内容；只允许一层的旧规则会让"导入成功但一编辑就 422"——
+        详情接口原样回传 ``references/x.md``，工作台再提交时被自己的校验拒掉。
+        ``..``、绝对路径与盘符仍然禁止：那是路径穿越。
+        """
         value = value.strip().replace("\\", "/")
-        if "/" in value or value in {".", ".."} or ":" in value:
-            raise ValueError("知识文件名不能包含路径")
         if not value:
             raise ValueError("知识文件名不能为空")
-        return value
+        parts = [part for part in value.split("/") if part]
+        if any(part in {".", ".."} for part in parts) or ":" in value:
+            raise ValueError("知识文件名不能包含路径穿越")
+        if len(parts) > 4:
+            raise ValueError("知识文件路径最多四层，如 references/x.md")
+        return "/".join(parts)
 
 
 # 详情接口一次最多回传多少知识文件正文；超出后只回文件名，避免一个超大技能包
@@ -157,3 +167,71 @@ class AssistantSkillUpdate(BaseModel):
                 f"当前 {total:,} 字符；请减少文件数量或精简内容"
             )
         return self
+
+
+# ---------------------------------------------------------------------------
+# 导入 / 安装（#24 标准包、#25 URL 与 GitHub）
+# ---------------------------------------------------------------------------
+
+
+class AssistantSkillImportOut(AssistantSkillOut):
+    """导入结果：技能本身 + **导入边界**。
+
+    ``warnings`` 说清这次导入做了什么妥协：``scripts`` 已保存但不执行、二进制被跳过、
+    名称与目录不一致、未声明许可证……这些边界写在文档里没人看，必须随结果回给界面。
+    """
+
+    warnings: list[str] = Field(default_factory=list)
+
+
+class AssistantSkillInstallRequest(BaseModel):
+    """从链接或 GitHub 安装技能包。
+
+    不带 ``path`` 时先**列出候选**（一个仓库常有多个技能）；带 ``path`` 时导入选中的那个。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: Literal["url", "github"] = "url"
+    url: str | None = Field(default=None, max_length=2_000)
+    repo: str | None = Field(default=None, max_length=200)
+    ref: str | None = Field(default=None, max_length=100)
+    path: str | None = Field(default=None, max_length=MAX_SKILL_FILE_PATH_CHARS * 2)
+
+    @model_validator(mode="after")
+    def source_must_be_complete(self) -> "AssistantSkillInstallRequest":
+        if self.source == "url":
+            if not (self.url or "").strip():
+                raise ValueError("请填写技能包的下载地址")
+            if self.repo:
+                raise ValueError("按链接安装时不接受 repo 参数")
+        else:
+            if not (self.repo or "").strip():
+                raise ValueError("请填写仓库名（owner/repo）")
+            if self.url:
+                raise ValueError("按 GitHub 安装时不接受 url 参数")
+        return self
+
+
+class AssistantSkillCandidate(BaseModel):
+    """一个可选安装的候选技能（仓库或压缩包里的一个 SKILL.md）。"""
+
+    path: str
+    name: str
+    description: str = ""
+    license: str = ""
+    file_count: int = 0
+    scripts: int = 0
+    # 主文件被跳过或解析失败：前端置灰不可装，``blocked_reason`` 说明原因。
+    blocked: bool = False
+    blocked_reason: str = ""
+
+
+class AssistantSkillInstallOut(BaseModel):
+    """安装结果：候选清单 + 已导入的技能（二选一，取决于是否已选中）。"""
+
+    label: str
+    candidates: list[AssistantSkillCandidate] = Field(default_factory=list)
+    imported: AssistantSkillImportOut | None = None
+    # 候选清单阶段就能说清的边界（被跳过的超限 / 二进制成员等）。
+    warnings: list[str] = Field(default_factory=list)

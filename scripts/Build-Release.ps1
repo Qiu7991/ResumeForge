@@ -97,6 +97,10 @@ $RequiredFiles = @(
     "backend/app/prompts/application_status.md",
     "backend/app/prompts/apply_greeting.md",
     "backend/app/prompts/assistant_system.md",
+    # Session-title prompts: the app summarises a conversation title on first save
+    # and refuses to start when the prompt is missing (preflight lists both).
+    "backend/app/prompts/assistant_title.md",
+    "backend/app/prompts/assistant_title_en.md",
     "backend/app/prompts/assistant_welcome.md",
     "backend/app/prompts/claim_draft.md",
     "backend/app/prompts/company_research_brief.md",
@@ -104,6 +108,7 @@ $RequiredFiles = @(
     "backend/app/prompts/drill_contract.md",
     "backend/app/prompts/drill_evaluate.md",
     "backend/app/prompts/drill_review.md",
+    "backend/app/prompts/external_resume_suggestions.md",
     "backend/app/prompts/image_extraction_addendum.md",
     "backend/app/prompts/interview_analysis.md",
     "backend/app/prompts/interview_answer.md",

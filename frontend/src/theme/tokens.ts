@@ -86,6 +86,8 @@ export const layer = {
   popupBase: 3100,
   /** 简历编辑器 Modal：盖在打开它的宿主弹窗之上（打开时无并存容器）。 */
   editorModal: 3110,
+  /** 页头头像信息卡：高于 Dropdown（3150）。基础页头样式在 Modal 打开时隐藏卡片。 */
+  headerCard: 3160,
   /** 投投助手卡片。高于 antd 6 容器链两层（3200/3300）。 */
   assistantCard: 3400,
   /** 投投资料保存卡（.tt-shell 壳内地标，不参与全局排序）。 */
