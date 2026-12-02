@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """招呼语的确定性质量检查（零模型调用）。
 
-生成招呼语后先跑这里：模板套话、整段照抄 JD、学历/届别泄露、格式或长度不合格、
-指定项目缺失，五类问题都能在本地判定。它只用于**修订或选择更优草稿**，不改变
-用户最终看到的事实；所有判断都基于传入文本，不读取数据库、不记录个人信息。
+生成招呼语后先跑这里：模板套话、主动送资料承诺、整段照抄 JD、学历/届别泄露、
+格式或长度不合格、指定项目缺失，六类问题都能在本地判定。它只用于**修订或选择
+更优草稿**，不改变用户最终看到的事实；所有判断都基于传入文本，不读取数据库、
+不记录个人信息。
 """
 
 from __future__ import annotations
@@ -30,11 +31,18 @@ _TEMPLATE_CLICHES: tuple[str, ...] = (
     "认真看了贵司",
     "和我的项目经历比较对应",
     "比较对应",
-    "关注贵司在",
     "简历已附",
     "很感兴趣",
     "尊敬的领导",
     "期待您的回复",
+)
+
+#: 主动承诺展示/分享/发送资料。约聊导向的招呼语不该靠"送资料"换回复：
+#: 它既暴露不确定感，也容易让 HR 觉得重点是作品而不是岗位匹配。
+_UNWANTED_SHARE_RE = re.compile(
+    r"(?:分享|发送|发给您?|发您|展示|演示|提供).{0,12}"
+    r"(?:演示|工作流|提示词|成片|作品|细节|Demo|demo|代码|源码|链接)"
+    r"|(?:愿意分享|可以分享|把.{0,12}(?:发给您|发您)|发给您?上手看看|上手看看)"
 )
 
 #: 「...」与 “...” 内的整段 JD 搬运判定。
@@ -63,6 +71,16 @@ def _template_cliche_issue(text: str) -> GreetingIssue | None:
     return GreetingIssue(
         code="template_cliche",
         message=f"出现模板套话：{'、'.join(hits)}；换成具体事实和自然表达",
+        severity="hard",
+    )
+
+
+def _unwanted_share_offer_issue(text: str) -> GreetingIssue | None:
+    if not _UNWANTED_SHARE_RE.search(text):
+        return None
+    return GreetingIssue(
+        code="unwanted_share_offer",
+        message="不要主动承诺分享或发送演示、工作流、提示词、Demo 或细节；改为结合贵司具体业务方向自然收尾促成沟通",
         severity="hard",
     )
 
@@ -158,8 +176,8 @@ def _format_or_length_issues(text: str) -> list[GreetingIssue]:
     if length < 85:
         problems.append(f"长度不足 85 字（{length} 字）")
         hard = True
-    elif length > 200:
-        problems.append(f"长度超过 200 字（{length} 字）")
+    elif length > 220:
+        problems.append(f"长度超过 220 字（{length} 字）")
         hard = True
 
     if hard:
@@ -170,11 +188,11 @@ def _format_or_length_issues(text: str) -> list[GreetingIssue]:
                 severity="hard",
             )
         ]
-    if 171 <= length <= 200:
+    if 186 <= length <= 220:
         return [
             GreetingIssue(
                 code="format_or_length",
-                message=f"长度 {length} 字，建议压缩到 170 字以内",
+                message=f"长度 {length} 字，建议精简到 185 字以内",
                 severity="soft",
             )
         ]
@@ -221,12 +239,15 @@ def inspect_greeting(
     resume_text: str = "",
     with_salutation: bool = True,
 ) -> list[GreetingIssue]:
-    """对一版招呼语做五类确定性检查，返回全部缺陷（可能为空）。"""
+    """对一版招呼语做六类确定性检查，返回全部缺陷（可能为空）。"""
     raw = text or ""
     issues: list[GreetingIssue] = []
     template_issue = _template_cliche_issue(raw)
     if template_issue is not None:
         issues.append(template_issue)
+    share_offer_issue = _unwanted_share_offer_issue(raw)
+    if share_offer_issue is not None:
+        issues.append(share_offer_issue)
     quote_issue = _jd_quote_dump_issue(raw)
     if quote_issue is not None:
         issues.append(quote_issue)
@@ -238,6 +259,6 @@ def inspect_greeting(
     if project_issue is not None:
         issues.append(project_issue)
     # with_salutation 目前不改变检查口径：开/关只影响第 1 句是否带「您好，」，
-    # 长度与五类缺陷的判定一致。保留参数是为了与生成调用方的签名对齐。
+    # 长度与六类缺陷的判定一致。保留参数是为了与生成调用方的签名对齐。
     _ = with_salutation
     return issues

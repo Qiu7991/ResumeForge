@@ -56,21 +56,23 @@ def test_greeting_prompt_requires_polite_opening_and_length_rules():
 
     assert "必须以「您好，」开头" in system
     assert "4–5 句话" in system
-    assert "115–170 字" in system
+    assert "130–185 字" in system
     assert "一段话" in system
     assert "不用 emoji" in system
     assert "AI 套话黑名单" in system
     for banned in (
         "认真看了贵司的岗位 JD",
         "和我的项目经历比较对应",
-        "关注贵司在",
-        "上的探索",
         "我对该岗位很感兴趣",
         "简历已附",
         "尊敬的领导",
         "期待您的回复",
     ):
         assert banned in system
+    # 结合具体业务方向收尾是本轮要恢复的能力，不能再被当成套话禁掉。
+    assert "不要主动承诺分享工作流、提示词、Demo、成片或项目细节" in system
+    assert "结合对方具体业务方向自然收尾" in system
+    assert "希望有机会和您进一步沟通" in system
     assert "只写 1 个项目" in system
     assert "不得照抄示例" in system
     assert "不要编造" in system

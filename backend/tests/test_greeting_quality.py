@@ -11,20 +11,57 @@ from app.services.llm.base import BaseLLMProvider, LLMError
 
 _GOOD_GREETING = (
     "您好，做过需求梳理到上线验证的产品闭环。"
-    "这个岗位强调用户研究与原型设计，这两块我在智能文档助手里都实际做过。"
+    "这个岗位强调用户研究与原型设计，我在智能文档助手里都实际跑通过。"
     "项目里我先梳理使用场景和痛点，再设计关键流程与可交互 Demo，最后按反馈迭代。"
-    "我习惯把模糊需求拆成可验证的小步骤。"
-    "如果方便，我愿意分享演示和细节。"
+    "我习惯先用低成本原型验证关键假设，再推进细节。"
+    "关注贵司在需求协同场景上的体验优化，希望有机会和您进一步沟通。"
+)
+
+#: 正向收尾（结合对方具体业务方向 + 约聊），用来钉住"它不再被当成套话"。
+_BUSINESS_DIRECTION_ENDING = (
+    "关注贵司在电商视觉出图与短视频脚本上的 AI 提效探索，希望有机会和您进一步沟通。"
 )
 
 
 def test_qualified_human_like_sample_has_no_issues() -> None:
+    assert 85 <= len(_GOOD_GREETING) <= 185
     assert inspect_greeting(_GOOD_GREETING) == []
 
 
-def test_template_cliche_is_hard_issue() -> None:
-    issues = inspect_greeting("您好，认真看了贵司的岗位 JD。")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "您好，认真看了贵司的岗位 JD。",
+        "您好，我的项目经历和岗位比较对应。",
+    ],
+)
+def test_template_cliche_is_hard_issue(text: str) -> None:
+    issues = inspect_greeting(text)
     assert any(issue.code == "template_cliche" and issue.severity == "hard" for issue in issues)
+
+
+def test_business_direction_ending_is_not_a_template_cliche() -> None:
+    """结合具体业务方向收尾是规范写法，不能被当成套话误杀。"""
+    issues = inspect_greeting(_BUSINESS_DIRECTION_ENDING)
+    assert not any(issue.code == "template_cliche" for issue in issues)
+    assert not any(issue.code == "unwanted_share_offer" for issue in issues)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "如果方便，我愿意分享这套工作流和提示词细节。",
+        "需要的话我可以把网站 Demo 发给您上手看看。",
+    ],
+)
+def test_unwanted_share_offer_is_hard_issue(text: str) -> None:
+    issues = inspect_greeting(text)
+    offers = [issue for issue in issues if issue.code == "unwanted_share_offer"]
+    assert [(issue.code, issue.severity) for issue in offers] == [("unwanted_share_offer", "hard")]
+    assert offers[0].message == (
+        "不要主动承诺分享或发送演示、工作流、提示词、Demo 或细节；"
+        "改为结合贵司具体业务方向自然收尾促成沟通"
+    )
 
 
 @pytest.mark.parametrize(
@@ -61,7 +98,7 @@ def test_education_and_cohort_leak_is_hard_issue() -> None:
         "您好，这个岗位很合适！",
         "您好，这个岗位很合适😀。",
         "您好，太短了。",
-        "您好，" + "做" * 201,
+        "您好，" + "做" * 218,
     ],
 )
 def test_format_or_length_is_hard_issue(text: str) -> None:
@@ -69,11 +106,19 @@ def test_format_or_length_is_hard_issue(text: str) -> None:
     assert any(issue.code == "format_or_length" and issue.severity == "hard" for issue in issues)
 
 
-def test_length_between_171_and_200_is_soft_issue() -> None:
-    text = "您好，" + "做" * 168
-    assert len(text) == 171
+def test_length_between_186_and_220_is_soft_issue() -> None:
+    text = "您好，" + "做" * 183
+    assert len(text) == 186
     issues = inspect_greeting(text)
     assert [(issue.code, issue.severity) for issue in issues] == [("format_or_length", "soft")]
+    assert "185 字以内" in issues[0].message
+
+
+def test_length_around_85_and_185_has_no_issues() -> None:
+    for total in (85, 185):
+        text = "您好，" + "做" * (total - 3)
+        assert len(text) == total
+        assert not any(issue.code == "format_or_length" for issue in inspect_greeting(text))
 
 
 def test_focus_project_missing_is_hard_issue() -> None:
@@ -149,6 +194,25 @@ async def test_generate_greeting_revises_once_and_returns_the_better_draft() -> 
     assert len(provider.calls) == 2
     assert "必须处理的缺陷" in provider.calls[1][-1]["content"]
     assert "template_cliche" in provider.calls[1][-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_generate_greeting_revises_away_a_share_offer() -> None:
+    """首稿主动送资料时，必须触发单次修订并采用去掉承诺的修订稿。"""
+    first = _GOOD_GREETING.replace(
+        "关注贵司在需求协同场景上的体验优化，希望有机会和您进一步沟通。",
+        "如果方便，我愿意分享这套工作流和提示词细节。",
+    )
+    provider = _ScriptedProvider([first, _GOOD_GREETING])
+
+    result = await generate_greeting(provider, {"title": "产品专员"}, "")
+
+    assert result == _GOOD_GREETING
+    assert len(provider.calls) == 2
+    revision_system = provider.calls[1][0]["content"]
+    revision_user = provider.calls[1][-1]["content"]
+    assert "unwanted_share_offer" in revision_user
+    assert "不要主动承诺分享工作流、提示词、Demo 或细节" in revision_system
 
 
 @pytest.mark.asyncio

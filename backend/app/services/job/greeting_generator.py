@@ -218,10 +218,10 @@ def parse_greeting(raw: str, *, with_salutation: bool = True) -> str:
 
 
 def _issue_score(text: str, issues: list[GreetingIssue]) -> tuple[int, int, int]:
-    """草稿评分：硬缺陷数、软缺陷数、与目标长度 145 字的差距（越小越好）。"""
+    """草稿评分：硬缺陷数、软缺陷数、与目标长度 160 字的差距（越小越好）。"""
     hard = sum(1 for issue in issues if issue.severity == "hard")
     soft = sum(1 for issue in issues if issue.severity == "soft")
-    return hard, soft, abs(len(text) - 145)
+    return hard, soft, abs(len(text) - 160)
 
 
 def _revision_messages(
@@ -235,7 +235,8 @@ def _revision_messages(
     system = original[0]["content"] + (
         "\n\n## 定向修订（本轮唯一任务）\n"
         "只修订下面这版招呼语，保留其中所有能在简历里找到的事实，不得新增项目、职责、"
-        "数字、公司或隐私信息。逐条消除列出的缺陷，仍按 4–5 句话、一段话、115–170 字输出。"
+        "数字、公司或隐私信息。逐条消除列出的缺陷，仍按 4–5 句话、一段话、130–185 字输出。"
+        "不要主动承诺分享工作流、提示词、Demo 或细节，也不要自我降级。"
         "不要解释修订过程，也不要使用 Markdown。"
     )
     user = original[1]["content"] + (
