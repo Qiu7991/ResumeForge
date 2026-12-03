@@ -13,6 +13,7 @@
 import { LinkOutlined, SendOutlined, UploadOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Collapse, Segmented, Space, Table, Tag, Typography } from "antd";
 import EmptyState from "../../components/common/EmptyState";
+import CompanyName from "../../components/common/CompanyName";
 import type { TableColumnsType } from "antd";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -20,6 +21,7 @@ import { importCandidateJobs, listCandidateJobs } from "../../api/candidateJob";
 import type { CandidateJobSort } from "../../api/candidateJob";
 import CandidateScoreCell from "../jobs/candidate/CandidateScoreCell";
 import CollectImportedPanel from "./CollectImportedPanel";
+import BackfillCandidateCompanyButton from "./BackfillCandidateCompanyButton";
 import { useApi } from "../../hooks/useApi";
 import { bulkEnqueueJobs, bulkEnqueueSummary } from "./queue/bulkEnqueue";
 import { formatDateTime } from "../../utils/format";
@@ -29,13 +31,7 @@ import { t, type MessageKey } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 
 interface Props {
-  /**
-   * 当前采集批次 id；**为空也照常渲染**（这块列的是所有批次的候选）。
-   *
-   * 它现在只有两个用途：批次切换时清空勾选、以及让宿主在任务结束时通过 `refreshKey`
-   * 触发重拉。**不要**再拿它决定"要不要渲染"——那正是 2026-11-10 那个"切页回来看不见
-   * 候选"的成因。
-   */
+  /** 当前采集批次 id；为空也照常渲染，只用于切批清空勾选与 `refreshKey` 重拉。 */
   taskId: number | null;
   /** 采集/投递正在跑时禁用导入。 */
   disabled?: boolean;
@@ -54,10 +50,7 @@ interface Props {
 }
 
 /**
- * 导入结果的 outcome（协议值）→ 说明文案的 key。
- *
- * 键是后端返回的**协议值**，不翻译（`isProblemOutcome` 与入队过滤都靠它们判定）；
- * 值是文案 key，由使用处 `t()`——模块作用域里调 `t()` 会把语言固定在模块求值那一刻。
+ * 导入结果的 outcome（协议值）→ 说明文案的 key；键不翻译，值是 key 由使用处 `t()`。
  */
 const OUTCOME_LABEL_KEYS: Record<string, MessageKey> = {
   duplicate: "collectResult.outcome.duplicate",
@@ -66,12 +59,7 @@ const OUTCOME_LABEL_KEYS: Record<string, MessageKey> = {
   missing: "collectResult.outcome.missing",
 };
 
-/**
- * 一条导入结果算不算「没有建成岗位」。
- *
- * 提示语与下面的清单必须用同一份判定：两边各写一遍 `!== "imported"`，提示说 3 个、
- * 清单列 2 条这种事迟早会发生。
- */
+/** 一条导入结果算不算「没有建成岗位」；提示语与清单共用这一份判定。 */
 function isProblemOutcome(item: { outcome: string }): boolean {
   return item.outcome !== "imported";
 }
@@ -224,7 +212,11 @@ export default function CollectResultPanel({
         <Space orientation="vertical" size={0}>
           <Typography.Text strong>{value || t("collectResult.row.unknownTitle")}</Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {row.company || t("collectResult.row.unknownCompany")}
+            {row.company ? (
+              <CompanyName name={row.company} location={row.location} />
+            ) : (
+              t("collectResult.row.unknownCompany")
+            )}
           </Typography.Text>
         </Space>
       ),
@@ -487,6 +479,11 @@ export default function CollectResultPanel({
               >
                 {t("collectResult.action.clearSelection")}
               </Button>
+              <BackfillCandidateCompanyButton
+                candidates={candidates}
+                selectedIds={selectedIds}
+                disabled={disabled || importing}
+              />
               <Typography.Text type="secondary">{t("collectResult.queue.tooltip")}</Typography.Text>
               <Typography.Text type="secondary">{t("collectResult.footnote")}</Typography.Text>
             </Space>

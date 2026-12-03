@@ -212,6 +212,10 @@ class CollectBackfillIn(BaseModel):
 
     # 空列表不在 schema 层拦：交给业务层给出「请先选择要补齐详情的岗位」这类可操作的中文提示。
     job_ids: list[int] = Field(default_factory=list, max_length=MAX_BACKFILL_REQUEST_ITEMS)
+    # 待导入候选（``CandidateJob``）也可以点名补详情：它们可能还没有正式岗位行。
+    candidate_ids: list[int] = Field(default_factory=list, max_length=MAX_BACKFILL_REQUEST_ITEMS)
+    # 只补公司工商全名（不覆盖已有 JD）。默认关闭，保持旧请求的语义。
+    include_short_company: bool = False
 
 
 

@@ -63,6 +63,15 @@ const collectResult = {
     'No new jobs were added; see "{count} jobs were not created" for the reasons',
   "collectResult.import.failed": "Could not import the selected jobs",
 
+  "collectResult.backfillCompany.label": "Fill full company names ({count})",
+  "collectResult.backfillCompany.tooltip":
+    "When a BOSS detail page only shows a brand short name, open the details and fetch the registered full name. Selected candidates in need are prioritized, up to 200 per run.",
+  "collectResult.backfillCompany.started":
+    "Started filling full company names for {count} jobs, ",
+  "collectResult.backfillCompany.failed":
+    "Could not fill full company names; please try again",
+  "collectResult.backfillCompany.action": "View progress",
+
   "collectResult.queue.tooltip":
     "Bulk-apply mode: import into Job Pool and add to the Apply Queue in one step (unanalyzed jobs are queued without a per-job confirmation; eligibility is still checked before applying)",
   "collectResult.queue.label": "Import and add to Apply Queue",

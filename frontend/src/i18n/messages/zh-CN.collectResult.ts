@@ -72,6 +72,13 @@ const collectResult = {
   "collectResult.import.noneAdded": "没有新增岗位，原因见「有 {count} 个岗位没有新建」提示",
   "collectResult.import.failed": "导入失败",
 
+  "collectResult.backfillCompany.label": "补全公司全名（{count}）",
+  "collectResult.backfillCompany.tooltip":
+    "BOSS 详情页只给了品牌简称时，逐条打开详情页抓工商全名；勾选且需要补全的候选优先，一次最多 200 条。",
+  "collectResult.backfillCompany.started": "已开始补全 {count} 个公司全名，",
+  "collectResult.backfillCompany.failed": "补全公司全名失败，请稍后重试",
+  "collectResult.backfillCompany.action": "去投递台查看进度",
+
   "collectResult.queue.tooltip":
     "海投模式：先导入岗位广场，再直接加入投递队列（未分析的岗位会跳过确认直接入队，投递前仍会核对准入）",
   "collectResult.queue.label": "导入并加入投递队列",

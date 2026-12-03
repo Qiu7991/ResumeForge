@@ -375,3 +375,25 @@ def test_business_name_wins_over_sidebar_short_name(adapter):
     d = adapter.parse_detail(html)
 
     assert d.company == "广州示例传媒科技有限公司"
+
+
+def test_extract_business_company_strips_vue_attributes():
+    """Vue 会给 ``span`` / ``label`` 加 ``class`` / ``data-v-*``，剥离时不能只认裸标签。"""
+    from app.services.job_hunt.sites.boss import extract_business_company
+
+    html = (
+        '<div class="business-info-box">'
+        '<ul class="level-list"><li class="company-name">'
+        '<span data-v-abc="1" class="t">公司名称</span>'
+        '<label data-v-abc="2">工商</label>'
+        "示例网络科技（示例市）有限公司"
+        "</li></ul></div>"
+    )
+
+    assert extract_business_company(html) == "示例网络科技（示例市）有限公司"
+
+
+def test_extract_business_company_returns_empty_without_the_block():
+    from app.services.job_hunt.sites.boss import extract_business_company
+
+    assert extract_business_company('<li class="company-name">示例传媒</li>') == ""

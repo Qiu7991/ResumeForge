@@ -169,8 +169,10 @@ export default function JobTable({
       sortOrder: sortOrderFor("company", sortState),
       showSorterTooltip: { title: t("jobTable.sort.company") },
       // 公司名可点：跳到风鸟查这家公司（系统默认浏览器新标签）。
-      // 截断名/品牌短名查不到，组件会渲染成纯文本并给出说明。
-      render: (value: string) => <CompanyName name={value} disabled={batchAction !== null} />,
+      // 截断名/匿名占位查不到，组件会渲染成纯文本并给出说明。
+      render: (value: string, job) => (
+        <CompanyName name={value} location={job.location} disabled={batchAction !== null} />
+      ),
     },
     {
       title: t("jobTable.column.location"),

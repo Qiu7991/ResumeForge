@@ -508,13 +508,19 @@ def create_collect_task(payload: CollectTaskCreateIn | None = None, db: Session 
 
 @collect_router.post("/backfill", response_model=ApplyTaskOut)
 def create_backfill_task(payload: CollectBackfillIn, db: Session = Depends(get_db)):
-    """按岗位 id 只补抓详情：修"当年采集时详情没抓到、JD 为空"的历史数据。
+    """按岗位/候选 id 只补抓详情：修"当年采集时详情没抓到、JD 为空"的历史数据。
 
     复用采集任务（``kind=collect``）的整套运行器——浏览器会话、详情抓取、限速、暂停/停止与进度
     显示都是现成的，这里只换掉"这一批岗位从哪儿来"（由用户点名，而不是关键词翻页）。
+    ``include_short_company=True`` 时连已有 JD、只有公司名是短名的岗位/候选也补。
     """
     try:
-        task = apply_service.create_backfill_task(db, payload.job_ids)
+        task = apply_service.create_backfill_task(
+            db,
+            payload.job_ids,
+            candidate_ids=payload.candidate_ids,
+            include_short_company=payload.include_short_company,
+        )
     except apply_service.ApplyServiceError as exc:
         _raise(exc)
     except task_runner.TaskRunnerError as exc:

@@ -39,6 +39,22 @@ def is_within(path: Path, root: Path) -> bool:
     return resolved == base or base in resolved.parents
 
 
+def backfill_candidate_ids(task: ApplyTask) -> list[int]:
+    """从任务快照读取「待导入候选」目标 id：只收正整数，去重保序。"""
+    raw = (task.config or {}).get("backfill_candidate_ids")
+    if not isinstance(raw, list):
+        return []
+    ids: list[int] = []
+    for value in raw:
+        try:
+            candidate_id = int(value)
+        except (TypeError, ValueError):
+            continue
+        if candidate_id > 0 and candidate_id not in ids:
+            ids.append(candidate_id)
+    return ids
+
+
 def run_collect(
     runner: Any,
     session: Any,
@@ -51,9 +67,18 @@ def run_collect(
 ) -> None:
     """执行一个采集或补齐详情批次。"""
     backfill_job_ids = runner._backfill_job_ids(task)
+    candidate_ids = backfill_candidate_ids(task)
+    include_short_company = bool((task.config or {}).get("backfill_include_short_company"))
     save_site_samples = bool((task.config or {}).get("save_site_samples"))
     config = runner._load_config(
-        task, CollectConfigIn, ignore=("backfill_job_ids", "save_site_samples")
+        task,
+        CollectConfigIn,
+        ignore=(
+            "backfill_job_ids",
+            "backfill_candidate_ids",
+            "backfill_include_short_company",
+            "save_site_samples",
+        ),
     )
     registry = runner._registry or get_registry()
     site_key = runner._collect_site_key(session)
@@ -106,6 +131,8 @@ def run_collect(
             sleeper=runner._sleeper,
             clock=runner._clock,
             backfill_job_ids=backfill_job_ids or None,
+            backfill_candidate_ids=candidate_ids or None,
+            backfill_include_short_company=include_short_company,
         )
     except stopped_error:
         runner._record_sample_result(task, recorder)
@@ -184,7 +211,7 @@ def record_sample_result(task: ApplyTask, recorder: SampleRecordingCdpClient | N
 def collect_message(task: ApplyTask) -> str:
     """生成搜索采集或补齐详情的用户可读收尾文案。"""
     config = task.config or {}
-    if "backfill_job_ids" in config:
+    if "backfill_job_ids" in config or "backfill_candidate_ids" in config:
         return backfill_message(config)
     succeeded = int(task.succeeded or 0)
     skipped = int(task.skipped or 0)
@@ -248,24 +275,36 @@ def collect_message(task: ApplyTask) -> str:
 
 
 def backfill_message(config: dict[str, Any]) -> str:
-    """生成补齐详情模式的收尾文案。"""
+    """生成补齐详情模式的收尾文案。
+
+    ``backfill_include_short_company`` 为真时，这一批的目标是「岗位详情或公司全名」，
+    措辞必须跟着变——否则用户会以为只补 JD，而实际改的是公司名。默认为假时逐字保持旧文案。
+    """
     backfilled = int(config.get("backfilled") or 0)
     skipped = int(config.get("backfill_skipped") or 0)
+    full_name = bool(config.get("backfill_include_short_company"))
+    noun = "岗位详情或公司全名" if full_name else "岗位描述"
+    reason = (
+        "已有详情且公司名已完整 / 仍然抓不到 / 已在回收站里"
+        if full_name
+        else "已有描述 / 仍然抓不到 / 已在回收站里"
+    )
     if backfilled > 0:
-        message = f"已为 {backfilled} 条岗位补齐岗位描述。"
+        message = f"已为 {backfilled} 条岗位补齐{noun}。"
         if skipped:
-            message += f"另有 {skipped} 条跳过（已有描述 / 仍然抓不到 / 已在回收站里）。"
+            message += f"另有 {skipped} 条跳过（{reason}）。"
         return message
     if skipped:
         return (
-            f"没有补到新的岗位描述：{skipped} 条岗位已跳过"
-            "（已有描述 / 仍然抓不到 / 已在回收站里）。"
+            f"没有补到新的{noun}：{skipped} 条岗位已跳过"
+            f"（{reason}）。"
             "若这些岗位在浏览器里确实打不开，请确认岗位仍然在线后重试。"
         )
-    return "没有补到新的岗位描述：所选岗位都已无可补充的内容。"
+    return f"没有补到新的{noun}：所选岗位都已无可补充的内容。"
 
 
 __all__ = [
+    "backfill_candidate_ids",
     "backfill_message",
     "collect_adapter",
     "collect_message",

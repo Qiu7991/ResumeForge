@@ -1,19 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """岗位采集编排：翻页、去重、限速、可暂停，把结果**暂存**进备选岗位。
 
-**采集不直接写岗位广场**：采集条件（关键词 + 城市）本来就宽，噪声是常态；直接入库的后果是
-用户只能去岗位广场一条条删。所以采到的东西先落进「备选岗位」暂存区，由用户在投递台里
-勾选后才导入。这条链路复用既有 ``candidate_job``，不新建概念。
+**采集不直接写岗位广场**：采集条件（关键词 + 城市）宽，噪声是常态；直接入库的后果是
+用户只能去岗位广场一条条删。所以先落进「备选岗位」暂存区，等用户勾选后才导入。
 
-为什么单独成模块：采集是"几步 CDP 调用 + 落库"的**站点无关流程**，站点特有的选择器
-都在适配器里；这里只负责"翻页节奏、去重、别把自己搞崩"。
+为什么单独成模块：采集是"几步 CDP 调用 + 落库"的**站点无关流程**，站点特有的选择器都在
+适配器里；这里只负责"翻页节奏、去重、别把自己搞崩"。
 
 三条与任务运行器共享的纪律：
 - 每一个 CDP 步骤前都调用 ``checkpoint()``（用户点停止要真的停得下来，暂停要真的等）；
-- 去重判据**与候选导入共用同一份实现**（``job_service.find_by_job_identity``），两处各写
-  一份必然漂移——症状是"采集说没采过、导入说重复"；
-- 采集条件里**无法映射到站点查询参数**的部分（薪资/经验/学历…）要如实记录，
-  供界面显示「未生效」，绝不静默忽略。
+- 去重判据**与候选导入共用同一份实现**（``find_by_job_identity``），两处各写一份必然漂移；
+- 采集条件里**无法映射到站点查询参数**的部分要如实记录，供界面显示「未生效」。
 """
 
 from __future__ import annotations
@@ -31,13 +28,19 @@ from ...models.apply import (
     FAILURE_LOGIN_REQUIRED,
 )
 from ...models.job import Job
+from ...models.material import CandidateJob
 from ...models.profile import utcnow
 from ...schemas.apply import CollectConfigIn
 from ...schemas.job import RECOGNITION_SOURCE_COLLECT
 from .. import trash
 from ..candidate_jobs import stage_candidate_job
 from ..job.job_service import refresh_job_keywords
-from ..job_hunt.company_name import should_replace_company
+from ..job_hunt.company_name import (
+    is_anonymous_company,
+    is_full_company_name,
+    should_replace_company,
+)
+from ..job_hunt.company_sync import sync_company_name_by_url
 from ..sites.base import CollectQuery, FilterResolution, SearchResult, SiteAdapter, SiteFailure
 from .collect_filters import FilterTally, job_type_from_code
 from .collector_interest import collect_interest
@@ -71,23 +74,23 @@ class Collector:
         sleeper: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         backfill_job_ids: Sequence[int] | None = None,
+        backfill_candidate_ids: Sequence[int] | None = None,
+        backfill_include_short_company: bool = False,
     ) -> CollectReport:
-        """一次采集。``backfill_job_ids`` 非空时改成**只给这些岗位补抓详情**。
+        """一次采集。``backfill_job_ids`` / ``backfill_candidate_ids`` 非空时改成**只补详情**。
 
-        三种模式共用同一套浏览器会话、详情抓取、限速与进度上报，区别只在"这一批岗位从哪儿来"：
-        搜索模式从关键词翻页来，补详情模式由用户点名（用于修"当年采集时详情没抓到、JD 为空"的
-        历史数据），interest 模式读 BOSS 的「感兴趣」个人列表（2026-11-09）。这样暂停/停止、
-        进度显示、失败语义全都不用重写一遍。
+        几种模式共用同一套浏览器会话、详情抓取、限速与进度上报，区别只在"这一批岗位从哪儿来"：
+        搜索模式从关键词翻页来，补详情模式由用户点名，interest 模式读 BOSS 的「感兴趣」列表
+        （2026-11-09）。暂停/停止、进度显示、失败语义全都不用重写一遍。
         """
         report = CollectReport()
         # 站点侧筛选：**整个批次只解析一次**——校验编码要读一次站点清单，逐页重复读没有意义。
         # 解析不出来（站点改版 / 清单读不到）时按"这次没筛"如实记账，绝不发未经校验的编码：
         # 旧编码在站点看来同样"合法"，发出去会静默筛错，比不筛更糟。
         site_filters = FilterResolution()
-        if not backfill_job_ids and config.source != "interest":
-            # **补详情模式不解析站点筛选**：它是按用户点名的岗位逐个打开详情，不走搜索，
-            # 筛选条件在这里没有任何作用；照解析一遍就可能为它白开一次搜索页。
-            # **interest 模式同理不解析**：它是个人固定列表（"我的感兴趣"），没有筛选维度。
+        if not backfill_job_ids and not backfill_candidate_ids and config.source != "interest":
+            # **补详情模式不解析站点筛选**：按用户点名的岗位逐个打开详情，不走搜索；
+            # interest 模式同理（个人固定列表没有筛选维度）。照解析一遍可能白开一次搜索页。
             try:
                 site_filters = adapter.prepare_collect_filters(config.filters, client)
             except Exception:  # noqa: BLE001 - 读清单失败不该让整次采集失败
@@ -108,7 +111,7 @@ class Collector:
         unmapped: set[str] = set()
         tally = FilterTally()
 
-        if backfill_job_ids:
+        if backfill_job_ids or backfill_candidate_ids:
             self._backfill(
                 session=session,
                 task=task,
@@ -118,7 +121,21 @@ class Collector:
                 checkpoint=checkpoint,
                 sleeper=sleeper,
                 clock=clock,
-                job_ids=list(backfill_job_ids),
+                job_ids=list(backfill_job_ids or ()),
+                include_short_company=backfill_include_short_company,
+                report=report,
+            )
+            self._backfill_candidates(
+                session=session,
+                task=task,
+                client=client,
+                adapter=adapter,
+                config=config,
+                checkpoint=checkpoint,
+                sleeper=sleeper,
+                clock=clock,
+                candidate_ids=list(backfill_candidate_ids or ()),
+                include_short_company=backfill_include_short_company,
                 report=report,
             )
         elif config.source == "interest":
@@ -159,6 +176,7 @@ class Collector:
             tally=tally,
             site_filters=site_filters,
             backfill_job_ids=backfill_job_ids,
+            backfill_candidate_ids=backfill_candidate_ids,
             source=config.source,
         )
         if summary:
@@ -197,6 +215,8 @@ class Collector:
             if should_replace_company(result.company, detail_company)
             else (result.company or detail_company)
         )
+        if is_full_company_name(company):
+            sync_company_name_by_url(session, source_url=result.url, company=company)
         stage_candidate_job(
             session,
             title=result.title or str(detail.get("job_title", "")),
@@ -226,30 +246,35 @@ class Collector:
         sleeper: Callable[[float], None],
         clock: Callable[[], float],
         job_ids: list[int],
+        include_short_company: bool = False,
         report: CollectReport,
     ) -> None:
-        """给点名的岗位**只补抓详情**（修"当年采集时详情没抓到、JD 为空"的历史数据）。
+        """给点名的岗位补抓详情（修"当年详情没抓到、JD 为空"的历史数据）。
 
-        走的是与搜索流程同一套详情抓取与限速，所以暂停/停止语义完全一致。三条纪律：
-
-        - **只补空**：已经有描述的岗位直接跳过。用户可能自己改过，补齐不该覆盖他的劳动成果；
-        - **跳过回收站里的**（P5 的纪律：已删除的内容不该被后台动作碰到）；
-        - **跳过没有链接的**：补详情的唯一入口就是那个地址。
+        与搜索流程共用同一套详情抓取与限速，所以暂停/停止语义一致：只补空
+        （``include_short_company`` 时只升级公司名、不覆盖已有 JD），跳过回收站与无链接。
         """
         for job_id in job_ids:
             checkpoint()
             job = trash.get_live(session, Job, job_id)
-            if job is None or (job.description or "").strip() or not (job.source_url or "").strip():
+            if job is None:
+                report.backfill_skipped += 1
+                continue
+            has_desc = bool((job.description or "").strip())
+            needs_company = (
+                include_short_company
+                and not is_full_company_name(job.company or "")
+                and not is_anonymous_company(job.company or "")
+            )
+            if not (job.source_url or "").strip() or (has_desc and not needs_company):
                 report.backfill_skipped += 1
                 continue
             # 复用同一套详情抓取：只需要一个 URL。
             detail = self._fetch_detail(adapter, client, job.source_url)
+            updated = False
             description = str(detail.get("description") or "").strip()
-            if not description:
-                # 仍然抓不到（页面改版 / 需要登录 / 岗位已下线）→ 如实算作"没补上"，
-                # 不要把它计成成功、也不要写一个空值上去。
-                report.backfill_skipped += 1
-            else:
+            # **只补空**：用户可能自己改过 JD，自动流程绝不覆盖他的劳动成果。
+            if not has_desc and description:
                 job.description = description
                 requirements = str(detail.get("requirements") or "").strip()
                 if requirements:
@@ -257,13 +282,82 @@ class Collector:
                 additional = str(detail.get("additional_info") or "").strip()
                 if additional:
                     job.additional_info = additional
-                detail_company = str(detail.get("company") or "").strip()
-                if should_replace_company(job.company or "", detail_company):
-                    job.company = detail_company
                 # 技能标签是从 JD 解析出来的，补到正文后必须重算，否则搜索/匹配仍按空标签走。
                 refresh_job_keywords(job)
+                updated = True
+            detail_company = str(detail.get("company") or "").strip()
+            if should_replace_company(job.company or "", detail_company):
+                job.company = detail_company[:128]
+                sync_company_name_by_url(session, source_url=job.source_url, company=job.company)
+                updated = True
+            if updated:
                 job.updated_at = utcnow()
                 report.backfilled += 1
+            else:
+                report.backfill_skipped += 1
+            self._update_task_progress(session, task, report)
+            self._pace(
+                config.interval_seconds, config.interval_jitter_seconds, checkpoint, sleeper, clock
+            )
+
+    def _backfill_candidates(
+        self,
+        *,
+        session: Session,
+        task: Any,
+        client: Any,
+        adapter: SiteAdapter,
+        config: CollectConfigIn,
+        checkpoint: Callable[[], None],
+        sleeper: Callable[[float], None],
+        clock: Callable[[], float],
+        candidate_ids: list[int],
+        include_short_company: bool = False,
+        report: CollectReport,
+    ) -> None:
+        """给待导入候选补详情/公司全名（与 ``_backfill`` 同构，读写 ``CandidateJob``）。
+
+        升级候选公司名后同步同 URL 的正式岗位，避免"同一岗位两边名字不一致"。
+        """
+        for candidate_id in candidate_ids:
+            checkpoint()
+            candidate = trash.get_live(session, CandidateJob, candidate_id)
+            if candidate is None:
+                report.backfill_skipped += 1
+                continue
+            has_desc = bool((candidate.description or "").strip() or (candidate.raw_text or "").strip())
+            needs_company = (
+                include_short_company
+                and not is_full_company_name(candidate.company or "")
+                and not is_anonymous_company(candidate.company or "")
+            )
+            if not (candidate.source_url or "").strip() or (has_desc and not needs_company):
+                report.backfill_skipped += 1
+                continue
+            detail = self._fetch_detail(adapter, client, candidate.source_url)
+            updated = False
+            description = str(detail.get("description") or "").strip()
+            if not has_desc and description:
+                candidate.description = description
+                requirements = str(detail.get("requirements") or "").strip()
+                if requirements:
+                    candidate.requirements = requirements
+                additional = str(detail.get("additional_info") or "").strip()
+                if additional:
+                    candidate.additional_info = additional
+                updated = True
+            detail_company = str(detail.get("company") or "").strip()
+            if should_replace_company(candidate.company or "", detail_company):
+                candidate.company = detail_company[:128]
+                sync_company_name_by_url(
+                    session, source_url=candidate.source_url, company=candidate.company
+                )
+                updated = True
+            if updated:
+                candidate.updated_at = utcnow()
+                report.backfilled += 1
+            else:
+                report.backfill_skipped += 1
             self._update_task_progress(session, task, report)
             self._pace(
                 config.interval_seconds, config.interval_jitter_seconds, checkpoint, sleeper, clock

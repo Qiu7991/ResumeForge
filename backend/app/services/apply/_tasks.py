@@ -339,12 +339,21 @@ def create_collect_task(db: Session, *, save_site_samples: bool = False) -> Appl
     return task
 
 
-def create_backfill_task(db: Session, job_ids: Sequence[int]) -> ApplyTask:
-    """按岗位 id 只补抓详情，修"当年采集时详情没抓到、JD 为空"的历史数据。
+def create_backfill_task(
+    db: Session,
+    job_ids: Sequence[int],
+    *,
+    candidate_ids: Sequence[int] = (),
+    include_short_company: bool = False,
+) -> ApplyTask:
+    """按岗位/候选 id 只补抓详情，修"当年采集时详情没抓到、JD 为空"的历史数据。
 
     复用采集任务的一整套机制（浏览器会话、详情抓取、限速、暂停/停止、进度显示），所以它仍然是一个
     ``kind=collect`` 批次，只是把"这一批岗位从哪儿来"从关键词翻页换成用户点名，写进
-    ``config['backfill_job_ids']``。
+    ``config['backfill_job_ids']`` / ``config['backfill_candidate_ids']``。
+
+    ``include_short_company=True`` 时，连"已有 JD 但公司名仍是短名"的岗位也会补抓（只升级公司名，
+    不覆盖已有 JD）；该开关默认为假，此时 config 里**不写**这个键，保持旧任务的形状。
     """
     from . import task_runner
 
@@ -354,22 +363,31 @@ def create_backfill_task(db: Session, job_ids: Sequence[int]) -> ApplyTask:
 
     # 去重并保序：用户可能重复勾选，前端分批提交时也可能出现重复 id。
     ids = list(dict.fromkeys(int(job_id) for job_id in job_ids))
-    if not ids:
+    cids = list(dict.fromkeys(int(candidate_id) for candidate_id in candidate_ids))
+    total = len(ids) + len(cids)
+    if not total:
         raise ApplyBadRequest("请先选择要补齐详情的岗位")
-    if len(ids) > MAX_BACKFILL_JOBS:
+    if total > MAX_BACKFILL_JOBS:
         raise ApplyBadRequest(
-            f"一次最多补齐 {MAX_BACKFILL_JOBS} 个岗位的详情（当前选了 {len(ids)} 个）："
+            f"一次最多补齐 {MAX_BACKFILL_JOBS} 个岗位的详情（当前选了 {total} 个）："
             "补详情要逐个打开岗位页面，很慢，请分批操作。"
         )
 
     # 这里**不**预先过滤"描述为空的岗位"——是否真的需要补由采集器的 ``_backfill`` 统一判断
     # （已有描述 / 没有投递链接 / 在回收站里都会跳过）。两处各判一次必然漂移。
     config = get_collect_config(db)
+    task_config = {**config.model_dump()}
+    if ids:
+        task_config["backfill_job_ids"] = ids
+    if cids:
+        task_config["backfill_candidate_ids"] = cids
+    if include_short_company:
+        task_config["backfill_include_short_company"] = True
     task = ApplyTask(
         kind=TASK_KIND_COLLECT,
         status=TASK_STATUS_PENDING,
-        total=len(ids),
-        config={**config.model_dump(), "backfill_job_ids": ids},
+        total=total,
+        config=task_config,
     )
     db.add(task)
     db.commit()

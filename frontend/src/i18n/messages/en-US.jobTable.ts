@@ -12,6 +12,14 @@
 const jobTable = {
   "company.lookupHint":
     'Look up "{name}" on Riskbird (opens in a new tab; wechat login needed once)',
+  "company.lookupFullHint":
+    'View the registered details of "{name}" on Riskbird (opens in a new tab; wechat login needed once)',
+  "company.shortBadge": "short",
+  "company.shortSearchHint":
+    '"{name}" is a brand short name, not the registered company name. Opening it searches Riskbird for candidate companies; re-fetch the job details to get the full name.',
+  "company.searchWithCity": 'Search Riskbird for "{city} {name}"',
+  "company.anonymousHint":
+    "The employer is not disclosed, so there is no company registration to look up.",
   "company.truncatedHint":
     'The company name was truncated by the job site (trailing "..."). Re-fetch the job details to get the registered full name.',
   "company.shortNameHint":

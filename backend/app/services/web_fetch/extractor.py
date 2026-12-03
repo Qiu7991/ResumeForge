@@ -357,6 +357,19 @@ async def extract_detail(page: Any, *, provider: Any = None) -> DetailResult:
         local.platform = platform
         local.evidence["description"] = "平台适配器"
         return local
+    # 规则/平台字段都取完之后，再尝试补一次公司工商全名：BOSS 详情页的
+    # 「工商信息」区块是页面上唯一的全称来源，而通用规则只能拿到标题附近的品牌短名。
+    html = str(getattr(page, "html", "") or "")
+    page_url = str(getattr(page, "url", "") or "")
+    if "zhipin.com" in page_url or "business-info-box" in html:
+        # 延迟导入：抽取层与 job_hunt 适配器互相引用容易成环，这里只在真正需要时加载。
+        from ..job_hunt.company_name import should_replace_company
+        from ..job_hunt.sites.boss import extract_business_company
+
+        biz_company = extract_business_company(html)
+        if should_replace_company(str(local.fields.get("company", "")), biz_company):
+            local.fields["company"] = biz_company
+            local.evidence["company"] = "工商信息"
     needs_model = provider is not None and (
         jd_total_len(local.fields) < MIN_DETAIL_CHARS and not has_heading
     )

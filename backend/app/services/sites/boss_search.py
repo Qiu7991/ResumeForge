@@ -5,13 +5,14 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from ...models.apply import FAILURE_NETWORK_TIMEOUT, FAILURE_SELECTOR_INVALID
 from ..browser.cdp_client import CdpClient
-from ..job_hunt.company_name import should_replace_company
+from ..job_hunt.company_name import is_full_company_name, should_replace_company
 from .base import CollectQuery, SearchPage, SearchResult, SiteFailure
 from .boss_city import CityResolutionError
 from .boss_network import DETAIL_MARKERS, SEARCH_MARKERS
@@ -252,6 +253,26 @@ class BossSearchMixin(BossFilterMixin):
             title=str(payload.get("title") or ""),
         )
 
+    def _read_business_company(self, client: CdpClient) -> str:
+        """读详情页「工商信息」全名；页面异步渲染时最多再短等重试 2 次。
+
+        首读为空说明工商区块可能还没渲染完，短等 0.3s 再读（若宿主注入了 ``_sleep``
+        就用它，测试不必真等）。``evaluate`` 抛异常时**直接安静返回空串、绝不重试**：
+        工商全名是增强项，而异常的失败方式通常是"这条命令本身不可用"，重试只会拖慢。
+        """
+        for attempt in range(3):
+            try:
+                raw = client.evaluate(_business_company_script())
+            except Exception:  # noqa: BLE001 - 读不到就保留接口给的公司名
+                return ""
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+            if attempt >= 2:
+                break
+            sleeper = getattr(self, "_sleep", None) or time.sleep
+            sleeper(0.3)
+        return ""
+
     def fetch_job_detail(self, client: CdpClient, url: str) -> dict[str, Any]:
         """采集单个岗位详情：打开岗位页，网络响应优先解析 JD，失败退回 DOM，仍无正文则抛 SiteFailure。"""
         previous = _current_url(client)
@@ -282,18 +303,15 @@ class BossSearchMixin(BossFilterMixin):
             if parsed is not None:
                 parsed["url"] = parsed.get("url") or url
                 # 接口 JSON 常只给品牌短名（brandName），而页面已渲染好「工商信息」全称；
-                # 顺手补读一次，读不到或异常时安静保留原值，不影响主路径。
-                try:
-                    raw_biz = client.evaluate(_business_company_script())
-                except Exception:  # noqa: BLE001 - 工商全名是增强项，失败回退接口公司名
-                    raw_biz = ""
-                if isinstance(raw_biz, str):
-                    biz_name = raw_biz.strip()
+                # 接口本身已是全名时不额外等待，只有短名才补读（短等重试在 _read_business_company 里）。
+                company = str(parsed.get("company", ""))
+                if not is_full_company_name(company):
+                    biz_name = self._read_business_company(client)
                     if (
                         biz_name
                         and len(biz_name) <= 80
                         and not biz_name.startswith("{")
-                        and should_replace_company(str(parsed.get("company", "")), biz_name)
+                        and should_replace_company(company, biz_name)
                     ):
                         parsed["company"] = biz_name
                 return parsed

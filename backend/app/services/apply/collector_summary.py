@@ -24,6 +24,7 @@ def build_task_config_summary(
     site_filters: FilterResolution,
     backfill_job_ids: Sequence[int] | None,
     source: str = "search",
+    backfill_candidate_ids: Sequence[int] | None = None,
 ) -> dict[str, Any]:
     """组装 ``task.config`` 的账目摘要；没有可写项时返回空字典。"""
     # 筛选的账目写进 ``task.config``（不新增数据库列，与 ``unmapped_conditions`` 同一套做法）：
@@ -44,10 +45,11 @@ def build_task_config_summary(
     if source == "interest":
         summary["interest_scanned"] = report.interest_scanned
         summary["interest_previously_collected"] = max(0, report.skipped - report.skipped_trashed)
-    if not backfill_job_ids:
+    if not backfill_job_ids and not backfill_candidate_ids:
         # 只有**搜索采集**才写"详情缺失"这条账目：它是站点漂移的早期信号，站点健康度靠它
-        # 识别"能采到列表却抓不到 JD"。补详情模式不写这个键（它走 backfilled/backfill_skipped），
-        # 两套口径不混一起——否则用户一次"点名补详情"会把漂移计数搅乱。
+        # 识别"能采到列表却抓不到 JD"。补详情模式（含候选补全）不写这个键，
+        # 它走 backfilled/backfill_skipped，两套口径不混一起——否则用户一次"点名补详情"
+        # 会把漂移计数搅乱。
         summary["detail_missing"] = report.detail_missing
     configured_filters = {
         "薪资": query.salary_min is not None,

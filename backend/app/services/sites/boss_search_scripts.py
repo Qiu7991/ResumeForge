@@ -141,14 +141,15 @@ def _business_company_script() -> str:
     """从 BOSS 详情页「工商信息」区块读取工商注册全名（供风鸟直达查询）。
 
     必须限定在 ``.business-info-box`` 作用域内，避免命中相似职位卡片或导航栏；
-    去掉 ``<li>`` 内嵌的 ``<span>公司名称</span>`` 标签，只保留纯公司名。
+    去掉 ``<li>`` 内嵌的 ``<span>公司名称</span>`` 等标签，只保留纯公司名。
     """
     return (
         "(() => { /* rf:business-company */\n"
-        "  const node = document.querySelector('.business-info-box li.company-name');\n"
+        "  const node = document.querySelector('.business-info-box .level-list li.company-name,"
+        " .business-info-box li.company-name');\n"
         "  if (!node) return '';\n"
         "  const clone = node.cloneNode(true);\n"
-        "  for (const s of clone.querySelectorAll('span, label')) s.remove();\n"
+        "  for (const s of clone.querySelectorAll('span, label, i')) s.remove();\n"
         "  return (clone.textContent || '').trim();\n"
         "})()"
     )

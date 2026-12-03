@@ -340,7 +340,7 @@ export default function JobDetailDrawer({
 
               <Descriptions column={2} size="small" style={{ marginTop: 16, marginBottom: 16 }}>
                 <Descriptions.Item label={t("jobDetail.field.company")}>
-                  <CompanyName name={job.company} />
+                  <CompanyName name={job.company} location={job.location} />
                 </Descriptions.Item>
                 <Descriptions.Item label={t("jobDetail.field.location")}>
                   {job.location || "-"}

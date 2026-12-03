@@ -28,6 +28,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ...models.job import Job
+from .company_name import is_anonymous_company, is_full_company_name, should_replace_company
+from .company_sync import sync_company_name_by_url
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +66,7 @@ def backfill_details(
     interval: float = DETAIL_INTERVAL_SECONDS,
     limit: int = DETAIL_BATCH_LIMIT,
     overwrite: bool = False,
+    company_only: bool = False,
 ) -> DetailBackfillReport:
     """为给定岗位补抓 JD 正文。
 
@@ -74,6 +77,9 @@ def backfill_details(
     日常语义：评过的岗位不该被重复访问，那既慢又容易招风控。但抓取层有过缺陷时
     （2026-11-11：详情错用列表页的就绪选择器，导致入库的 JD 普遍残缺），存量数据
     需要一次强制重抓才能修好——那些岗位的 description 非空，默认路径会全部跳过。
+
+    ``company_only=True`` 时只补公司工商全名：只处理"公司名还不是全名、也不是匿名占位"
+    的岗位，**绝不覆盖已有 JD**；详情页公司名触发 ``should_replace_company`` 才计成功。
     """
     from .base import JobParseError
 
@@ -86,7 +92,11 @@ def backfill_details(
         if job is None:
             report.errors.append(f"岗位 {job_id} 不存在")
             continue
-        if not overwrite and (job.description or "").strip():
+        if company_only:
+            if is_full_company_name(job.company or "") or is_anonymous_company(job.company or ""):
+                report.skipped_has_jd += 1
+                continue
+        elif not overwrite and (job.description or "").strip():
             # 已有 JD：不重复抓（这也是「评一次不重复」的上游保障）。
             report.skipped_has_jd += 1
             continue
@@ -99,7 +109,17 @@ def backfill_details(
         try:
             html = fetch(url)
             detail = adapter.parse_detail(html)
-            if detail.description:
+            if company_only:
+                if should_replace_company(job.company or "", detail.company):
+                    job.company = detail.company[:128]
+                    sync_company_name_by_url(
+                        db, source_url=job.source_url, company=job.company
+                    )
+                    db.flush()
+                    report.filled += 1
+                else:
+                    report.errors.append(f"岗位 {job_id} 详情页没有更完整的公司全名")
+            elif detail.description:
                 job.description = detail.description
                 if detail.requirements:
                     job.requirements = detail.requirements
@@ -108,11 +128,12 @@ def backfill_details(
                     job.salary = detail.salary_decoded[:64]
                 if detail.location and not (job.location or "").strip():
                     job.location = detail.location
-                # 公司名升级：同 candidate_jd_backfill —— 列表短名/截断串 → 详情工商全称。
-                from .company_name import should_replace_company
-
+                # 公司名升级：列表短名/截断串 → 详情工商全称，并联动同 URL 的候选。
                 if should_replace_company(job.company, detail.company):
                     job.company = detail.company[:128]
+                    sync_company_name_by_url(
+                        db, source_url=job.source_url, company=job.company
+                    )
                 db.flush()
                 report.filled += 1
             else:
@@ -145,6 +166,7 @@ def start_backfill_in_background(
     adapter: Any,
     overwrite: bool = False,
     limit: int | None = None,
+    company_only: bool = False,
 ) -> threading.Thread:
     """后台线程跑补抓。
 
@@ -153,11 +175,12 @@ def start_backfill_in_background(
 
     ``fetch_factory(db)`` 返回抓取器（内部要自己取 CDP 客户端）。
 
-    ``overwrite`` 透传给 ``backfill_details``：修抓取层缺陷后重抓存量 JD 时要传 True。
+    ``overwrite`` / ``company_only`` 透传给 ``backfill_details``：修抓取层缺陷后重抓存量
+    JD 时传 True；只想补公司全名时传 company_only=True。
     """
     thread = threading.Thread(
         target=_run_backfill,
-        args=(db_factory, job_ids, fetch_factory, adapter, overwrite, limit),
+        args=(db_factory, job_ids, fetch_factory, adapter, overwrite, limit, company_only),
         daemon=True,
     )
     thread.start()
@@ -171,6 +194,7 @@ def _run_backfill(
     adapter: Any,
     overwrite: bool = False,
     limit: int | None = None,
+    company_only: bool = False,
 ) -> None:
     db = db_factory()
     try:
@@ -179,7 +203,7 @@ def _run_backfill(
         logger.info("JD 补抓跳过（抓取器不可用）：%s: %s", type(exc).__name__, exc)
         return
     try:
-        kwargs: dict[str, Any] = {"overwrite": overwrite}
+        kwargs: dict[str, Any] = {"overwrite": overwrite, "company_only": company_only}
         if limit is not None:
             kwargs["limit"] = limit
         backfill_details(db, job_ids, fetch=fetch, adapter=adapter, **kwargs)

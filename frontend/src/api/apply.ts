@@ -375,7 +375,7 @@ export function createCollectTask(saveSiteSamples = false): Promise<ApplyTask> {
 }
 
 /**
- * 按岗位 id 只补抓详情（修历史遗留的空 JD）。
+ * 按岗位 id 补抓详情：修历史遗留的空 JD，同时补 BOSS 详情页里的品牌简称公司。
  *
  * 与采集共用同一个任务机制：它同样是 `kind=collect` 的批次，进度 / 暂停 / 停止都出现在
  * 「投递台 → 自动采集」的任务面板里，所以调用方必须告诉用户去那里看进度。
@@ -383,7 +383,19 @@ export function createCollectTask(saveSiteSamples = false): Promise<ApplyTask> {
 export function startBackfill(jobIds: number[]): Promise<ApplyTask> {
   return request("/collect/backfill", {
     method: "POST",
-    body: JSON.stringify({ job_ids: jobIds }),
+    body: JSON.stringify({ job_ids: jobIds, include_short_company: true }),
+  });
+}
+
+/**
+ * 按候选 id 补全公司全名（待导入池）。
+ *
+ * 与岗位广场共用 `/collect/backfill` 批次：进度同样在「投递台 → 自动采集」看。
+ */
+export function startCandidateCompanyBackfill(candidateIds: number[]): Promise<ApplyTask> {
+  return request("/collect/backfill", {
+    method: "POST",
+    body: JSON.stringify({ candidate_ids: candidateIds, include_short_company: true }),
   });
 }
 

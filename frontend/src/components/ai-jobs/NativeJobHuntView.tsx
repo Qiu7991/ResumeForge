@@ -214,8 +214,8 @@ export default function NativeJobHuntView({ status }: Props) {
       dataIndex: "company",
       ellipsis: true,
       width: 160,
-      // 公司名可点查风鸟（系统默认浏览器）。截断名/短名渲染成纯文本+说明。
-      render: (value: string) => <CompanyName name={value} />,
+      // 公司名可点查风鸟（系统默认浏览器）。截断名/匿名占位渲染成纯文本+说明。
+      render: (value: string, row) => <CompanyName name={value} location={row.location} />,
     },
     { title: t("aiJobs.native.col.location"), dataIndex: "location", ellipsis: true, width: 150 },
     {

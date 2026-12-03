@@ -9,6 +9,13 @@
  */
 const jobTable = {
   "company.lookupHint": "在风鸟查「{name}」（浏览器新标签打开，首次需扫码登录一次）",
+  "company.lookupFullHint":
+    "在风鸟查看「{name}」的工商登记详情（浏览器新标签打开，首次需扫码登录一次）",
+  "company.shortBadge": "简称",
+  "company.shortSearchHint":
+    "「{name}」是品牌简称，不是工商全名；点开会在风鸟搜索候选企业，补抓岗位详情后可换成全名。",
+  "company.searchWithCity": "在风鸟搜索「{city} {name}」",
+  "company.anonymousHint": "招聘方未公开具体雇主，无法查询工商信息。",
   "company.truncatedHint":
     "公司名被招聘网站截断了（带「...」）。补抓岗位详情后能得到工商全名，那时才能查。",
   "company.shortNameHint":

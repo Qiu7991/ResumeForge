@@ -26,6 +26,8 @@ from sqlalchemy.orm import Session
 
 from ...models.material import CandidateJob
 from .base import JobParseError
+from .company_name import is_anonymous_company, is_full_company_name, should_replace_company
+from .company_sync import sync_company_name_by_url
 from .detail_backfill import DETAIL_INTERVAL_SECONDS
 
 logger = logging.getLogger(__name__)
@@ -78,11 +80,16 @@ def backfill_candidate_jd(
     interval: float = DETAIL_INTERVAL_SECONDS,
     limit: int | None = None,
     on_progress: Callable[[int, int], None] | None = None,
+    company_only: bool = False,
 ) -> CandidateJdReport:
     """给备选岗位补 JD 正文（``fetch(url) -> html`` 由调用方注入）。
 
     与正式岗位那条的差别只有两点：读写的模型是 ``CandidateJob``；「已有 JD」按候选的
     ``description/raw_text`` 判（与评分判定同源，见 ``candidate_scoring``）。
+
+    ``company_only=True`` 时只补公司工商全名：只处理"公司名还不是全名、也不是匿名占位"
+    的候选，不覆盖已有 JD；详情页公司名触发 ``should_replace_company`` 才计成功，并联动
+    同 URL 的正式岗位。
 
     ``on_progress(done, total)`` 每处理完一条回调一次：**补 JD 是限速的**（每条 1.5s），
     15 条要 20 多秒；没有进度回调时界面只能干等，看不出是在跑还是卡住了。
@@ -100,7 +107,16 @@ def backfill_candidate_jd(
         if candidate is None:
             report.errors.append(f"备选岗位 {candidate_id} 不存在")
             continue
-        if candidate_has_jd(candidate):
+        if company_only:
+            if is_full_company_name(candidate.company or "") or is_anonymous_company(
+                candidate.company or ""
+            ):
+                report.skipped_has_jd += 1
+                if on_progress is not None:
+                    with contextlib.suppress(Exception):
+                        on_progress(index + 1, total)
+                continue
+        elif candidate_has_jd(candidate):
             report.skipped_has_jd += 1
             if on_progress is not None:
                 with contextlib.suppress(Exception):
@@ -115,7 +131,17 @@ def backfill_candidate_jd(
         try:
             html = fetch(url)
             detail = adapter.parse_detail(html)
-            if detail.description:
+            if company_only:
+                if should_replace_company(candidate.company or "", detail.company):
+                    candidate.company = detail.company[:128]
+                    sync_company_name_by_url(
+                        db, source_url=candidate.source_url, company=candidate.company
+                    )
+                    db.flush()
+                    report.filled += 1
+                else:
+                    report.errors.append(f"备选岗位 {candidate_id} 详情页没有更完整的公司全名")
+            elif detail.description:
                 description, requirements, additional = _split_like_collector(detail.description)
                 candidate.description = description
                 if requirements:
@@ -128,11 +154,11 @@ def backfill_candidate_jd(
                 if detail.location and not (candidate.location or "").strip():
                     candidate.location = detail.location
                 # 公司名升级：列表页给的是品牌短名/截断串，详情页「工商信息」是工商全称。
-                # 只允许"更完整替换更不完整"，防详情页解析出错时把好名字冲掉。
-                from .company_name import should_replace_company
-
                 if should_replace_company(candidate.company, detail.company):
                     candidate.company = detail.company[:128]
+                    sync_company_name_by_url(
+                        db, source_url=candidate.source_url, company=candidate.company
+                    )
                 db.flush()
                 report.filled += 1
             else:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from app.services.job_hunt.company_name import (
+    is_anonymous_company,
+    is_full_company_name,
     is_truncated_company,
     looks_like_company_name,
     should_replace_company,
@@ -65,3 +67,55 @@ def test_noise_detection():
     assert looks_like_company_name("公司") is False
     assert looks_like_company_name("") is False
     assert looks_like_company_name("示例传媒") is True
+
+
+# ===== 工商全名 / 匿名占位的识别（与前端 companyLookup.ts 同一口径）=====
+
+
+def test_full_company_name_requires_a_legal_entity_suffix():
+    assert is_full_company_name("示例网络科技有限公司") is True
+    assert is_full_company_name("明阳示例集团股份公司") is True
+    assert is_full_company_name("示例网络科技（示例市）有限公司") is True
+    assert is_full_company_name("示例传媒") is False
+
+
+def test_full_company_name_rejects_truncated_and_anonymous_values():
+    assert is_full_company_name("示例网络科技有限...") is False
+    assert is_full_company_name("猎头代招") is False
+    assert is_full_company_name("某示例网络科技有限公司") is False
+
+
+def test_anonymous_company_placeholders():
+    assert is_anonymous_company("猎头代招") is True
+    assert is_anonymous_company("猎头代招（雇主未公开）") is True
+    assert is_anonymous_company("某示例网络科技公司") is True
+    assert is_anonymous_company("雇主未公开") is True
+    assert is_anonymous_company("示例传媒") is False
+
+
+def test_full_name_beats_a_longer_brand_string():
+    """工商全名优先：原短名附带部门后缀更长，也要升级成全名。"""
+    assert (
+        should_replace_company(
+            "示例传媒集团数字营销事业部", "示例传媒科技有限公司"
+        )
+        is True
+    )
+
+
+def test_never_downgrade_a_full_name_to_a_longer_non_full_name():
+    """反向保护：已有工商全名时，更长的非全名品牌串不能把它压掉。"""
+    assert (
+        should_replace_company(
+            "示例传媒科技有限公司", "示例传媒科技有限公司数字营销事业部"
+        )
+        is False
+    )
+
+
+def test_truncated_name_never_replaces_a_healthy_one():
+    assert should_replace_company("示例网络科技有限公司", "示例网络科技有限...") is False
+
+
+def test_anonymous_placeholder_never_replaces_a_real_name():
+    assert should_replace_company("示例网络科技有限公司", "猎头代招（雇主未公开）") is False

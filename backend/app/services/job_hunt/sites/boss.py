@@ -78,11 +78,13 @@ _D_SALARY_RE = re.compile(r'<span[^>]*class="salary"[^>]*>\s*([^<]+?)\s*</span>'
 #
 # 用 ``business-info-box`` 定位再取其中的 ``li.company-name``：裸 ``company-name``
 # 会同时命中相似职位卡片（``boss_detail.html:664`` → 广州另一家公司），拿错公司比拿不到更糟。
+# ``li`` 里常包着 ``<span>公司名称</span>`` / ``<label>``（Vue 还会给它们加 ``data-v-*``
+# 属性），标签剥离交给 :func:`extract_business_company`。
 _D_BUSINESS_NAME_RE = re.compile(
-    r'class="[^"]*business-info-box[^"]*"[\s\S]{0,4000}?'
-    r'<li[^>]*class="[^"]*company-name[^"]*"[^>]*>\s*'
-    r'(?:<span>[^<]*</span>)?\s*([^<]{2,80}?)\s*</li>'
+    r'class="[^"]*business-info-box[^"]*"[\s\S]{0,6000}?'
+    r'<li[^>]*class="[^"]*company-name[^"]*"[^>]*>([\s\S]{2,200}?)</li>'
 )
+_BUSINESS_INLINE_TAG_RE = re.compile(r"<(?:span|label)[^>]*>[\s\S]*?</(?:span|label)>", re.I)
 
 # 侧栏公司（短名）作为兜底。**限定在 ``sider-company`` 作用域内**：
 # 裸 ``a[href*="/gongsi/"]`` 会命中顶部导航「公司」菜单（``boss_detail.html:461``），
@@ -209,6 +211,20 @@ def _clean(fragment: str) -> str:
     text = _BR_RE.sub("\n", fragment)
     text = _TAG_STRIP_RE.sub("", text)
     return normalize_text(text)
+
+
+def extract_business_company(html: str) -> str:
+    """从详情页「工商信息」区块抽取工商全名（纯文本）；没有命中时返回空串。
+
+    ``li.company-name`` 里常带着 ``<span>公司名称</span>`` 或 ``<label>`` 前缀，
+    也可能因为 Vue 渲染带上 ``class`` / ``data-v-*`` 属性。先按标签剥掉这些子元素，
+    再走与正文同一套文本还原（``_clean``），避免把标签文本当成公司名的一部分。
+    """
+    match = _D_BUSINESS_NAME_RE.search(html or "")
+    if match is None:
+        return ""
+    fragment = _BUSINESS_INLINE_TAG_RE.sub("", match.group(1))
+    return _clean(fragment)
 
 
 def _clean_salary(fragment: str) -> str:
@@ -376,10 +392,8 @@ class BossAdapter(JobSiteAdapter):
 
         # 公司名三级优先：工商全名 → 侧栏短名 → 侧栏 company-name。
         # 工商全名最完整，而且它是风鸟查询需要的那个名字（见前端 riskbirdUrl）。
-        business_m = _D_BUSINESS_NAME_RE.search(html)
-        if business_m is not None:
-            company = _clean(business_m.group(1))
-        else:
+        company = extract_business_company(html)
+        if not company:
             company_m = _D_COMPANY_RE.search(html) or _D_COMPANY_FALLBACK_RE.search(html)
             company = _clean(company_m.group(1)) if company_m else ""
 
@@ -470,4 +484,4 @@ def _detail_location(html: str) -> str:
     return _clean(m.group(1)) if m else ""
 
 
-__all__ = ["BossAdapter"]
+__all__ = ["BossAdapter", "extract_business_company"]

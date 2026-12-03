@@ -18,6 +18,8 @@ from ..schemas.job import RECOGNITION_SOURCE_OFFICIAL, JobCreate
 from .candidate_origin import is_collected_candidate
 from .job.job_service import create_job_record, find_job_by_identity
 from .job_hunt.candidate_scoring import migrate_candidate_score
+from .job_hunt.company_name import should_replace_company
+from .job_hunt.company_sync import resolve_known_company_by_url, sync_company_name_by_url
 from .job_parser.metadata import job_type_from_title
 from .trash import get_live, is_deleted
 
@@ -86,6 +88,14 @@ def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
             results.append({"candidate_id": candidate_id, "title": "", "outcome": "missing"})
             continue
 
+        # 导入前先看同 URL 的其它记录里有没有更完整的工商全名：候选常是采集时落下的
+        # 品牌短名，而正式岗位/另一条候选可能已经有详情页带来的全称。
+        resolved_company = resolve_known_company_by_url(
+            db, source_url=candidate.source_url, current=candidate.company
+        )
+        if should_replace_company(candidate.company or "", resolved_company):
+            candidate.company = resolved_company[:128]
+
         existing = find_job_by_identity(
             db,
             title=candidate.title,
@@ -109,6 +119,15 @@ def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
             continue
         if existing is not None:
             duplicate += 1
+            # 双向择优：同一条岗位在候选与正式岗位上的公司名可能一边是短名、一边是工商全名，
+            # 导入等于"两边对齐"的时机——把更完整的那个同步给另一边，并联动同 URL 的其它行。
+            if should_replace_company(candidate.company or "", existing.company or ""):
+                candidate.company = (existing.company or "")[:128]
+            elif should_replace_company(existing.company or "", candidate.company or ""):
+                existing.company = (candidate.company or "")[:128]
+                sync_company_name_by_url(
+                    db, source_url=existing.source_url, company=existing.company
+                )
             # 不用 ``mark_candidate_imported``：它自带 commit，逐条提交会让"导入到一半失败"
             # 留下一半已改、一半未改的库。这里只标字段，最后一次提交。
             candidate.status = CANDIDATE_JOB_IMPORTED
