@@ -185,12 +185,44 @@ def test_import_writes_job_type_from_the_candidate(db_session):
 
 
 def test_import_falls_back_to_default_job_type_when_candidate_has_none(db_session):
-    """候选没标岗位类型（手动粘贴/历史数据）且标题推断不出时回落「校招」。"""
+    """空类型候选且标题/JD 无校招信号时回落「社招」，不再硬编码成校招。"""
     candidate = _stage(db_session)
 
     import_candidates(db_session, [candidate.id])
 
+    assert db_session.query(Job).one().job_type == "社招"
+
+
+def test_import_infers_campus_from_explicit_campus_jd_marker(db_session):
+    """标题不含类型词、采集侧也没标类型时，JD 明确写校招/秋招才判「校招」。"""
+    candidate = _stage(
+        db_session,
+        title="AI应用工程师",
+        job_type="",
+        description="岗位职责：参与公司 2027届校园招聘专项，负责 AI 应用落地。",
+        requirements="任职要求：本科及以上学历。",
+        additional_info="秋招批次，欢迎投递。",
+    )
+
+    import_candidates(db_session, [candidate.id])
+
     assert db_session.query(Job).one().job_type == "校招"
+
+
+def test_import_does_not_misclassify_social_jd_mentioning_fresh_graduates(db_session):
+    """JD 只是提到应届/实习经历时**不能**判校招或实习——这类措辞常见于社招岗。"""
+    candidate = _stage(
+        db_session,
+        title="AI应用工程师",
+        job_type="",
+        description="岗位职责：负责 AI 应用的设计与开发。",
+        requirements="任职要求：1年以上经验，优秀应届生也可考虑；有实习经历优先。",
+        additional_info="",
+    )
+
+    import_candidates(db_session, [candidate.id])
+
+    assert db_session.query(Job).one().job_type == "社招"
 
 
 def test_import_infers_internship_from_the_title(db_session):
@@ -379,6 +411,5 @@ def test_import_without_score_creates_no_analysis_row(db_session):
     from app.models.apply import JobMatchAnalysis
 
     assert (
-        db_session.query(JobMatchAnalysis).filter(JobMatchAnalysis.job_id == job_id).first()
-        is None
+        db_session.query(JobMatchAnalysis).filter(JobMatchAnalysis.job_id == job_id).first() is None
     )

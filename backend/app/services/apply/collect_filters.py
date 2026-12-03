@@ -38,6 +38,7 @@
 
 本模块是纯函数（无网络、无数据库、无浏览器），因此可以逐条离线测。
 """
+
 from __future__ import annotations
 
 import re
@@ -174,6 +175,24 @@ JOB_TYPE_EXPECTED_CODES: dict[str, int] = {
     "实习": JOB_TYPE_CODE_INTERNSHIP,
     "校招": JOB_TYPE_CODE_CAMPUS,
 }
+# 反向映射：接口编码 → 库内岗位类型。未收录的编码（如 6=兼职）**不在表里**，
+# 由 ``job_type_from_code`` 返回空串表示"不知道"，调用方据此保留原值或空值。
+JOB_TYPE_CODE_LABELS: dict[int, str] = {
+    JOB_TYPE_CODE_FULL_TIME: "社招",
+    JOB_TYPE_CODE_INTERNSHIP: "实习",
+    JOB_TYPE_CODE_CAMPUS: "校招",
+}
+
+
+def job_type_from_code(code: Any) -> str:
+    """把 BOSS 接口的 ``jobType`` 编码映射回库内岗位类型；认不出返回空串。
+
+    ``bool`` 虽然是 ``int`` 的子类（``True == 1``），但它只可能是显式传错的值，
+    当作未知编码处理，不能悄悄折成某个类型。
+    """
+    if isinstance(code, bool) or not isinstance(code, int):
+        return ""
+    return JOB_TYPE_CODE_LABELS.get(code, "")
 
 
 @dataclass(frozen=True)
@@ -288,11 +307,13 @@ class FilterTally:
 
 
 __all__ = [
+    "JOB_TYPE_CODE_LABELS",
     "JOB_TYPE_EXPECTED_CODES",
     "FilterDecision",
     "FilterTally",
     "education_level",
     "evaluate_filters",
+    "job_type_from_code",
     "number_range",
     "ranges_overlap",
     "salary_band",

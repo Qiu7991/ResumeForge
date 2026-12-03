@@ -39,7 +39,7 @@ from ..candidate_jobs import stage_candidate_job
 from ..job.job_service import refresh_job_keywords
 from ..job_hunt.company_name import should_replace_company
 from ..sites.base import CollectQuery, FilterResolution, SearchResult, SiteAdapter, SiteFailure
-from .collect_filters import FilterTally
+from .collect_filters import FilterTally, job_type_from_code
 from .collector_interest import collect_interest
 from .collector_report import CollectReport
 from .collector_search import collect_search
@@ -184,7 +184,13 @@ class Collector:
 
         详情抓失败时 ``detail`` 是空字典，这时仍然要暂存：标题 / 公司 / 城市 / 薪资 / 链接
         都已经拿到了，缺的只是 JD——把整条丢掉等于"因为拿不到详情就连岗位都不要了"。
+
+        岗位类型**优先取接口自带的逐条编码**：未选筛选条件时，调用方传进来的
+        ``job_type`` 是空串，但接口的 ``jobType`` 仍能说明这条岗位是社招/实习/校招。
+        接口没给编码（DOM 兜底路径）时退回原行为——空串仍是空串，配置了档位仍写该档位。
         """
+        from_result = job_type_from_code((result.extra or {}).get("job_type_code"))
+        resolved_job_type = from_result or (job_type or "").strip()
         detail_company = str(detail.get("company", "")).strip()
         company = (
             detail_company
@@ -205,7 +211,7 @@ class Collector:
             additional_info=str(detail.get("additional_info", "")),
             source=result.source or adapter.display_name,
             task_id=task_id,
-            job_type=job_type,
+            job_type=resolved_job_type,
         )
 
     def _backfill(

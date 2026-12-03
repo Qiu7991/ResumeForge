@@ -4,6 +4,7 @@
 ``FakeCollectAdapter``/``_FakeClock``/``_task``/``_config`` 留在主文件
 （test_collector.py，同时被外部消费方 import）。
 """
+
 from app.models.job import Job
 from app.models.material import CandidateJob
 from app.services.apply.collector import Collector
@@ -58,6 +59,67 @@ def test_collector_leaves_job_type_empty_when_not_configured(db_session):
     )
 
     assert db_session.query(CandidateJob).one().job_type == ""
+
+
+def test_collector_uses_boss_job_type_code_from_result_extra(db_session):
+    """未选筛选条件时，接口自带的 ``jobType`` 编码仍要逐条写成真实类型。
+
+    编码表：0=社招、4=实习、5=校招；未知编码（如 6=兼职）不在映射里，
+    保持空串而不是猜一个。
+    """
+    pages = [
+        SearchPage(
+            results=[
+                SearchResult(
+                    title="后端开发",
+                    company="A公司",
+                    url="https://example.com/1",
+                    extra={"job_type_code": 0},
+                ),
+                SearchResult(
+                    title="后端开发实习生",
+                    company="B公司",
+                    url="https://example.com/2",
+                    extra={"job_type_code": 4},
+                ),
+                SearchResult(
+                    title="后端开发（校招）",
+                    company="C公司",
+                    url="https://example.com/3",
+                    extra={"job_type_code": 5},
+                ),
+                SearchResult(
+                    title="后端开发兼职",
+                    company="D公司",
+                    url="https://example.com/4",
+                    extra={"job_type_code": 6},
+                ),
+            ],
+            has_next=False,
+        )
+    ]
+    task = _task(db_session)
+
+    Collector().run(
+        session=db_session,
+        task=task,
+        client=object(),
+        adapter=FakeCollectAdapter(pages),
+        config=_config(),
+        checkpoint=lambda: None,
+        sleeper=lambda _seconds: None,
+        clock=_FakeClock(),
+    )
+
+    types_by_url = {
+        candidate.source_url: candidate.job_type for candidate in db_session.query(CandidateJob)
+    }
+    assert types_by_url == {
+        "https://example.com/1": "社招",
+        "https://example.com/2": "实习",
+        "https://example.com/3": "校招",
+        "https://example.com/4": "",
+    }
 
 
 def test_collector_records_unmapped_conditions(db_session):

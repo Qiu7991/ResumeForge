@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,38 @@ logger = logging.getLogger(__name__)
 # 用户日后回溯"这条是怎么进来的"才有意义。判据是**有没有采集批次**，而不是猜标题。
 RECOGNITION_SOURCE_COLLECT = "岗位采集"
 RECOGNITION_SOURCE_MANUAL = "备选岗位导入"
+
+# JD 里的**校招专有名词**。刻意不匹配孤立的「应届」「实习」：
+# 「1年以上经验，优秀应届生也可考虑」与「有实习经历优先」都是社招岗的常见措辞，
+# 拿它们判校招会把社招岗误标成校招（用户实际看到的误标来源之一）。
+_CAMPUS_JD_MARKER = re.compile(r"校园招聘|校招|春招|秋招|20\d{2}\s*届(?:校园招聘|校招|春招|秋招)")
+
+
+def _resolve_import_job_type(candidate: CandidateJob) -> str:
+    """确定导入后的岗位类型：标题 > 采集标注 > JD 校招信号 > 默认「社招」。
+
+    优先级这样排的理由：
+
+    1. 标题里的「实习 / 校招 / 社招」是最强证据——采集卡片本身不带类型字段；
+    2. 采集源头显式标注的类型（用户在采集条件里选的档位 / 接口编码翻译结果）；
+    3. JD 正文明确出现校招专有名词时保守判「校招」；
+    4. 都没有 → 默认「社招」。绝大多数岗位是社会招聘，把空值硬说成校招，
+       正是这次要修的误标。
+    """
+    from_title = job_type_from_title(candidate.title)
+    if from_title:
+        return from_title
+    from_candidate = (candidate.job_type or "").strip()
+    if from_candidate:
+        return from_candidate
+    text = "\n".join(
+        part
+        for part in (candidate.description, candidate.requirements, candidate.additional_info)
+        if part
+    )
+    if _CAMPUS_JD_MARKER.search(text):
+        return "校招"
+    return "社招"
 
 
 def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
@@ -111,9 +144,10 @@ def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
                 location=candidate.location,
                 salary=candidate.salary,
                 # 岗位类型：标题推断最优先（采集卡片不带类型字段，「实习生」字样是
-                # 最强证据，不能让默认值把实习岗标成校招）；推断不出再信采集任务
-                # 的透传标注，最后回落「校招」。
-                job_type=(job_type_from_title(candidate.title) or candidate.job_type or "校招"),
+                # 最强证据，不能让默认值把实习岗标成校招）；推断不出再信采集任务/接口
+                # 编码的显式标注；再退一步看 JD 里的校招专有名词；都没有默认「社招」
+                # ——不再硬编码回落「校招」。
+                job_type=_resolve_import_job_type(candidate),
                 source_url=candidate.source_url,
                 # 采集回来的 JD 已经按小标题切成两段，直接各归各位；
                 # 手动粘贴的候选没有这两段，退回用原文填描述（与以前的导入行为一致）。
