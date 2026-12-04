@@ -256,6 +256,7 @@ def test_greeting_preview_uses_the_explicitly_selected_resume(client, db_session
         greeting_with_salutation=True,
         angle="",
         previous_greeting="",
+        profile_highlights="",
     ):
         # 签名跟随 generate_greeting（本轮新增 angle / previous_greeting）。
         # 这里只是把参数接住并记录，不断言它的值——本用例守的是"按选中的简历生成"。

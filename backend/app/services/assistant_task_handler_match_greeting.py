@@ -26,6 +26,7 @@ from .assistant_task_handler_common import (
     stage_of,
     task_params,
 )
+from .job.greeting_profile_context import build_profile_highlights
 from .job.job_match_context import match_source_texts, resume_prompt_text
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,7 @@ def _greeting_one(db: Session, job: Job, provider: Any, template: str) -> str:
     resume_text = (
         resume_prompt_text(db, resume, job_payload_data=payload) if resume is not None else ""
     )
+    profile_highlights = build_profile_highlights(db, payload)
     return run_async(
         generate_greeting(
             provider,
@@ -149,6 +151,7 @@ def _greeting_one(db: Session, job: Job, provider: Any, template: str) -> str:
             resume_text,
             greeting_baseline=config.greeting_baseline,
             greeting_with_salutation=config.greeting_with_salutation,
+            profile_highlights=profile_highlights,
         )
     )
 

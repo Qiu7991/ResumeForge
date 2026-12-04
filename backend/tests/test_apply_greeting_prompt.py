@@ -268,6 +268,7 @@ def test_greeting_preview_bypasses_confirmed_queue_cache_for_new_parameters(
         greeting_with_salutation=True,
         angle="",
         previous_greeting="",
+        profile_highlights="",
     ):
         captured.update(
             {

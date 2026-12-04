@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from .greeting_profile_context import extract_explicit_jd_matched_tools, mentions_tool
+
 __all__ = ["GreetingIssue", "inspect_greeting"]
 
 
@@ -231,12 +233,37 @@ def _focus_project_issue(
     )
 
 
+def _jd_tool_omitted_issue(
+    text: str,
+    job_payload_data: dict[str, Any] | None,
+    resume_text: str,
+    profile_highlights: str,
+) -> GreetingIssue | None:
+    """JD 点名且用户真实掌握的工具，一个都没写出来时判硬缺陷。"""
+    matched = extract_explicit_jd_matched_tools(
+        job_payload_data, resume_text, profile_highlights
+    )
+    if not matched:
+        return None
+    if any(mentions_tool(text, name) for name in matched):
+        return None
+    return GreetingIssue(
+        code="jd_tool_omitted",
+        message=(
+            f"JD 明确要求且你真实掌握的工具（{'、'.join(matched[:3])}）在招呼语里一个都没写出；"
+            "请直接写出其中最核心的 1–3 个工具原名，不要只写泛称"
+        ),
+        severity="hard",
+    )
+
+
 def inspect_greeting(
     text: str,
     *,
     job_payload_data: dict[str, Any] | None = None,
     focus_project: str = "",
     resume_text: str = "",
+    profile_highlights: str = "",
     with_salutation: bool = True,
 ) -> list[GreetingIssue]:
     """对一版招呼语做六类确定性检查，返回全部缺陷（可能为空）。"""
@@ -258,6 +285,9 @@ def inspect_greeting(
     project_issue = _focus_project_issue(raw, focus_project, resume_text)
     if project_issue is not None:
         issues.append(project_issue)
+    tool_issue = _jd_tool_omitted_issue(raw, job_payload_data, resume_text, profile_highlights)
+    if tool_issue is not None:
+        issues.append(tool_issue)
     # with_salutation 目前不改变检查口径：开/关只影响第 1 句是否带「您好，」，
     # 长度与六类缺陷的判定一致。保留参数是为了与生成调用方的签名对齐。
     _ = with_salutation

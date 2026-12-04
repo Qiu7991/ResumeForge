@@ -47,6 +47,7 @@ from ..services import trash
 from ..services.actions import add_action_route
 from ..services.actions.catalog import registered_action
 from ..services.apply import apply_service, task_runner
+from ..services.job.greeting_profile_context import build_profile_highlights
 from ..services.job.job_match import generate_greeting, job_payload
 from ..services.job.job_match_context import resume_prompt_text
 from ..services.llm import create_provider
@@ -163,6 +164,7 @@ class _GreetingPrep:
     default_greeting: str = ""
     greeting_baseline: str = ""
     greeting_with_salutation: bool = True
+    profile_highlights: str = ""
 
 
 def _prepare_greeting(db: Session, payload: GreetingPreviewRequest) -> _GreetingPrep:
@@ -225,6 +227,7 @@ def _prepare_greeting(db: Session, payload: GreetingPreviewRequest) -> _Greeting
     resume_text = ""
     if resume is not None:
         resume_text = resume_prompt_text(db, resume, job_payload_data=payload_data)
+    profile_highlights = build_profile_highlights(db, payload_data)
     try:
         provider = create_provider(llm)
     except Exception:  # noqa: BLE001 - 构造不了 provider 与"模型这会儿不可用"同类
@@ -247,6 +250,7 @@ def _prepare_greeting(db: Session, payload: GreetingPreviewRequest) -> _Greeting
         default_greeting=default_greeting,
         greeting_baseline=greeting_baseline,
         greeting_with_salutation=greeting_with_salutation,
+        profile_highlights=profile_highlights,
     )
 
 
@@ -271,6 +275,7 @@ async def greeting_preview(
                 greeting_with_salutation=prep.greeting_with_salutation,
                 angle=payload.angle,
                 previous_greeting=payload.previous_greeting or "",
+                profile_highlights=prep.profile_highlights,
             ),
             what="招呼语生成",
         )
