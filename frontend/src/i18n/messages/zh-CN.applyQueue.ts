@@ -187,6 +187,12 @@ const applyQueue = {
   "applyQueue.action.batchGreeting": "批量生成招呼语",
   "applyQueue.action.batchGreetingTooltip":
     "对勾选的岗位逐个按「简历 + 岗位」生成招呼语（与编辑弹窗里那颗按钮同一套格式）。生成的是草稿，仍需你逐条确认后才会发出。",
+  "applyQueue.action.batchGreetingOverwrite": "覆盖重生成",
+  "applyQueue.action.batchGreetingOverwriteTooltip":
+    "开启后，对已勾选且已有招呼语的岗位也会重新生成（含已确认条目），生成后重置为待确认",
+  "applyQueue.action.batchGreetingRegenerate": "批量重生成招呼语",
+  "applyQueue.action.batchGreetingRegenerateTooltip":
+    "对所有已勾选岗位重新生成招呼语（会覆盖已有招呼语并重置为待确认，需逐条确认后再投递）",
   "applyQueue.action.batchGreetingEmpty": "勾选的岗位都已有招呼语，无需生成",
   "applyQueue.action.batchGreetingNone": "勾选的岗位没有可用的简历，无法生成",
 

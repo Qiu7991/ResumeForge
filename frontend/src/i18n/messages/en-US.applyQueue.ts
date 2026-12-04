@@ -181,6 +181,12 @@ const applyQueue = {
   "applyQueue.action.batchGreeting": "Generate greetings",
   "applyQueue.action.batchGreetingTooltip":
     "Generates draft greetings for selected Jobs from each Job and Resume. You still confirm every draft before sending.",
+  "applyQueue.action.batchGreetingOverwrite": "Regenerate existing",
+  "applyQueue.action.batchGreetingOverwriteTooltip":
+    "When on, selected jobs that already have a greeting (including confirmed ones) will also be regenerated and reset to unconfirmed",
+  "applyQueue.action.batchGreetingRegenerate": "Regenerate greetings",
+  "applyQueue.action.batchGreetingRegenerateTooltip":
+    "Regenerate greetings for all selected jobs (overwrites existing greetings and resets them to unconfirmed)",
   "applyQueue.action.batchGreetingEmpty": "All selected Jobs already have greetings",
   "applyQueue.action.batchGreetingNone":
     "Selected Jobs have no usable Resume, so nothing could be generated",

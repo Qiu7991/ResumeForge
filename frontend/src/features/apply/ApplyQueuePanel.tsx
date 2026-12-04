@@ -81,6 +81,8 @@ export default function ApplyQueuePanel({
   );
   // #14B 只看收藏。
   const [favoriteOnly, setFavoriteOnly] = useState(false);
+  // 批量生成招呼语时是否覆盖已有草稿（默认关闭，保护用户已确认的招呼语）。
+  const [overwriteGreetings, setOverwriteGreetings] = useState(false);
   // #14D 批量套用话术模板。
   const [templateOpen, setTemplateOpen] = useState(false);
   // #15C 岗位体检（行内「体检」→ 小卡片）；#15D 优化指派（勾选后批量看建议）。
@@ -226,17 +228,19 @@ export default function ApplyQueuePanel({
   ];
 
   /**
-   * 批量生成招呼语（工作通二开）：只挑还没有招呼语的选中条目，生成结果为未确认草稿。
+   * 批量生成招呼语（工作通二开）：默认只挑还没有招呼语的选中条目，生成结果为未确认草稿；
+   * 开启覆盖后对全部选中条目重生成（含已有草稿与已确认条目）。
    */
   const startSelectedGreetings = () => {
-    const targets = filteredItems.filter(
-      (item) => selectedIds.includes(item.id) && !item.greeting.trim(),
-    );
+    const selected = filteredItems.filter((item) => selectedIds.includes(item.id));
+    const targets = overwriteGreetings
+      ? selected
+      : selected.filter((item) => !item.greeting.trim());
     if (targets.length === 0) {
       message.info(t("applyQueue.action.batchGreetingEmpty"));
       return;
     }
-    if (!startGreetingBatch(targets)) {
+    if (!startGreetingBatch(targets, { overwrite: overwriteGreetings })) {
       message.info(t("applyQueue.action.batchGreetingBusy"));
     }
   };
@@ -280,6 +284,8 @@ export default function ApplyQueuePanel({
         onReload={() => void reload()}
         // 二开（2026-11-10）：批量生成招呼语（进度与停止也在工具栏上）。
         greetingBatch={greetingBatch}
+        overwriteGreetings={overwriteGreetings}
+        onOverwriteGreetingsChange={setOverwriteGreetings}
         onStartGreetings={startSelectedGreetings}
         onStopGreetings={stopGreetingBatch}
         onBatchTemplate={() => setTemplateOpen(true)}

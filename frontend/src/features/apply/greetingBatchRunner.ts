@@ -68,9 +68,14 @@ export function stopGreetingBatch(): void {
 }
 
 /** 生成并落库一条；返回是否真的拿到了模型生成结果。 */
-async function generateFor(item: ApplyQueueItem): Promise<boolean> {
+async function generateFor(item: ApplyQueueItem, overwrite: boolean): Promise<boolean> {
   if (item.job_id === null) return false;
-  const preview = await previewGreeting({ job_id: item.job_id, item_id: item.id });
+  const previousGreeting = item.greeting.trim();
+  const preview = await previewGreeting(
+    overwrite && previousGreeting
+      ? { job_id: item.job_id, item_id: item.id, previous_greeting: previousGreeting }
+      : { job_id: item.job_id, item_id: item.id },
+  );
   // 未配置模型 / 模型失败时后端会退回默认招呼语（source=default）。把它当成功保存，
   // 就变成了用户明确要避免的"默认话术群发"——这里必须当成失败。
   if (preview.source !== "generated" || !preview.greeting.trim()) return false;
@@ -78,7 +83,7 @@ async function generateFor(item: ApplyQueueItem): Promise<boolean> {
   return true;
 }
 
-async function run(items: ApplyQueueItem[]): Promise<void> {
+async function run(items: ApplyQueueItem[], overwrite: boolean): Promise<void> {
   stopped = false;
   emit({
     running: true,
@@ -94,7 +99,7 @@ async function run(items: ApplyQueueItem[]): Promise<void> {
     if (stopped) break;
     emit({ currentTitle: item.job_title });
     try {
-      if (await generateFor(item)) {
+      if (await generateFor(item, overwrite)) {
         ok += 1;
       } else {
         failed += 1;
@@ -115,8 +120,11 @@ async function run(items: ApplyQueueItem[]): Promise<void> {
 }
 
 /** 启动一批；已有任务在跑时返回 false（调用方据此说明"本批未自动生成"）。 */
-export function startGreetingBatch(items: ApplyQueueItem[]): boolean {
+export function startGreetingBatch(
+  items: ApplyQueueItem[],
+  options: { overwrite?: boolean } = {},
+): boolean {
   if (state.running || items.length === 0) return false;
-  void run(items);
+  void run(items, options.overwrite ?? false);
   return true;
 }

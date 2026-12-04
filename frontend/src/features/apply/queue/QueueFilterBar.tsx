@@ -64,6 +64,8 @@ export function QueueFilterBar({
   onResumeFit,
   guide,
   greetingBatch,
+  overwriteGreetings = false,
+  onOverwriteGreetingsChange,
   onStartGreetings,
   onStopGreetings,
 }: {
@@ -106,12 +108,22 @@ export function QueueFilterBar({
    * 别一条条点）。跑起来时工具栏换成进度条 + 停止。
    */
   greetingBatch: GreetingBatchState;
+  /** 是否覆盖已有招呼语（默认关闭，保护已确认的招呼语）。 */
+  overwriteGreetings?: boolean;
+  onOverwriteGreetingsChange?: (value: boolean) => void;
   /** 对勾选的岗位逐个生成；宿主负责挑出"还没有招呼语"的那些。 */
   onStartGreetings: () => void;
   onStopGreetings: () => void;
 }) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后工具栏停在旧文案。
   useLocale();
+
+  const greetingActionLabel = overwriteGreetings
+    ? t("applyQueue.action.batchGreetingRegenerate")
+    : t("applyQueue.action.batchGreeting");
+  const greetingActionTooltip = overwriteGreetings
+    ? t("applyQueue.action.batchGreetingRegenerateTooltip")
+    : t("applyQueue.action.batchGreetingTooltip");
 
   return (
     <div className="apply-queue-head">
@@ -245,6 +257,25 @@ export function QueueFilterBar({
             </>
           )}
           {/* 批量生成招呼语（工作通二开）：勾选后一键生成，运行中在同一位置展示进度与停止。 */}
+          {!greetingBatch.running && selectedCount > 0 && onOverwriteGreetingsChange && (
+            <Tooltip title={t("applyQueue.action.batchGreetingOverwriteTooltip")}>
+              <Space size={4} align="center">
+                <Switch
+                  size="small"
+                  checked={overwriteGreetings}
+                  disabled={busy || undefined}
+                  onChange={onOverwriteGreetingsChange}
+                  aria-label={t("applyQueue.action.batchGreetingOverwrite")}
+                />
+                <Typography.Text
+                  type="secondary"
+                  style={{ fontSize: 12, whiteSpace: "nowrap" }}
+                >
+                  {t("applyQueue.action.batchGreetingOverwrite")}
+                </Typography.Text>
+              </Space>
+            </Tooltip>
+          )}
           {greetingBatch.running ? (
             <>
               <Progress
@@ -272,14 +303,14 @@ export function QueueFilterBar({
               </Button>
             </>
           ) : (
-            <Tooltip title={t("applyQueue.action.batchGreetingTooltip")}>
+            <Tooltip title={greetingActionTooltip}>
               <Button
                 icon={<ThunderboltOutlined />}
                 disabled={busy || selectedCount === 0 || undefined}
-                aria-label={t("applyQueue.action.batchGreeting")}
+                aria-label={greetingActionLabel}
                 onClick={onStartGreetings}
               >
-                {t("applyQueue.action.batchGreeting")}
+                {greetingActionLabel}
               </Button>
             </Tooltip>
           )}
