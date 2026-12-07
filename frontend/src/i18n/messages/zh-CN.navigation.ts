@@ -9,6 +9,7 @@
 const navigation = {
   // ── 导航入口名（NAVIGATION_ITEMS 的 labelKey）──────────────
   "navigation.item.home": "首页",
+  "navigation.item.aiJobs": "智能找岗",
   "navigation.item.jobs": "岗位广场",
   "navigation.item.resumes": "简历中心",
   "navigation.item.apply": "投递台",
@@ -16,7 +17,6 @@ const navigation = {
   "navigation.item.tracker": "求职进度",
   "navigation.item.interview": "模拟面试",
   "navigation.item.assistant": "求职助手",
-  "navigation.item.aiJobs": "AI 求职",
   "navigation.item.settings": "设置",
   "navigation.item.profile": "我的资料",
   "navigation.item.favorites": "收藏夹",

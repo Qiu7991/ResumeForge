@@ -7,6 +7,7 @@
 const navigation = {
   // ── Navigation entries (labelKey values on NAVIGATION_ITEMS) ──────────
   "navigation.item.home": "Home",
+  "navigation.item.aiJobs": "Smart Job Hunt",
   "navigation.item.jobs": "Job board",
   "navigation.item.resumes": "Resume Center",
   "navigation.item.apply": "Apply desk",
@@ -14,7 +15,6 @@ const navigation = {
   "navigation.item.tracker": "Job tracker",
   "navigation.item.interview": "Mock interview",
   "navigation.item.assistant": "Job assistant",
-  "navigation.item.aiJobs": "AI Jobs",
   "navigation.item.settings": "Settings",
   "navigation.item.profile": "My Profile",
   "navigation.item.favorites": "Favorites",

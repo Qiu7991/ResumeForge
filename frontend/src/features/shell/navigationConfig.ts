@@ -42,6 +42,13 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     required: true,
   },
   {
+    key: "/ai-jobs",
+    icon: createElement(RobotOutlined),
+    labelKey: "navigation.item.aiJobs",
+    group: "primary",
+    required: false,
+  },
+  {
     key: "/jobs",
     icon: createElement(SearchOutlined),
     labelKey: "navigation.item.jobs",
@@ -87,13 +94,6 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     key: "/assistant",
     icon: createElement(MessageOutlined),
     labelKey: "navigation.item.assistant",
-    group: "primary",
-    required: false,
-  },
-  {
-    key: "/ai-jobs",
-    icon: createElement(RobotOutlined),
-    labelKey: "navigation.item.aiJobs",
     group: "primary",
     required: false,
   },
