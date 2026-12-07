@@ -1,17 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-/**
- * 「本次采集结果」：一次采集采到的东西先陈列在这里，**勾选后才进岗位广场**。
- *
- * 为什么不让采集直接入库：采集条件（关键词 + 城市）本来就宽，噪声是常态。直接入库的代价是
- * 用户只能去岗位广场一条条删；"先陈列、再挑选"把这个决定权交还给用户，也让"这次到底采到了
- * 什么"有个地方可看。
- *
- * 导入结果是**逐条**反馈的，而且用常驻提示而不是一条飘过的 toast：勾了 10 条、其中 3 条
- * 岗位广场里已经有了——用户需要知道是哪 3 条、以及为什么，否则他只会看到"导入了 7 条"，
- * 然后去岗位广场里数不出来。
- */
 import { LinkOutlined, SendOutlined, UploadOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Collapse, Segmented, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Collapse, Space, Table, Tag, Typography } from "antd";
 import EmptyState from "../../components/common/EmptyState";
 import CompanyName from "../../components/common/CompanyName";
 import type { TableColumnsType } from "antd";
@@ -21,6 +10,7 @@ import { importCandidateJobs, listCandidateJobs } from "../../api/candidateJob";
 import type { CandidateJobSort } from "../../api/candidateJob";
 import CandidateScoreCell from "../jobs/candidate/CandidateScoreCell";
 import CollectImportedPanel from "./CollectImportedPanel";
+import CollectResultHeader from "./collect/CollectResultHeader";
 import BackfillCandidateCompanyButton from "./BackfillCandidateCompanyButton";
 import { useApi } from "../../hooks/useApi";
 import { bulkEnqueueJobs, bulkEnqueueSummary } from "./queue/bulkEnqueue";
@@ -31,7 +21,7 @@ import { t, type MessageKey } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 
 interface Props {
-  /** 当前采集批次 id；为空也照常渲染，只用于切批清空勾选与 `refreshKey` 重拉。 */
+  /** 当前采集批次，用于筛选候选和切批清空勾选。 */
   taskId: number | null;
   /** 采集/投递正在跑时禁用导入。 */
   disabled?: boolean;
@@ -39,19 +29,10 @@ interface Props {
   refreshKey?: string | number;
   /** 导入完成后通知外层（例如让采集记录里的计数跟着更新）。 */
   onImported?: (result: CandidateJobImportResult) => void;
-  /**
-   * 分数线（0-100）。给定时表格按分数切成两段：不低于线的一律排在上面，
-   * 其余的折叠在下面——「先处理够格的，剩下的留底」。
-   *
-   * **不传则保持原样**（单表、不分组）：投递台的采集面板用的是这条老行为，
-   * 那里没有"按分挑"的场景，多一段折叠只会让人多点一次。
-   */
+  /** 分数线（0-100）。达到分数线的展开在上方，其余折叠。不传则显示单表。 */
   scoreThreshold?: number;
 }
 
-/**
- * 导入结果的 outcome（协议值）→ 说明文案的 key；键不翻译，值是 key 由使用处 `t()`。
- */
 const OUTCOME_LABEL_KEYS: Record<string, MessageKey> = {
   duplicate: "collectResult.outcome.duplicate",
   trashed: "collectResult.outcome.trashed",
@@ -71,40 +52,41 @@ export default function CollectResultPanel({
   onImported,
   scoreThreshold,
 }: Props) {
-  // 本组件用模块级 t()：必须订阅语言变化，否则切语言后这一块不重渲染。
   useLocale();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  // 「待导入 / 已导入」视图：已导入的那批单独拆成子组件（本文件已贴 500 行预算）。
   const [view, setView] = useState<"pending" | "imported">("pending");
+  const [onlyCurrentTask, setOnlyCurrentTask] = useState(false);
   const [importing, setImporting] = useState(false);
   const [lastResult, setLastResult] = useState<CandidateJobImportResult | null>(null);
 
-  // 拉**全部批次**的待处理候选（2026-11-10）：以前只列本次采集结果，昨天采的候选躺在
-  // 暂存区里看不见，用户以为丢了。`status: "pending"` 只列还没导入岗位广场的；**不依赖
-  // `taskId`**——一旦 taskId 为空就不渲染，用户切页回来时整块列表会凭空消失。
-  // 排序走**服务端**（`sort` 参数）：本表是客户端分页，本地排序只能排当前页。
   const [sort, setSort] = useState<CandidateJobSort>("created_desc");
+  const collectTaskId = onlyCurrentTask ? (taskId ?? undefined) : undefined;
   const { data, loading, error, reload } = useApi<CandidateJob[]>(
-    () => listCandidateJobs({ status: "pending", sort }),
-    [refreshKey, sort],
-    // 切回本页时重新拉一次：候选可能在别处被导入/删掉了（用户实测"切页回来内容没了"，
-    // 反过来"切页回来显示的是旧列表"同样不该发生）。`minIntervalMs` 用默认 30s——
-    // 频繁切页不该把接口打满。
+    () =>
+      listCandidateJobs(
+        collectTaskId === undefined
+          ? { status: "pending", sort }
+          : { status: "pending", sort, collectTaskId },
+      ),
+    [refreshKey, sort, collectTaskId],
     { refetchOnFocus: {} },
   );
 
   // 采集批次切换时清空勾选与导入反馈：跨批次保留勾选会把上一批的 id 带进下一次导入。
-  // Compiler 规范：随 taskId 变化的重置用渲染期守卫式调整（哨兵 null 覆盖挂载场景）。
   const [prevTaskId, setPrevTaskId] = useState(taskId);
   if (prevTaskId !== taskId) {
     setPrevTaskId(taskId);
     setSelectedIds([]);
     setLastResult(null);
+    if (taskId === null) setOnlyCurrentTask(false);
   }
 
-  const candidates = data ?? [];
+  const candidates =
+    collectTaskId === undefined
+      ? (data ?? [])
+      : (data ?? []).filter((item) => item.collect_task_id === collectTaskId);
 
   /** 导入按钮的文案/无障碍名称：带上选中数量，用户不必去数勾了几个。 */
   const importLabel = (count: number): string =>
@@ -283,12 +265,6 @@ export default function CollectResultPanel({
     },
   ];
 
-  /**
-   * 渲染一张候选表。
-   *
-   * 抽成函数是为了"分水岭"能把同一套列/勾选/排序复用在两段上——两段各写一遍
-   * 列定义，加一列就要改两处（而且很容易漏掉模板列）。
-   */
   const renderTable = (rows: CandidateJob[]) => (
     <Table
       className="apply-collect-table"
@@ -333,21 +309,16 @@ export default function CollectResultPanel({
   const segments = splitByThreshold(candidates);
 
   const header = (
-    <Space size={8} wrap>
-      <Typography.Text strong>{t("collectResult.title")}</Typography.Text>
-      <Segmented
-        size="small"
-        value={view}
-        onChange={(value) => setView(value as "pending" | "imported")}
-        options={[
-          { label: t("collectResult.view.pending"), value: "pending" },
-          { label: t("collectResult.view.imported"), value: "imported" },
-        ]}
-      />
-      <Typography.Text type="secondary">
-        {view === "pending" ? t("collectResult.hint") : t("collectResult.imported.hint")}
-      </Typography.Text>
-    </Space>
+    <CollectResultHeader
+      view={view}
+      onViewChange={setView}
+      taskId={taskId}
+      onlyCurrentTask={onlyCurrentTask}
+      onOnlyCurrentTaskChange={(checked) => {
+        setOnlyCurrentTask(checked);
+        setSelectedIds([]);
+      }}
+    />
   );
 
   if (view === "imported") {
@@ -395,10 +366,14 @@ export default function CollectResultPanel({
           />
         )}
 
-        {loading && !data ? (
+        {loading && candidates.length === 0 ? (
           <PageSkeleton rows={4} card={false} />
         ) : candidates.length === 0 ? (
-          <EmptyState description={t("collectResult.empty")} />
+          <EmptyState
+            description={t(
+              onlyCurrentTask ? "collectResult.emptyCurrentTask" : "collectResult.empty",
+            )}
+          />
         ) : (
           <>
             {segments && scoreThreshold !== undefined ? (
@@ -448,7 +423,7 @@ export default function CollectResultPanel({
                 type="primary"
                 icon={<UploadOutlined />}
                 loading={importing}
-                disabled={disabled || selectedIds.length === 0}
+                disabled={disabled || selectedIds.length === 0 || undefined}
                 // 显式 aria-label：antd 会把图标名（"upload"）并进无障碍名称，两字中文按钮
                 // 还会被自动插入空格（"全 选"）。不写死名称，界面与测试都容易踩到这两个坑。
                 aria-label={importLabel(selectedIds.length)}
@@ -459,7 +434,7 @@ export default function CollectResultPanel({
               <Button
                 icon={<SendOutlined />}
                 loading={importing}
-                disabled={disabled || selectedIds.length === 0}
+                disabled={disabled || selectedIds.length === 0 || undefined}
                 aria-label={t("collectResult.queue.aria", { count: selectedIds.length })}
                 onClick={() => void doImportAndQueue()}
               >
@@ -467,14 +442,14 @@ export default function CollectResultPanel({
               </Button>
               <Button
                 aria-label={t("collectResult.action.selectAll")}
-                disabled={disabled || importing}
+                disabled={disabled || importing || undefined}
                 onClick={() => setSelectedIds(candidates.map((item) => item.id))}
               >
                 {t("collectResult.action.selectAll")}
               </Button>
               <Button
                 aria-label={t("collectResult.action.clearSelection")}
-                disabled={disabled || importing || selectedIds.length === 0}
+                disabled={disabled || importing || selectedIds.length === 0 || undefined}
                 onClick={() => setSelectedIds([])}
               >
                 {t("collectResult.action.clearSelection")}
@@ -482,7 +457,7 @@ export default function CollectResultPanel({
               <BackfillCandidateCompanyButton
                 candidates={candidates}
                 selectedIds={selectedIds}
-                disabled={disabled || importing}
+                disabled={disabled || importing || undefined}
               />
               <Typography.Text type="secondary">{t("collectResult.queue.tooltip")}</Typography.Text>
               <Typography.Text type="secondary">{t("collectResult.footnote")}</Typography.Text>

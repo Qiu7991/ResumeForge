@@ -21,6 +21,7 @@ interface Props {
   interestPreviouslyCollected?: number;
   /** 「感兴趣」来源本轮实际查看了多少个收藏位置（0/缺省 = 没记录）。 */
   interestScanned?: number;
+  skippedTrashed?: number;
 }
 
 export default function CollectOutcomeAlerts({
@@ -30,10 +31,12 @@ export default function CollectOutcomeAlerts({
   interestInvalid = 0,
   interestPreviouslyCollected = 0,
   interestScanned = 0,
+  skippedTrashed = 0,
 }: Props) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后账目停在旧文案。
   useLocale();
   const separator = t("applyCollect.outcome.listSeparator");
+  const hasInterestScan = interestScanned > 0 || interestPreviouslyCollected > 0;
   return (
     <div className="apply-collect-outcomes">
       {interestInvalid > 0 && (
@@ -44,16 +47,29 @@ export default function CollectOutcomeAlerts({
           title={t("applyCollect.outcome.interest.invalid", { count: interestInvalid })}
         />
       )}
-      {(interestScanned > 0 || interestPreviouslyCollected > 0) && (
+      {hasInterestScan && (
         <Alert
           className="apply-collect-interest-scan"
           type="info"
           showIcon
-          title={t("applyCollect.outcome.interest.scan", {
-            scanned: interestScanned,
-            known: interestPreviouslyCollected,
-          })}
+          title={t(
+            skippedTrashed > 0
+              ? "applyCollect.outcome.interest.scanWithTrashed"
+              : "applyCollect.outcome.interest.scan",
+            {
+              scanned: interestScanned,
+              known: interestPreviouslyCollected,
+              trashed: skippedTrashed,
+            },
+          )}
           description={t("applyCollect.outcome.interest.scanHint")}
+        />
+      )}
+      {!hasInterestScan && skippedTrashed > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          title={t("applyCollect.outcome.trashed", { count: skippedTrashed })}
         />
       )}
       {paginationStoppedAt > 0 && (

@@ -298,6 +298,25 @@ def test_clicking_send_without_confirmation_times_out_instead_of_claiming_succes
     assert "发送结果" in excinfo.value.detail
 
 
+@pytest.mark.parametrize("draft_persists", [True, False])
+def test_chat_send_only_retries_if_draft_persists(draft_persists):
+    responses = _responses()
+    draft = {"success": False, "input_remaining": GREETING}
+    sent = {"success": True, "sent_message": True}
+    responses["rf:submit-state"] = [draft, draft if draft_persists else sent, sent]
+    client = MarkerClient(responses)
+
+    BossAdapter(ready_wait=READY_WAIT).fill_and_submit(client, {}, GREETING)
+
+    assert sum("rf:send-rect" in item for item in client.expressions) == 1 + draft_persists
+    assert sum(
+        method == "Input.dispatchMouseEvent"
+        and params.get("type") == "mousePressed"
+        and params.get("x") == 900.0
+        for method, params in client.sends
+    ) == 1 + draft_persists
+
+
 def test_a_captcha_after_navigation_is_propagated():
     responses = _responses()
     responses["rf:chat-state"] = _chat_state(

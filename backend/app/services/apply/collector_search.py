@@ -173,11 +173,12 @@ def collect_search(
                 # "应该是详情的地方没拿到详情"：详情正文（description）去空白后为空即计一条。
                 # 这是站点漂移的早期信号——列表字段还在、正文却读不出来了。
                 report.detail_missing += 1
-            collector._stage_candidate(
-                session, adapter, result, detail, getattr(task, "id", None),
+            staged = collector._stage_or_skip_duplicate(
+                session, adapter, result, detail, getattr(task, "id", None), report,
                 job_type=config.job_type,
             )
-            report.collected += 1
+            if staged:
+                report.collected += 1
             task.current_step = f"正在读取岗位详情 {index + 1}/{len(pending)}"
             collector._update_task_progress(session, task, report)
             collector._pace(

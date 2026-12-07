@@ -224,6 +224,11 @@ export default function CollectPanel({ disabled, onStarted, collectTask, progres
             ? (collectTask.config.interest_scanned as number)
             : 0
         }
+        skippedTrashed={
+          typeof collectTask?.config?.skipped_trashed === "number"
+            ? collectTask.config.skipped_trashed
+            : 0
+        }
       />
 
       {/* 采集结果只陈列、不入库：勾选后才进岗位广场。 */}

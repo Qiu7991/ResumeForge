@@ -1,17 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""岗位采集编排：翻页、去重、限速、可暂停，把结果**暂存**进备选岗位。
-
-**采集不直接写岗位广场**：采集条件（关键词 + 城市）宽，噪声是常态；直接入库的后果是
-用户只能去岗位广场一条条删。所以先落进「备选岗位」暂存区，等用户勾选后才导入。
-
-为什么单独成模块：采集是"几步 CDP 调用 + 落库"的**站点无关流程**，站点特有的选择器都在
-适配器里；这里只负责"翻页节奏、去重、别把自己搞崩"。
-
-三条与任务运行器共享的纪律：
-- 每一个 CDP 步骤前都调用 ``checkpoint()``（用户点停止要真的停得下来，暂停要真的等）；
-- 去重判据**与候选导入共用同一份实现**（``find_by_job_identity``），两处各写一份必然漂移；
-- 采集条件里**无法映射到站点查询参数**的部分要如实记录，供界面显示「未生效」。
-"""
+"""岗位采集与暂存，统一处理翻页、去重、限速和暂停。"""
 
 from __future__ import annotations
 
@@ -19,6 +7,7 @@ import logging
 import random
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -43,6 +32,7 @@ from ..job_hunt.company_name import (
 from ..job_hunt.company_sync import sync_company_name_by_url
 from ..sites.base import CollectQuery, FilterResolution, SearchResult, SiteAdapter, SiteFailure
 from .collect_filters import FilterTally, job_type_from_code
+from .collector_history import already_known, known_job_of
 from .collector_interest import collect_interest
 from .collector_report import CollectReport
 from .collector_search import collect_search
@@ -54,6 +44,16 @@ logger = logging.getLogger(__name__)
 # 避免"两个模块各写一遍字符串、改一处漏一处"——那个坑已经以 500 的形式发作过一次。
 COLLECT_RECOGNITION_SOURCE = RECOGNITION_SOURCE_COLLECT
 MAX_COLLECT_PAGES = 30
+
+
+def _detail_identity(result: SearchResult, detail: dict[str, Any]) -> tuple[str, str]:
+    detail_company = str(detail.get("company", "")).strip()
+    company = (
+        detail_company
+        if should_replace_company(result.company, detail_company)
+        else (result.company or detail_company)
+    )
+    return result.title or str(detail.get("job_title", "")), company
 
 
 class Collector:
@@ -187,7 +187,21 @@ class Collector:
         self._update_task_progress(session, task, report)
         return report
 
-    # ===== 内部步骤 =====
+    def _stage_or_skip_duplicate(
+        self, session: Session, adapter: SiteAdapter, result: SearchResult,
+        detail: dict[str, Any], task_id: int | None, report: CollectReport, *, job_type: str = "",
+    ) -> bool:
+        title, company = _detail_identity(result, detail)
+        if title.strip() != (result.title or "").strip() or company.strip() != (result.company or "").strip():
+            enriched = replace(result, company=company, title=title)
+            known = already_known(session, enriched, job=known_job_of(session, enriched))
+            if known:
+                report.skipped += 1
+                if known == "trashed":
+                    report.skipped_trashed += 1
+                return False
+        self._stage_candidate(session, adapter, result, detail, task_id, job_type=job_type)
+        return True
 
     @staticmethod
     def _stage_candidate(
@@ -209,17 +223,12 @@ class Collector:
         """
         from_result = job_type_from_code((result.extra or {}).get("job_type_code"))
         resolved_job_type = from_result or (job_type or "").strip()
-        detail_company = str(detail.get("company", "")).strip()
-        company = (
-            detail_company
-            if should_replace_company(result.company, detail_company)
-            else (result.company or detail_company)
-        )
+        title, company = _detail_identity(result, detail)
         if is_full_company_name(company):
             sync_company_name_by_url(session, source_url=result.url, company=company)
         stage_candidate_job(
             session,
-            title=result.title or str(detail.get("job_title", "")),
+            title=title,
             company=company,
             location=result.location,
             salary=result.salary,

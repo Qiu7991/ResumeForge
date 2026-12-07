@@ -56,6 +56,9 @@ const applyCollect = {
   "applyCollect.outcome.interest.scan":
     "Checked {scanned} favorite Jobs this run; {known} were already collected earlier (not added twice)",
   "applyCollect.outcome.interest.scanHint": 'Lower "Newest N favorites only" to check fewer.',
+  "applyCollect.outcome.interest.scanWithTrashed":
+    "Checked {scanned} favorite jobs this run. Skipped {known} previously collected jobs and {trashed} jobs in Trash",
+  "applyCollect.outcome.trashed": "Automatically skipped {count} jobs in Trash",
   "applyCollect.outcome.pagination.title":
     "The later pages repeat earlier results exactly, so paging stopped early at page {page}",
   "applyCollect.outcome.pagination.description":

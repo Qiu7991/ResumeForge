@@ -3,15 +3,20 @@
 
 ``MarkerClient``/常量/state helper 留在主文件（test_boss_apply.py）。
 """
+import json
+import shutil
+import subprocess
+
 import pytest
 from app.services.sites.base import SiteFailure
 from app.services.sites.boss import BossAdapter
 from app.services.sites.boss_apply import (
     _fill_greeting_script,
     _greeting_state_script,
+    _submit_state_script,
     classify_submit_state,
 )
-from test_boss_apply import GREETING, JOB_URL, READY_WAIT, MarkerClient, _entry_rect
+from test_boss_apply import CHAT_URL, GREETING, JOB_URL, READY_WAIT, MarkerClient, _entry_rect
 
 # ===== startchat 对话框形态（2026-09-20 真实发现：新会话不跳聊天页，详情页弹出打招呼对话框；
 # 发送按钮是 div.send-message，不是 button）=====
@@ -93,6 +98,42 @@ def test_fill_and_submit_supports_startchat_dialog_form():
 
     assert outcome.success is True
     assert outcome.greeting_sent == GREETING
+
+
+@pytest.mark.parametrize(
+    ("mode", "url", "has_bubble", "expected"),
+    [
+        ("chat_page", CHAT_URL, False, False),
+        ("chat_page", CHAT_URL, True, True),
+        ("auto", JOB_URL, False, False),
+        ("startchat_dialog", JOB_URL, False, True),
+    ],
+)
+def test_submit_state_ignores_hidden_generic_dialog_and_body_text(mode, url, has_bubble, expected):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to execute the submit-state script")
+    script = _submit_state_script(GREETING, mode=mode, before_count=2)
+    mine = next(line for line in script.splitlines() if "const MINE =" in line).split("=", 1)[1]
+    setup = f"""
+      const mine = {mine}
+      const location = {{ href: {json.dumps(url)} }};
+      const dialog = {{ getClientRects: () => [] }};
+      const bubbles = {json.dumps([{"innerText": GREETING}] if has_bubble else [])};
+      const document = {{
+        body: {{ innerText: '沟通成功' }},
+        querySelector: (selector) => selector.includes('.dialog-container') ? dialog : null,
+        querySelectorAll: (selector) => selector === mine ? bubbles :
+          (selector === '.startchat-dialog, .dialog-container' ? [dialog] : [])
+      }};
+    """
+    result = subprocess.run(
+        [node, "-"], input=f"{setup}\nconsole.log({script});", encoding="utf-8",
+        capture_output=True, check=True, timeout=10,
+    )
+    state = json.loads(result.stdout)
+    assert state["success"] is expected
+    assert state["before_count"] == 2
 
 
 def test_dialog_draft_still_present_is_not_success():

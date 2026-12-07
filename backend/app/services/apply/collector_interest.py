@@ -141,11 +141,12 @@ def collect_interest(
         detail = collector._fetch_detail(adapter, client, item.url)
         if not str(detail.get("description") or "").strip():
             report.detail_missing += 1
-        collector._stage_candidate(
-            session, adapter, item, detail, getattr(task, "id", None),
+        staged = collector._stage_or_skip_duplicate(
+            session, adapter, item, detail, getattr(task, "id", None), report,
             job_type=config.job_type,
         )
-        report.collected += 1
+        if staged:
+            report.collected += 1
         task.current_step = f"正在读取岗位详情 {index + 1}/{len(pending)}"
         collector._update_task_progress(session, task, report)
         collector._pace(

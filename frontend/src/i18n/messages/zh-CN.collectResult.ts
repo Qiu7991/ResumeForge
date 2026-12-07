@@ -22,7 +22,10 @@
 const collectResult = {
   "collectResult.title": "采集到的岗位",
   "collectResult.hint":
-    "列出**所有批次**采集到、尚未导入岗位广场的岗位（含此前几轮）。仅勾选的会导入，其余保留在此供后续挑选。",
+    "列出所有批次采集到、尚未导入岗位广场的岗位（含此前几轮）。仅勾选的会导入，其余保留在此供后续挑选。",
+  "collectResult.filter.currentTaskOnly": "仅看本轮",
+  "collectResult.hintCurrentTask": "显示本轮采集的待导入岗位",
+  "collectResult.emptyCurrentTask": "本轮没有待导入的岗位",
   "collectResult.empty": "还没有待导入的岗位（可能都已导入，或一条都没采到）",
 
   /** 「待导入 / 已导入」视图切换。 */

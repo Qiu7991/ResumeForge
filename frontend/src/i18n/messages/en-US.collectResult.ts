@@ -13,6 +13,9 @@ const collectResult = {
     "Every collected job not yet imported to your Job Pool, across all runs. Only selected jobs are imported; the rest stay here so you can pick them later.",
   "collectResult.empty":
     "Nothing to import yet (everything may already be imported, or nothing was collected)",
+  "collectResult.filter.currentTaskOnly": "This run only",
+  "collectResult.hintCurrentTask": "Showing jobs from this run that are ready to import",
+  "collectResult.emptyCurrentTask": "No jobs to import from this run",
 
   /** Pending / imported view switch. */
   "collectResult.view.pending": "Pending",
@@ -66,10 +69,8 @@ const collectResult = {
   "collectResult.backfillCompany.label": "Fill full company names ({count})",
   "collectResult.backfillCompany.tooltip":
     "When a BOSS detail page only shows a brand short name, open the details and fetch the registered full name. Selected candidates in need are prioritized, up to 200 per run.",
-  "collectResult.backfillCompany.started":
-    "Started filling full company names for {count} jobs, ",
-  "collectResult.backfillCompany.failed":
-    "Could not fill full company names; please try again",
+  "collectResult.backfillCompany.started": "Started filling full company names for {count} jobs, ",
+  "collectResult.backfillCompany.failed": "Could not fill full company names; please try again",
   "collectResult.backfillCompany.action": "View progress",
 
   "collectResult.queue.tooltip":

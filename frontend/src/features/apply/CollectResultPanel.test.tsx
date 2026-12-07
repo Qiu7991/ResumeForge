@@ -89,6 +89,35 @@ describe("CollectResultPanel", () => {
     );
   });
 
+  it("filters pending jobs by the current run and restores the default query", async () => {
+    apiMocks.listCandidateJobs.mockResolvedValue([]);
+    renderPanel();
+
+    expect(t("collectResult.hint")).not.toContain("**");
+    expect(screen.getByText(t("collectResult.hint"))).toBeInTheDocument();
+    await screen.findByText(t("collectResult.empty"));
+    const filter = screen.getByRole("switch", { name: t("collectResult.filter.currentTaskOnly") });
+    expect(filter).not.toBeChecked();
+    fireEvent.click(filter);
+    await waitFor(() =>
+      expect(apiMocks.listCandidateJobs).toHaveBeenLastCalledWith({
+        status: "pending",
+        sort: "created_desc",
+        collectTaskId: 7,
+      }),
+    );
+    expect(await screen.findByText(t("collectResult.emptyCurrentTask"))).toBeInTheDocument();
+    expect(screen.getByText(t("collectResult.hintCurrentTask"))).toBeInTheDocument();
+
+    fireEvent.click(filter);
+    await waitFor(() =>
+      expect(apiMocks.listCandidateJobs).toHaveBeenLastCalledWith({
+        status: "pending",
+        sort: "created_desc",
+      }),
+    );
+  });
+
   it("没有勾选任何岗位时不能导入", async () => {
     apiMocks.listCandidateJobs.mockResolvedValue([candidate()]);
     renderPanel();

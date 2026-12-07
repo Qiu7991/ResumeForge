@@ -323,6 +323,24 @@ describe("CollectPanel 采集进行中与翻页账目", () => {
     );
   }
 
+  it.each([true, false])(
+    "reports skipped Trash jobs with favorites scan = %s",
+    async (interest) => {
+      renderWithTask({
+        ...runningTask,
+        status: "completed",
+        config: interest
+          ? { interest_scanned: 8, interest_previously_collected: 3, skipped_trashed: 2 }
+          : { skipped_trashed: 2 },
+      });
+
+      const title = interest
+        ? t("applyCollect.outcome.interest.scanWithTrashed", { scanned: 8, known: 3, trashed: 2 })
+        : t("applyCollect.outcome.trashed", { count: 2 });
+      expect(await screen.findByText(title)).toBeInTheDocument();
+    },
+  );
+
   it("站点从某页起重复推送时，账目区显示「提前停止翻页」说明", async () => {
     renderWithTask({
       ...runningTask,

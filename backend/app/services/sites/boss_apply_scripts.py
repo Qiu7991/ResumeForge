@@ -196,6 +196,9 @@ def _chat_state_script() -> str:
       style.display !== 'none' && style.visibility !== 'hidden';
   }};
   const node = [...document.querySelectorAll(INPUT)].find(visible);
+  const startchatDialog = [...document.querySelectorAll('.startchat-dialog, .dialog-container')]
+    .find((el) => visible(el) &&
+      (el.classList.contains('startchat-dialog') || !!el.querySelector('textarea, .send-message')));
   const text = (sel) => {{
     const hit = document.querySelector(sel);
     return hit ? (hit.innerText || '').trim() : '';
@@ -207,6 +210,8 @@ def _chat_state_script() -> str:
   return JSON.stringify({{
     url, title: document.title || '',
     on_chat: onChat,
+    mode: onChat && !!node ? 'chat_page' : (startchatDialog && !!node ? 'startchat_dialog' : ''),
+    my_message_count: document.querySelectorAll({json.dumps(_SELECTORS["my_message"])}).length,
     found: !!node, input_found: !!node, matched: node ? 1 : 0,
     kind: node ? (node.isContentEditable ? 'contenteditable' : node.tagName.toLowerCase()) : '',
     position: text('.position-name, .chat-position-content .position-name').slice(0, 60),
@@ -328,43 +333,59 @@ def _click_script(selector: str, marker: str) -> str:
 }})()"""
 
 
-def _submit_state_script(greeting: str = "") -> str:
+def _submit_state_script(greeting: str = "", *, mode: str = "auto", before_count: int = 0) -> str:
     return f"""(() => {{ /* rf:submit-state */
 {_blocker_js()}
   const TEXT = {json.dumps(greeting.strip())};
   const MINE = {json.dumps(_SELECTORS["my_message"])};
-  const body = (document.body && document.body.innerText) || '';
-  const successWords = ['发送成功', '沟通成功', '消息已发送'];
+  const INPUT = {json.dumps(_SELECTORS["greeting_input"])};
+  const MODE = {json.dumps(mode)};
+  const BEFORE_COUNT = {json.dumps(before_count)};
+{_CHAT_INPUT_FINDER_JS}
+  const onChat = /\\/web\\/geek\\/chat/.test(location.href);
+  const effectiveMode = ['chat_page', 'startchat_dialog'].includes(MODE)
+    ? MODE : (onChat ? 'chat_page' : 'startchat_dialog');
+  const norm = (raw) => raw.replace(/\\s+/g, ' ').trim();
+  const target = norm(TEXT);
+  const probe = target.slice(0, 24);
+  const matchesGreeting = (raw) => !!target &&
+    (norm(raw).includes(target) || (probe.length >= 12 && norm(raw).includes(probe)));
   const outgoing = [...document.querySelectorAll(MINE)];
-  const sentMessage = !!TEXT && outgoing.some((node) =>
-    (node.innerText || node.textContent || '').trim().includes(TEXT));
-  const toastSuccess = successWords.some((word) => body.includes(word));
-  // startchat 打招呼对话框（2026-09-20 实测的新会话形态：点击沟通后不跳聊天页，
-  // 而是详情页弹出对话框）。三种"已发出"的形态都算成功：
-  //   a) 对话框关闭（发送成功的常规收尾）；
-  //   b) 对话框切到「已发送」预览态且草稿已不在输入框里；
-  //   c) 预览文本里出现我们刚发的那句话。
-  // 反例必须排除：对话框开着、输入框里还躺着我们没发出去的草稿（点击没生效）——不算。
-  const dialogState = (() => {{
-    const dialog = document.querySelector('.startchat-dialog, .dialog-container');
-    if (!dialog) return {{ present: false, visible: false, text: '', draft: '' }};
-    const visible = !!dialog.getClientRects().length;
-    const text = visible ? (dialog.innerText || '') : '';
-    const ta = dialog.querySelector('textarea');
-    const draft = ta ? (ta.value || '').trim() : '';
-    return {{ present: true, visible, text, draft }};
-  }})();
-  const dialogSent =
-    (dialogState.present && !dialogState.visible) ||
-    (dialogState.visible && dialogState.text.includes('已发送') && dialogState.draft !== TEXT) ||
-    (dialogState.visible && !!TEXT && dialogState.text.includes(TEXT));
+  const sentMessage = outgoing.some((node) => matchesGreeting(node.innerText || node.textContent || ''));
+  let inputRemaining = '';
+  let dialogClosed = false;
+  let dialogSent = false;
+  let toastSuccess = false;
+  if (effectiveMode === 'chat_page') {{
+    const node = findChatInput().node;
+    inputRemaining = node ? ((node.isContentEditable ? node.textContent : node.value) || '').trim() : '';
+  }} else {{
+    const visible = (el) => !!el.getClientRects().length &&
+      getComputedStyle(el).visibility !== 'hidden';
+    const startchatEl = document.querySelector('.startchat-dialog');
+    const visibleDialog = [...document.querySelectorAll('.startchat-dialog, .dialog-container')]
+      .find((el) => visible(el) &&
+        (el.classList.contains('startchat-dialog') || !!el.querySelector('textarea, .send-message')));
+    const preview = visibleDialog?.cloneNode(true);
+    preview?.querySelectorAll('textarea, input, [contenteditable]').forEach((el) => el.remove());
+    const dialogHasSentText = !!preview && matchesGreeting(preview.textContent || '');
+    dialogClosed = !!(startchatEl && !startchatEl.getClientRects().length) ||
+      (!visibleDialog && !onChat && MODE === 'startchat_dialog');
+    dialogSent = dialogClosed || dialogHasSentText;
+    const successWords = ['发送成功', '沟通成功', '消息已发送'];
+    toastSuccess = [...document.querySelectorAll(
+      ".toast, .el-message, .ant-message, .message-tip, [role='alert'], [class*='toast']"
+    )].some((el) => visible(el) && successWords.some((word) => (el.innerText || '').includes(word)));
+  }}
   return JSON.stringify({{
     url: location.href, title: document.title || '',
     captcha: shown(CAPTCHA),
     login_required: shown(LOGIN),
     sent_message: sentMessage || dialogSent,
     success: sentMessage || toastSuccess || dialogSent,
-    matched: outgoing.length
+    matched: outgoing.length,
+    mode: effectiveMode, dialog_closed: dialogClosed,
+    input_remaining: inputRemaining, before_count: BEFORE_COUNT
   }});
 }})()"""
 

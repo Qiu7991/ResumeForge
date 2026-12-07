@@ -1,36 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """BOSS 沟通入口、跨页导航、招呼语填写、可信点击与发送结果判定。
 
-现版（2026 年实测）交互形态，与旧实现的两点根本差异：
-
-1. **入口按钮只响应可信用户事件**。岗位详情页的「立即沟通 / 继续沟通」对
-   ``element.click()`` 这类 ``isTrusted=false`` 的合成事件没有反应（页面纹丝不动），
-   必须用 CDP ``Input.dispatchMouseEvent`` 在按钮真实坐标上发起鼠标按下/抬起。
-2. **点击后是整页跳转到 ``/web/geek/chat`` 聊天页**，不是在岗位详情页里弹出聊天层。
-   聊天输入框是 ``#chat-input``（``div.chat-input[contenteditable=true]``），发送按钮是
-   ``button.btn-send``（空内容时带 ``disabled`` class）。因此流程必须能跨导航等待，
-   不能再用"仍停留在岗位页"作为成功前提。
-
-两条 2026-09-20 真实投递失败换来的加固（都用真实浏览器复现验证过）：
-
-3. **点击前必须确保窗口可见**。浏览器窗口最小化 / 被完全遮挡 / 位于未激活的虚拟桌面时，
-   页面 ``document.visibilityState`` 为 ``"hidden"``，BOSS 对这种页面上的点击**静默忽略**
-   （真实用户不可能点击看不见的页面）——事件以 ``isTrusted=true`` 正常到达按钮，但页面
-   毫无反应，投递最终在"等聊天输入框"上超时。``Page.bringToFront`` 救不了最小化的窗口，
-   必须走 ``Browser.setWindowBounds``（见 ``cdp_client.WindowAwareMixin``）。
-4. **点击后兼容"聊天页开在新标签页"**。真实环境里见过聊天页以新标签页打开、原标签页
-   停在岗位详情的情况；等待循环会比对点击前后的标签页快照，把**新出现**的聊天标签页
-   收养为后续填写/发送的目标。只收养新标签页：点击前就已存在的聊天标签页（可能是用户
-   自己开着的旧会话）绝不能碰，否则招呼语会发进错误的会话。
-5. **兼容"新会话不跳聊天页"的对话框形态**（2026-09-20 真实发现）：对从未沟通过的岗位，
-   点击「立即沟通」后 BOSS 在**详情页内弹出打招呼对话框**（``.startchat-dialog``，输入框是
-   ``.dialog-container textarea``，发送按钮是 ``div.send-message``——不是 button、类名不含
-   btn）。BOSS 打开对话框时会**自动发出**用户在站点里配置的默认招呼语（对话框显示
-   「已发送 …」），我们的招呼语作为追加消息填写发送。成功判定必须排除"对话框开着、
-   草稿没发出去"的反例（见 ``_submit_state_script``）。
-
-发送按钮同样用可信点击；发送成功以聊天页出现包含招呼语的**本人消息气泡**（或对话框
-「已发送」态）为准。
+入口和发送按钮都需要可信鼠标事件，窗口最小化时站点会忽略点击。
+点击入口可能跳到同页或新标签页的聊天页，也可能打开详情页的打招呼弹窗。
+只采用点击后新开的聊天标签页，避免向既有会话发送。
+弹窗可能自动发送站点默认招呼语，确认结果时须区分默认话术与本次填写的正文。
 """
 
 from __future__ import annotations
@@ -410,7 +384,13 @@ class BossApplyMixin(BossGreetingImageMixin):
         #    点击前就存在的聊天标签页不属于这次投递，绝不能碰。
         page_ids_before_click = self._page_snapshot(client)
         self._trusted_click(client, float(entry["x"]), float(entry["y"]))
-        self._wait_chat_ready(client, known_page_ids=page_ids_before_click)
+        chat_state = self._wait_chat_ready(client, known_page_ids=page_ids_before_click)
+        mode = chat_state.get("mode")
+        if mode not in ("chat_page", "startchat_dialog"):
+            mode = "chat_page" if chat_state.get("on_chat") else (
+                "startchat_dialog" if chat_state.get("dialog") else "auto"
+            )
+        before_count = int(chat_state.get("my_message_count") or 0)
 
         # 4) 在聊天页写入招呼语。
         filled = _as_payload(client.evaluate(_fill_greeting_script(greeting)))
@@ -428,12 +408,27 @@ class BossApplyMixin(BossGreetingImageMixin):
         self._trusted_click(client, float(send["x"]), float(send["y"]))
 
         # 6) 等待本人消息气泡出现作为发送成功凭据。
-        initial_result = _as_payload(client.evaluate(_submit_state_script(greeting)))
+        submit_script = _submit_state_script(greeting, mode=mode, before_count=before_count)
+        initial_result = _as_payload(client.evaluate(submit_script))
         result = initial_result if isinstance(initial_result, dict) else {}
+        prefix = "".join(greeting.split())[:24]
+
+        def can_retry(state: dict[str, Any]) -> bool:
+            draft = "".join(str(state.get("input_remaining") or "").split())
+            return not state.get("success") and not detect_blocker(state) and prefix in draft
+
+        if mode == "chat_page" and can_retry(result):
+            time.sleep(min(self._ready_wait.poll_interval, 0.4))
+            checked = _as_payload(client.evaluate(submit_script))
+            result = checked if isinstance(checked, dict) else {}
+            if can_retry(result):
+                send = _as_payload(client.evaluate(_send_rect_script()))
+                if isinstance(send, dict) and send.get("found") and not send.get("disabled"):
+                    self._trusted_click(client, float(send["x"]), float(send["y"]))
         result = self._wait_state(
             client,
             result,
-            _submit_state_script(greeting),
+            submit_script,
             ready=lambda item: bool(item.get("success")),
             expected="发送结果确认（已出现本人消息或“发送成功”提示）",
         )

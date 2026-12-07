@@ -54,6 +54,9 @@ const applyCollect = {
     "本轮查看了 {scanned} 个收藏岗位，其中 {known} 个之前已经采集过（不再重复入库）",
   "applyCollect.outcome.interest.scanHint":
     "「之前采集过」指更早的采集批次已经把它们放进暂存区了——去「采集记录」里勾选导入即可，不用重采。想少看一些就把「只看前 N 个收藏」调小。",
+  "applyCollect.outcome.interest.scanWithTrashed":
+    "本轮查看了 {scanned} 个收藏岗位，已跳过 {known} 个已采集岗位和 {trashed} 个回收站岗位",
+  "applyCollect.outcome.trashed": "已自动跳过回收站中的 {count} 个岗位",
   "applyCollect.outcome.pagination.title":
     "后面的页与前面的结果完全重复，已在第 {page} 页提前停止翻页",
   "applyCollect.outcome.pagination.description":
