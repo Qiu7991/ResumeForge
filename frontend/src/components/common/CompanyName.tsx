@@ -66,7 +66,7 @@ export default function CompanyName({ name, location, disabled = false }: Props)
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
-                  color: "#91caff",
+                  color: "inherit",
                   textDecoration: "underline",
                   display: "inline-block",
                   marginTop: 4,

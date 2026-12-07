@@ -136,7 +136,9 @@ describe("QueueTable 参考分列（14B）", () => {
     await waitFor(() => expect(titles()).toEqual(["高分岗位", "低分岗位"]));
 
     // 再点一次回到入队顺序（= 后端给的顺序）。
-    fireEvent.click(screen.getByRole("button", { name: /按入队时间排序/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(t("applyQueue.score.sortByJoinedAt")) }),
+    );
     await waitFor(() => expect(titles()).toEqual(["低分岗位", "高分岗位"]));
   });
 

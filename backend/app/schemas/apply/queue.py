@@ -94,6 +94,7 @@ class ApplyQueueItemOut(BaseModel):
     job_id: int | None = None
     job_title: str = ""
     company: str = ""
+    source_url: str = ""
     resume_id: int | None = None
     #: 这条岗位改用**外部简历原件**投递时指向那一份（T30）；与 ``resume_id`` 互斥。
     #: 非空时 ``resume_title`` 是那份外部简历的名字，界面据此渲染「外部 · xxx.pdf」。
@@ -118,6 +119,7 @@ class ApplyQueueItemOut(BaseModel):
     # 14B：参考分（0-100，派生值、不参与准入）。未分析或读不出可用结论时为 None——
     # 用 None 而不是 0，界面才能把"没算过"和"算了但很低"分开显示。
     match_score: int | None = None
+    candidate_score: int | None = None
     # 14B：岗位广场里的收藏标记，界面据此提供「只看收藏」筛选。
     favorite: bool = False
     # 15A：僵尸分（0–100，派生值、不参与准入）。``None`` = **历史不足**（采样 < 2 条），

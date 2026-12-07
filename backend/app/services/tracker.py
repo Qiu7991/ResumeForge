@@ -265,8 +265,7 @@ def record_applied(
     目的地快照（PR-09）：公司/岗位取实参（实际投递目标），不从原简历反推。
 
     ``user_confirmed``（期一「我已提交」）：用户在界面上亲手确认"我已经投出去了"时传
-    True，只影响**新建记录**时首个状态事件的 ``user_confirmed`` 标记。既有调用方
-    （投递台自动回写、识别合并）不传，默认 False，行为与之前逐字一致。
+    True，用于新建记录或重投恢复时「已投递」事件的 ``user_confirmed`` 标记。
     """
     if not company.strip() or not title.strip():
         # 快照字段为空时无从合并，宁可不记也不要造一条"(空) · (空)"。
@@ -310,7 +309,22 @@ def record_applied(
                     idempotency_key=attempt_key,
                 )
         return
-    if not existing.applied_at:
+    if trash.is_deleted(existing):
+        existing.deleted_at = None
+        existing.applied_at = payload.applied_at
+        existing.source = source
+        if existing.status in ("", STATUS_APPLIED):
+            existing.status = STATUS_APPLIED
+            record_status_change(
+                db,
+                existing,
+                from_status="",
+                to_status=STATUS_APPLIED,
+                status_date=payload.applied_at,
+                source=write_source(manual=False),
+                user_confirmed=user_confirmed,
+            )
+    elif not existing.applied_at:
         existing.applied_at = payload.applied_at
     if existing.job_id is None and job_id is not None:
         existing.job_id = job_id

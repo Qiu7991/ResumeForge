@@ -49,6 +49,7 @@ from ._queue import (
     unsupported_site_message,  # noqa: F401 - 历史导出
     update_queue_item,
 )
+from ._queue_revert import requeue_queue_item
 from ._records import (
     daily_success_count,
     delete_record,
@@ -154,6 +155,7 @@ __all__ = [
     "persist_match_in_new_session",
     "remove_queue_item",
     "reorder_queue",
+    "requeue_queue_item",
     "reset_browser_manager",
     "resolve_greeting",
     "resume_plan",

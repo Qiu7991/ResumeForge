@@ -7,7 +7,12 @@
 import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { App } from "antd";
-import { createApplyTask, getBrowserStatus, removeQueueItem } from "../../api/apply";
+import {
+  createApplyTask,
+  getBrowserStatus,
+  removeQueueItem,
+  requeueQueueItem,
+} from "../../api/apply";
 import { runQueuePreflight } from "../../api/applyExtras";
 import type { ApplyPreflightResult, ApplyQueueItem, ApplyTask } from "../../types";
 import { t } from "../../i18n";
@@ -52,6 +57,19 @@ export function useApplyQueueOperations({
       refresh();
     } catch (err) {
       message.error(err instanceof Error ? err.message : t("applyQueue.toast.removeFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requeue = async (item: ApplyQueueItem) => {
+    setBusy(true);
+    try {
+      await requeueQueueItem(item.id);
+      message.success(t("applyQueue.toast.requeued"));
+      refresh();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : t("applyQueue.toast.requeueFailed"));
     } finally {
       setBusy(false);
     }
@@ -200,6 +218,7 @@ export function useApplyQueueOperations({
     confirmOpen,
     setConfirmOpen,
     remove,
+    requeue,
     removeMany,
     removeSelected,
     removeUnsupported,

@@ -6,10 +6,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from ...models.apply import ApplyQueueItem, ApplyTaskItem, JobMatchAnalysis
+from ...models.apply import ITEM_STATUS_RUNNING, ApplyQueueItem, ApplyTaskItem, JobMatchAnalysis
 from ...models.job import Job
+from ...models.material import CandidateJob
 from ...models.resume import ResumeRecord, saved_only
 from ...schemas.apply import ApplyConfigIn
 from .. import trash
@@ -46,11 +48,29 @@ def _jobs_by_id(db: Session, job_ids: Sequence[int | None]) -> dict[int, Job]:
     return {job.id: job for job in db.query(Job).filter(Job.id.in_(ids)).all()}
 
 
-def _last_apply_results(db: Session, job_ids: Sequence[int | None]) -> dict[int, ApplyTaskItem]:
-    """每个岗位**最近一次**投递记录（一次查询，避免逐行 N+1）。
+def _candidate_scores(db: Session, job_ids: Sequence[int | None]) -> dict[int, int]:
+    ids = sorted({job_id for job_id in job_ids if job_id is not None})
+    if not ids:
+        return {}
+    rows = (
+        db.query(CandidateJob.imported_job_id, CandidateJob.score_total)
+        .filter(
+            CandidateJob.imported_job_id.in_(ids),
+            CandidateJob.deleted_at.is_(None),
+            CandidateJob.score_total.is_not(None),
+        )
+        .order_by(CandidateJob.scored_at.desc().nulls_last(), CandidateJob.id.desc())
+        .all()
+    )
+    scores: dict[int, int] = {}
+    for job_id, score in rows:
+        if job_id is not None and score is not None and job_id not in scores:
+            scores[job_id] = max(0, min(100, int(round(score))))
+    return scores
 
-    按 `finished_at` 倒序取，同岗位只留第一条。`finished_at` 为空（还没跑完）的跳过。
-    """
+
+def _last_apply_results(db: Session, job_ids: Sequence[int | None]) -> dict[int, ApplyTaskItem]:
+    """Prefer a running attempt, otherwise use the latest completed attempt per job."""
     ids = sorted({job_id for job_id in job_ids if job_id})
     if not ids:
         return {}
@@ -59,9 +79,16 @@ def _last_apply_results(db: Session, job_ids: Sequence[int | None]) -> dict[int,
         .filter(
             ApplyTaskItem.job_id.in_(ids),
             ApplyTaskItem.deleted_at.is_(None),
-            ApplyTaskItem.finished_at.isnot(None),
+            or_(
+                ApplyTaskItem.status == ITEM_STATUS_RUNNING,
+                ApplyTaskItem.finished_at.is_not(None),
+            ),
         )
-        .order_by(ApplyTaskItem.finished_at.desc(), ApplyTaskItem.id.desc())
+        .order_by(
+            (ApplyTaskItem.status == ITEM_STATUS_RUNNING).desc(),
+            ApplyTaskItem.finished_at.desc(),
+            ApplyTaskItem.id.desc(),
+        )
         .all()
     )
     latest: dict[int, ApplyTaskItem] = {}

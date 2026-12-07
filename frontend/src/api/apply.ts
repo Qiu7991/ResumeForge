@@ -193,6 +193,10 @@ export function removeQueueItem(itemId: number): Promise<void> {
   return request(`/apply/queue/${itemId}`, { method: "DELETE" });
 }
 
+export function requeueQueueItem(itemId: number): Promise<ApplyQueueItem> {
+  return request(`/apply/queue/${itemId}/requeue`, { method: "POST" });
+}
+
 /** 按岗位生成一版招呼语（不落库）；给了 item_id 就基于队列里的当前值。
  *  `resume_id` 是编辑弹窗里刚选中、可能还没保存的简历：传了就按它生成，
  *  避免「选了 A 简历，招呼语却仍按队列里的 B 简历写」。

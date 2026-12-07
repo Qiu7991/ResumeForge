@@ -8,6 +8,7 @@ export interface ApplyQueueItem {
   job_id: number | null;
   job_title: string;
   company: string;
+  source_url?: string;
   resume_id: number | null;
   /**
    * 这条岗位改用**外部简历原件**投递时指向那一份（T30）；与 `resume_id` 互斥。
@@ -59,6 +60,7 @@ export interface ApplyQueueItem {
    * **可选**：后端未升级时缺失，按 `null`（未分析）处理。
    */
   match_score?: number | null;
+  candidate_score?: number | null;
   /** #14B 是否被收藏（`Job.favorite` 透出）；**可选**：缺失按 false 处理。 */
   favorite?: boolean;
   /**

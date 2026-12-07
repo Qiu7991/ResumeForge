@@ -36,7 +36,8 @@ from test_apply_task_detail_queries import _count_statements
 MAX_REORDER_SELECTS = 1
 
 # 列表整页的预算：条目查询 + 岗位批量 + 简历标题批量 + 匹配结论批量 + 二开最近一次投递结果批量（均 O(1)）。
-MAX_LIST_QUEUE_SELECTS = 5
+# 新增 AI 求职采集分批量预取（O(1)，不随行数增长）。
+MAX_LIST_QUEUE_SELECTS = 6
 
 # 计数时的行数档位：1 与 50 覆盖"单行"和"够多到能暴露 N+1"两端。
 QUEUE_SIZES = (1, 50)

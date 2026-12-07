@@ -25,6 +25,7 @@ from ._base import ApplyConflict, ApplyNotFound, ApplyServiceError, _clip_greeti
 from ._config import get_apply_config
 from ._match import _admission_of_match, _blocking_gaps, _match_requires_confirm, latest_match
 from ._queue_resolve import (
+    _candidate_scores,
     _job_specific_resume,
     _jobs_by_id,
     _last_apply_results,
@@ -115,6 +116,7 @@ def _queue_out(
     resume_titles: dict[int, str] | None = None,
     external_titles: dict[int, str] | None = None,
     matches: dict[int, JobMatchAnalysis] | None = None,
+    candidate_scores: dict[int, int] | None = None,
 ) -> ApplyQueueItemOut:
     """队列条目的出口结构：准入摘要 + 能否投递 + 参考分/收藏（14B）+ 生命周期（15A/15B）。
 
@@ -158,11 +160,14 @@ def _queue_out(
         effective_resume_title = effective_resume.title if effective_resume is not None else ""
     # 15A/15B：僵尸分与 JD 变更都来自同一份采集历史，一次读库（见 lifecycle.job_history）。
     history = job_history(db, job, cache=cache)
+    if candidate_scores is None:
+        candidate_scores = _candidate_scores(db, [item.job_id])
     return ApplyQueueItemOut(
         id=item.id,
         job_id=item.job_id,
         job_title=item.job_title,
         company=item.company,
+        source_url=str(job.source_url or "") if job is not None else "",
         resume_id=effective_resume_id,
         external_resume_id=item.external_resume_id,
         resume_title=effective_resume_title,
@@ -179,6 +184,7 @@ def _queue_out(
         # 「能不能自动投」由来源决定，与匹配结论无关；界面上据此禁用勾选并说明原因。
         apply_supported=job_apply_site(job) is not None,
         match_score=reference_score(db, job, match, cache=cache),
+        candidate_score=candidate_scores.get(item.job_id) if item.job_id is not None else None,
         favorite=favorite_of(job),
         ghost_score=history["score"],
         ghost_evidence=history["evidence"],
@@ -211,17 +217,19 @@ def list_queue(db: Session, limit: int = MAX_QUEUE_LIST) -> list[ApplyQueueItemO
         .all()
     )
     # 岗位一次性取回，避免每行一次查询（队列条数不多，但这属于该顺手做对的事）。
-    jobs = _jobs_by_id(db, [item.job_id for item in items])
+    job_ids = [item.job_id for item in items]
+    jobs = _jobs_by_id(db, job_ids)
     # 简历标题与匹配结论同样整页一次取回（原先每行各一次 db.get / latest_match）：
     # 500 条队列 = 1000 次多余的主键/单行查询，而这两份数据在出口处只用于填充字段。
     resume_titles = _resume_titles(db, [item.resume_id for item in items])
     # T30：外部简历名同样整页一次取回（否则每行一次主键查询）。
     external_titles = external_names(db, [item.external_resume_id for item in items])
-    matches = _matches_by_job_id(db, [item.job_id for item in items])
+    matches = _matches_by_job_id(db, job_ids)
+    candidate_scores = _candidate_scores(db, job_ids)
     # 参考分要现算：资料文本整页只读一次，简历文本逐岗位不同（见 signals.reference_score）。
     cache: dict[str, Any] = {}
     # 最近一次投递结果同样批量取：每行都回答"投了没有、成没成、什么时候投的"。
-    last_applies = _last_apply_results(db, [item.job_id for item in items])
+    last_applies = _last_apply_results(db, job_ids)
     # job_id 在模型层可空（岗位删除后置空）；_jobs_by_id 只收非空 id，这里对 None 直接给 None。
     return [
         _queue_out(
@@ -233,6 +241,7 @@ def list_queue(db: Session, limit: int = MAX_QUEUE_LIST) -> list[ApplyQueueItemO
             resume_titles=resume_titles,
             external_titles=external_titles,
             matches=matches,
+            candidate_scores=candidate_scores,
         )
         for item in items
     ]

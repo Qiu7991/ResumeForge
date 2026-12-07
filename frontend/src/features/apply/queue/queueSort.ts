@@ -5,7 +5,7 @@
  * 三条约定（都来自详册 #14）：
  * 1. 参考分是**派生值**，「未分析」（`null`）永远排在最后，且档位是 `none`
  *    ——不把"没有信息"渲染成"0 分"；
- * 2. 默认排序保持后端给的顺序（= 入队顺序），点列头才切到参考分；
+ * 2. 默认把待投递和投递失败的条目放在前面，组内保持后端顺序；
  * 3. 排序是**稳定**的：同分之间保持原顺序，用户不会看到表格自己跳来跳去。
  */
 import type { ApplyQueueItem } from "../../../types";
@@ -20,7 +20,7 @@ export function scoreBand(score: number | null | undefined): QueueScoreBand {
   return "low";
 }
 
-/** 排序口径：`joined` = 后端给的入队顺序，`score` = 参考分（高的在前）。 */
+/** 排序口径：待投递和失败优先 / 参考分从高到低。 */
 export type QueueSortKey = "joined" | "score";
 
 /** 下一个排序口径：列头点击在两个口径之间来回切。 */
@@ -28,25 +28,38 @@ export function nextSortKey(current: QueueSortKey): QueueSortKey {
   return current === "joined" ? "score" : "joined";
 }
 
+export function effectiveScore(item: ApplyQueueItem): number | null {
+  return item.match_score ?? item.candidate_score ?? null;
+}
+
+export function needsQueueGreeting(item: ApplyQueueItem): boolean {
+  return item.status === "pending" && (!item.greeting.trim() || item.greeting_confirmed !== true);
+}
+
 /**
- * 按口径排序并返回**新数组**（不改入参）。
- *
- * `joined` 直接返回原顺序的浅拷贝；`score` 用带下标的稳定排序，`null` / 非数字垫底。
+ * 两种排序都保留组内原序，分数缺失或无效的条目排在末尾。
  */
 export function sortQueueItems(
   items: readonly ApplyQueueItem[],
   key: QueueSortKey,
 ): ApplyQueueItem[] {
-  if (key === "joined") return [...items];
+  if (key === "joined") {
+    const actionable: ApplyQueueItem[] = [];
+    const finished: ApplyQueueItem[] = [];
+    for (const item of items) {
+      (item.status === "pending" || item.status === "failed" ? actionable : finished).push(item);
+    }
+    return [...actionable, ...finished];
+  }
   return items
-    .map((item, index) => ({ item, index }))
+    .map((item, index) => ({ item, index, score: effectiveScore(item) }))
     .sort((left, right) => {
-      const leftScore = Number.isFinite(left.item.match_score)
-        ? (left.item.match_score as number)
-        : Number.NEGATIVE_INFINITY;
-      const rightScore = Number.isFinite(right.item.match_score)
-        ? (right.item.match_score as number)
-        : Number.NEGATIVE_INFINITY;
+      const leftScore =
+        left.score !== null && Number.isFinite(left.score) ? left.score : Number.NEGATIVE_INFINITY;
+      const rightScore =
+        right.score !== null && Number.isFinite(right.score)
+          ? right.score
+          : Number.NEGATIVE_INFINITY;
       if (leftScore !== rightScore) return rightScore - leftScore;
       return left.index - right.index;
     })

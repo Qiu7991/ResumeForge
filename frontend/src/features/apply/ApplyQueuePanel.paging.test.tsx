@@ -32,6 +32,7 @@ vi.mock("../../api/apply", () => ({
   getBrowserStatus: apiMocks.getBrowserStatus,
   reorderQueue: apiMocks.reorderQueue,
   removeQueueItem: apiMocks.removeQueueItem,
+  requeueQueueItem: vi.fn(),
   updateQueueItem: apiMocks.updateQueueItem,
   previewGreeting: apiMocks.previewGreeting,
   QueueConflictError: class QueueConflictError extends Error {},

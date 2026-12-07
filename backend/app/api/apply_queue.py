@@ -76,3 +76,11 @@ def delete_queue_item(item_id: int, db: Session = Depends(get_db)):
     except apply_service.ApplyServiceError as exc:
         _raise(exc)
     return None
+
+
+@router.post("/queue/{item_id}/requeue", response_model=ApplyQueueItemOut)
+def requeue_queue_item(item_id: int, db: Session = Depends(get_db)):
+    try:
+        return apply_service.requeue_queue_item(db, item_id)
+    except apply_service.ApplyServiceError as exc:
+        _raise(exc)

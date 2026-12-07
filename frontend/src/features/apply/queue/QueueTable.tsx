@@ -1,31 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-/**
- * 投递队列表格：定宽列 + 行选择 + 右键菜单 + 参考分排序。
- * （自 ApplyQueuePanel 拆出：columns/rowSelection/<Table>/右键菜单三段整体搬，
- * contextMenu state 随唯一消费者下沉进本组件；rowMenuItems 经 prop 传入；
- * aria-label/类名/定宽注释逐字随迁，行为等价。）
- *
- * #14B/#14H 的三处改动都在本组件：
- * - 新增 96px「参考分」列：它是**派生值、不参与准入**，列头 tooltip 原样展示后端的
- *   免责文案，`<60` 灰 / `60–79` 蓝 / `≥80` 绿，未分析不渲染成 0 分；
- * - 列头点击在「参考分 / 入队时间」两个排序口径之间切换（前端排序，队列封顶 500）；
- * - 资产列 260→240：简历名收进 Tag、招呼语只放首行，全文走 Tooltip，腾出的宽度给参考分列。
- *
- * 状态标签的展示名走语言包（`QUEUE_STATUS_LABEL_KEYS`），颜色仍取 `QUEUE_STATUS_META`；
- * 列头、空值兜底、提示与 aria-label 走 applyQueue 包。
- *
- * #15A：岗位名那一行的 `<Space wrap>` 末尾挂 `GhostBadge`（「僵尸 82」+ 证据 + 忽略）。
- * 徽标的显隐条件全部在组件内部（`ghost_score == null` / `ghost_ignored` 都不渲染），
- * 这里不写第二份判断；它只是「岗位」列的第二个标签，**没有**新增列，列宽与 `scroll.x`
- * 仍是 900（220+96+140+96+240+108）。
- */
-import { FileSearchOutlined, MoreOutlined, PictureOutlined, StarFilled } from "@ant-design/icons";
-import { Badge, Button, Dropdown, Space, Table, Tag, Tooltip, Typography } from "antd";
-import type { BadgeProps, TableColumnsType } from "antd";
+import {
+  CheckCircleFilled,
+  CopyOutlined,
+  ExclamationCircleFilled,
+  FileSearchOutlined,
+  LinkOutlined,
+  MoreOutlined,
+  PictureOutlined,
+  StarFilled,
+} from "@ant-design/icons";
+import { Button, Dropdown, Space, Table, Tag, Tooltip, Typography } from "antd";
+import type { TableColumnsType } from "antd";
 import type { TableRowSelection } from "antd/es/table/interface";
 import { type KeyboardEvent as ReactKeyboardEvent, useMemo, useState } from "react";
 import { t } from "../../../i18n";
-import { QUEUE_STATUS_LABEL_KEYS } from "../../../i18n/enum/apply";
 import { useLocale } from "../../../i18n/i18nContext";
 import { applyResumeLabel } from "../resumeLinkLabel";
 import { useContextMenu } from "../../context-menu/contextMenuContext";
@@ -36,14 +24,20 @@ import {
   type RowMenuItem,
 } from "../../../components/common/rowActionMenu";
 import type { ApplyQueueItem } from "../../../types";
-import { QUEUE_STATUS_META } from "../../../types";
+import { safeExternalUrl } from "../../../utils/externalUrl";
 import { formatDateTime } from "../../../utils/format";
 import { AdmissionTag } from "./AdmissionTag";
-// 二开（2026-11-12）：投递结果列的单元格组件；公司名列换 CompanyName。
-import ApplyResultCell from "./ApplyResultCell";
+import { QueueStatusCell } from "./QueueStatusCell";
 import CompanyName from "../../../components/common/CompanyName";
 import GhostBadge from "../insights/GhostBadge";
-import { firstLine, nextSortKey, scoreBand, sortQueueItems, type QueueSortKey } from "./queueSort";
+import {
+  effectiveScore,
+  firstLine,
+  nextSortKey,
+  scoreBand,
+  sortQueueItems,
+  type QueueSortKey,
+} from "./queueSort";
 import "../applyQueueTable.css";
 
 export function QueueTable({
@@ -55,17 +49,19 @@ export function QueueTable({
   setEditing,
   rowMenuItems,
   onInspect,
+  onCopyGreeting,
 }: {
   items: ApplyQueueItem[];
   busy: boolean;
   selectedIds: number[];
   setSelectedIds: (ids: number[]) => void;
   setDetail: (item: ApplyQueueItem) => void;
-  /** 点招呼语/未确认标签直接打开编辑弹窗（不再要求先走「更多操作」）。 */
+  /** Open the editor from a greeting or a readiness tag. */
   setEditing: (item: ApplyQueueItem) => void;
   rowMenuItems: (record: ApplyQueueItem) => RowMenuItem[];
   /** #15C 行内「体检」：由面板打开岗位体检小卡片（抽屉），本组件只管回调。 */
   onInspect: (item: ApplyQueueItem) => void;
+  onCopyGreeting?: (item: ApplyQueueItem) => void;
 }) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后列头停在旧文案。
   useLocale();
@@ -80,7 +76,6 @@ export function QueueTable({
   const run = useRowActionRunner();
   /** 右键菜单走全局单实例浮层（问题 25）：贴鼠标、夹进视口、层级取 `layer.aiPolish`。 */
   const contextMenu = useContextMenu();
-  /** 排序口径：默认沿用后端顺序（= 入队顺序），点参考分列头才切换。 */
   const [sortKey, setSortKey] = useState<QueueSortKey>("joined");
   const rows = useMemo(() => sortQueueItems(items, sortKey), [items, sortKey]);
   const initialPageSize = typeof window !== "undefined" && window.innerHeight >= 900 ? 20 : 10;
@@ -122,7 +117,7 @@ export function QueueTable({
     {
       title: t("applyQueue.column.job"),
       dataIndex: "job_title",
-      width: 300,
+      width: 316,
       render: (title: string, item) => (
         // 外层 Tooltip 只包**岗位标题按钮**，不再包整个单元格：单元格里的「来源不支持」
         // 标签有自己的提示，两层 Tooltip 叠在同一个触发区上会同时弹出两句
@@ -207,7 +202,9 @@ export function QueueTable({
       key: "match",
       width: 132,
       render: (_, item) => {
-        const band = scoreBand(item.match_score);
+        const displayScore = effectiveScore(item);
+        const band = scoreBand(displayScore);
+        const isCandidateScore = item.match_score == null && item.candidate_score != null;
         return (
           <div className="apply-queue-match">
             {band === "none" ? (
@@ -219,9 +216,16 @@ export function QueueTable({
                 </span>
               </Tooltip>
             ) : (
-              <span className="apply-queue-score" data-band={band}>
-                {item.match_score}
-              </span>
+              <div className="apply-queue-score-row">
+                <span className="apply-queue-score" data-band={band}>
+                  {displayScore}
+                </span>
+                {isCandidateScore && (
+                  <span className="apply-queue-score-source">
+                    {t("applyQueue.score.fromCollect")}
+                  </span>
+                )}
+              </div>
             )}
             <AdmissionTag item={item} variant="inline" />
           </div>
@@ -229,144 +233,134 @@ export function QueueTable({
       },
     },
     {
-      title: t("applyQueue.column.status"),
-      dataIndex: "status",
-      width: 104,
-      render: (value: ApplyQueueItem["status"]) => (
-        // 状态用「圆点 + 文字」而不是色块标签：它只是"能不能投"的前提，
-        // 每行一个实底色块会把视线从岗位名上拽走。色仍取 `QUEUE_STATUS_META`，不另立一套。
-        <Badge
-          status={QUEUE_STATUS_META[value].color as BadgeProps["status"]}
-          text={<span className="apply-queue-status">{t(QUEUE_STATUS_LABEL_KEYS[value])}</span>}
-        />
-      ),
-    },
-    {
-      // 投递结果（2026-11-12）：用户问「这个是什么意思」——原来看不出"投了没有、
-      // 投成没成、什么时候投的"。状态列只回答"要不要投"（队列四态），
-      // 真正的执行结果在投递记录里，现在一并显示出来。
-      title: t("applyQueue.column.applyResult"),
-      key: "applyResult",
-      width: 160,
-      render: (_, item) => <ApplyResultCell item={item} />,
+      title: t("applyQueue.column.deliveryStatus"),
+      key: "deliveryStatus",
+      width: 188,
+      render: (_, item) => <QueueStatusCell item={item} onEditGreeting={setEditing} />,
     },
     {
       title: t("applyQueue.column.assets"),
       key: "assets",
-      width: 300,
+      width: 324,
       render: (_, item) => {
         // T8：这一条单独选了配图才出角标（空数组 = 跟随设置里的默认图，不在这里显示，
         // 否则"默认图"会被误读成"这条特意选了图"）。
         const imageCount = (item.image_ids ?? []).length;
+        const greetingConfirmed = item.greeting_confirmed === true;
+        const greetingStatus = t(
+          greetingConfirmed
+            ? "applyQueue.greeting.confirmedHint"
+            : "applyQueue.greeting.reviewHint",
+        );
+        const GreetingIcon = greetingConfirmed ? CheckCircleFilled : ExclamationCircleFilled;
         return (
-          <Space orientation="vertical" size={2} style={{ width: "100%" }}>
-            {/* 一行：简历名收成中性小标签，招呼语跟在后面单行省略。
-                原先上下两行、简历名还是蓝色实底，整列视觉重量比岗位列还高。 */}
-            <div className="apply-queue-assets">
-              <Tag className="apply-queue-resume-tag">
-                {applyResumeLabel(item, t("applyQueue.detail.defaultResume"))}
-              </Tag>
-              {imageCount > 0 && (
-                // 配图角标：只报张数，不带文件名（一列里塞文件名会把招呼语挤成省略号）。
-                // 悬停给出后果（"会补发这几张"），读屏走 aria-label——Tag 里的数字单独读
-                // 没有意义。
-                <Tooltip title={t("applyQueue.image.rowBadgeHint", { count: imageCount })}>
-                  <Tag
-                    className="apply-queue-image-tag"
-                    aria-label={t("applyQueue.image.rowAria", { count: imageCount })}
-                    icon={<PictureOutlined />}
-                  >
-                    {t("applyQueue.image.rowBadge", { count: imageCount })}
-                  </Tag>
-                </Tooltip>
-              )}
-              {item.greeting ? (
-                // 招呼语只放首行，全文与「点击编辑」都在 Tooltip 里（表格是扫视用的，
-                // 不是阅读区）；点击 / Enter / 空格直接打开编辑弹窗。
-                <Tooltip title={`${item.greeting} · ${t("applyQueue.greeting.clickToEdit")}`}>
-                  <Typography.Text
-                    type="secondary"
-                    className="apply-queue-greeting apply-queue-greeting-edit"
-                    role="button"
-                    tabIndex={0}
-                    aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
-                    onClick={() => setEditing(item)}
-                    onKeyDown={(event) => activateEdit(event, item)}
-                    ellipsis
-                  >
-                    {firstLine(item.greeting)}
-                  </Typography.Text>
-                </Tooltip>
-              ) : (
+          <div className="apply-queue-assets">
+            <Tag className="apply-queue-resume-tag">
+              {applyResumeLabel(item, t("applyQueue.detail.defaultResume"))}
+            </Tag>
+            {imageCount > 0 && (
+              // 配图角标：只报张数，不带文件名（一列里塞文件名会把招呼语挤成省略号）。
+              // 悬停给出后果（"会补发这几张"），读屏走 aria-label——Tag 里的数字单独读
+              // 没有意义。
+              <Tooltip title={t("applyQueue.image.rowBadgeHint", { count: imageCount })}>
                 <Tag
-                  color="orange"
-                  role="button"
-                  tabIndex={0}
-                  className="apply-queue-greeting-edit"
-                  title={t("applyQueue.greeting.unconfirmedHint")}
-                  aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
-                  onClick={() => setEditing(item)}
-                  onKeyDown={(event) => activateEdit(event, item)}
-                  style={{ marginInlineEnd: 0, width: "fit-content" }}
+                  className="apply-queue-image-tag"
+                  aria-label={t("applyQueue.image.rowAria", { count: imageCount })}
+                  icon={<PictureOutlined />}
                 >
-                  {t("applyQueue.greeting.unconfirmed")}
+                  {t("applyQueue.image.rowBadge", { count: imageCount })}
                 </Tag>
-              )}
-            </div>
-            {item.greeting && item.greeting_confirmed !== true ? (
-              <Tag
-                color="gold"
+              </Tooltip>
+            )}
+            {item.greeting.trim() && (
+              <div
+                className="apply-queue-greeting-content apply-queue-greeting-edit"
                 role="button"
                 tabIndex={0}
-                className="apply-queue-greeting-edit"
-                title={t("applyQueue.greeting.pendingConfirmHint")}
                 aria-label={t("applyQueue.greeting.editAria", { job: item.job_title })}
                 onClick={() => setEditing(item)}
                 onKeyDown={(event) => activateEdit(event, item)}
-                style={{ marginInlineEnd: 0, width: "fit-content" }}
               >
-                {t("applyQueue.greeting.pendingConfirm")}
-              </Tag>
-            ) : null}
-          </Space>
+                <Tooltip title={greetingStatus}>
+                  <GreetingIcon
+                    className="apply-queue-greeting-icon"
+                    data-confirmed={greetingConfirmed}
+                    aria-label={greetingStatus}
+                  />
+                </Tooltip>
+                <Tooltip title={`${item.greeting} · ${t("applyQueue.greeting.clickToEdit")}`}>
+                  <Typography.Text type="secondary" className="apply-queue-greeting" ellipsis>
+                    {firstLine(item.greeting)}
+                  </Typography.Text>
+                </Tooltip>
+              </div>
+            )}
+          </div>
         );
       },
     },
     {
       title: t("applyQueue.column.actions"),
       key: "actions",
-      // 2026-11-13：两枚描边小方块 -> 两枚文字按钮，默认只有「⋯」可见，
-      // 「体检」在悬停/聚焦时显形（仍留在 DOM 里，读屏与键盘照样可达）。列宽 108 -> 72。
-      width: 72,
+      width: 108,
       // 表头与单元格一起右对齐：否则「操作」两字靠左、按钮靠右，看起来像没对齐（用户反馈过）。
       align: "right",
-      render: (_, item) => (
-        <div
-          className="apply-queue-actions"
-          style={{ display: "flex", justifyContent: "flex-end", marginLeft: "auto" }}
-        >
-          {/* #15C 体检：只读、随时可点，结果在抽屉里（行内不展开，避免把行高撑开）。 */}
-          <Tooltip title={t("applyQueue.insights.inspect.action")}>
-            <Button
-              type="text"
-              size="small"
-              className="apply-queue-row-action"
-              aria-label={t("applyQueue.insights.inspect.action")}
-              icon={<FileSearchOutlined />}
-              onClick={() => onInspect(item)}
-            />
-          </Tooltip>
-          <Dropdown trigger={["click"]} menu={{ items: buildMenu(rowMenuItems(item)) }}>
-            <Button
-              type="text"
-              size="small"
-              className="apply-queue-row-action is-always"
-              aria-label={t("applyQueue.table.moreActionsAria", { job: item.job_title })}
-              icon={<MoreOutlined />}
-            />
-          </Dropdown>
-        </div>
-      ),
+      render: (_, item) => {
+        const sourceUrl = safeExternalUrl(item.source_url ?? "");
+        return (
+          <div
+            className="apply-queue-actions"
+            style={{ display: "flex", justifyContent: "flex-end", marginLeft: "auto" }}
+          >
+            {item.greeting.trim() && onCopyGreeting && (
+              <Tooltip title={t("applyQueue.action.copyGreeting")}>
+                <Button
+                  type="text"
+                  size="small"
+                  className="apply-queue-row-action is-always"
+                  aria-label={t("applyQueue.action.copyGreeting")}
+                  icon={<CopyOutlined />}
+                  onClick={() => onCopyGreeting(item)}
+                />
+              </Tooltip>
+            )}
+            {sourceUrl && (
+              <Tooltip title={t("applyQueue.action.openSource")}>
+                <Button
+                  type="text"
+                  size="small"
+                  className="apply-queue-row-action is-always"
+                  aria-label={t("applyQueue.action.openSource")}
+                  icon={<LinkOutlined />}
+                  href={sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              </Tooltip>
+            )}
+            {/* #15C 体检：只读、随时可点，结果在抽屉里（行内不展开，避免把行高撑开）。 */}
+            <Tooltip title={t("applyQueue.insights.inspect.action")}>
+              <Button
+                type="text"
+                size="small"
+                className="apply-queue-row-action"
+                aria-label={t("applyQueue.insights.inspect.action")}
+                icon={<FileSearchOutlined />}
+                onClick={() => onInspect(item)}
+              />
+            </Tooltip>
+            <Dropdown trigger={["click"]} menu={{ items: buildMenu(rowMenuItems(item)) }}>
+              <Button
+                type="text"
+                size="small"
+                className="apply-queue-row-action is-always"
+                aria-label={t("applyQueue.table.moreActionsAria", { job: item.job_title })}
+                icon={<MoreOutlined />}
+              />
+            </Dropdown>
+          </div>
+        );
+      },
     },
   ];
 
@@ -376,7 +370,11 @@ export function QueueTable({
     getCheckboxProps: (item) => ({
       // 来源不支持的条目**不可勾选**：勾了也投不出去，不如一开始就不让选（后端还会再拦一次）。
       disabled:
-        item.status !== "pending" || item.job_id === null || item.apply_supported === false || busy,
+        item.status !== "pending" ||
+        item.job_id === null ||
+        item.apply_supported === false ||
+        busy ||
+        undefined,
     }),
   };
 
@@ -396,7 +394,7 @@ export function QueueTable({
         }}
         rowSelection={rowSelection}
         tableLayout="fixed"
-        // 空表时不启用横向滚动（与 `JobTable` 同一口径）；列宽之和 300+132+104+160+300+72 = 1068。
+        // Enable horizontal scrolling only when the fixed-width columns contain data.
         scroll={items.length ? { x: 1068 } : undefined}
         onRow={(record) => ({
           // 行本身可聚焦：键盘用户要能按 Shift+F10 / 菜单键打开这一行的操作菜单。

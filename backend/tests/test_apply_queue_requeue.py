@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: Apache-2.0
+from datetime import timedelta
+
+import pytest
+from app.models.apply import (
+    FAILURE_UNCONFIRMED,
+    ITEM_STATUS_FAILED,
+    ITEM_STATUS_RUNNING,
+    ITEM_STATUS_SUCCESS,
+    QUEUE_STATUS_DONE,
+    QUEUE_STATUS_FAILED,
+    QUEUE_STATUS_PENDING,
+    QUEUE_STATUS_SKIPPED,
+    TASK_KIND_APPLY,
+    ApplyQueueItem,
+    ApplyTask,
+    ApplyTaskItem,
+)
+from app.models.job import JOB_STATUS_APPLIED, JOB_STATUS_OPEN, Job
+from app.models.material import CandidateJob
+from app.models.profile import utcnow
+from app.models.resume import ResumeRecord
+from app.models.tracker import (
+    SOURCE_APPLY,
+    SOURCE_MANUAL,
+    STATUS_APPLIED,
+    STATUS_INTERVIEW,
+    ApplicationTrack,
+    ApplicationTrackEvent,
+)
+from app.services import tracker
+from app.services.apply import apply_service
+
+
+def _queue_with_success(db, *, status=QUEUE_STATUS_DONE, track_status=STATUS_APPLIED):
+    job = Job(title="Platform engineer", company="Example Company", status=JOB_STATUS_APPLIED)
+    resume = ResumeRecord(title="Example resume")
+    task = ApplyTask(kind=TASK_KIND_APPLY, succeeded=1, failed=2, processed=3, total=3)
+    db.add_all([job, resume, task])
+    db.flush()
+    item = ApplyQueueItem(
+        job_id=job.id,
+        resume_id=resume.id,
+        greeting="Example greeting",
+        greeting_confirmed=True,
+        image_ids=[12],
+        status=status,
+    )
+    record = ApplyTaskItem(
+        job_id=job.id, task_id=task.id, status=ITEM_STATUS_SUCCESS, finished_at=utcnow()
+    )
+    track = ApplicationTrack(job_id=job.id, status=track_status, source=SOURCE_APPLY)
+    db.add_all([item, record, track])
+    db.commit()
+    return item, job, task, record, track
+
+
+def test_done_requeue_corrects_latest_success_and_preserves_materials(db_session, client):
+    item, job, task, record, track = _queue_with_success(db_session)
+    older = ApplyTaskItem(
+        job_id=job.id,
+        task_id=task.id,
+        status=ITEM_STATUS_SUCCESS,
+        finished_at=record.finished_at - timedelta(days=1),
+    )
+    deleted = ApplyTaskItem(
+        job_id=job.id,
+        task_id=task.id,
+        status=ITEM_STATUS_SUCCESS,
+        finished_at=record.finished_at + timedelta(days=1),
+        deleted_at=utcnow(),
+    )
+    db_session.add_all([older, deleted])
+    db_session.commit()
+
+    path = f"/api/apply/queue/{item.id}/requeue"
+    response = client.post(path)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == QUEUE_STATUS_PENDING
+    assert data["greeting"] == "Example greeting"
+    assert data["greeting_confirmed"] is True
+    assert data["resume_id"] == item.resume_id
+    assert data["image_ids"] == [12]
+    assert data["last_apply_status"] == ITEM_STATUS_FAILED
+    assert data["last_failure_category"] == FAILURE_UNCONFIRMED
+
+    assert client.post(path).json() == data
+    db_session.expire_all()
+    assert record.status == ITEM_STATUS_FAILED
+    assert record.failure_category == FAILURE_UNCONFIRMED
+    assert record.failure_detail == "人工核对未送达，已退回待投递"
+    assert older.status == deleted.status == ITEM_STATUS_SUCCESS
+    assert (task.succeeded, task.failed, task.processed) == (0, 3, 3)
+    assert job.status == JOB_STATUS_OPEN
+    assert track.deleted_at is not None
+
+
+@pytest.mark.parametrize("status", [QUEUE_STATUS_FAILED, QUEUE_STATUS_SKIPPED])
+def test_retry_other_states_leaves_successful_history_alone(db_session, status):
+    item, job, task, record, track = _queue_with_success(db_session, status=status)
+
+    result = apply_service.requeue_queue_item(db_session, item.id)
+
+    assert result.status == QUEUE_STATUS_PENDING
+    assert record.status == ITEM_STATUS_SUCCESS
+    assert (task.succeeded, task.failed) == (1, 2)
+    assert job.status == JOB_STATUS_APPLIED
+    assert track.deleted_at is None
+
+
+@pytest.mark.parametrize("progress", ["interview", "confirmed_event", "manual_track"])
+def test_requeue_preserves_progress(db_session, progress):
+    track_status = STATUS_INTERVIEW if progress == "interview" else STATUS_APPLIED
+    item, _, _, record, track = _queue_with_success(db_session, track_status=track_status)
+    if progress == "confirmed_event":
+        db_session.add(
+            ApplicationTrackEvent(track_id=track.id, to_status=STATUS_INTERVIEW, user_confirmed=True)
+        )
+    if progress == "manual_track":
+        track.source = SOURCE_MANUAL
+    db_session.commit()
+
+    apply_service.requeue_queue_item(db_session, item.id, reason="  Checked the site  ")
+
+    assert track.deleted_at is None
+    assert track.status == track_status
+    assert record.failure_detail == "Checked the site"
+
+
+def test_missing_queue_item_returns_404(client):
+    assert client.post("/api/apply/queue/999999/requeue").status_code == 404
+
+
+def test_success_after_requeue_restores_original_track(db_session):
+    job = Job(title="Platform engineer", company="Example Company", status=JOB_STATUS_APPLIED)
+    db_session.add(job)
+    db_session.flush()
+    item = ApplyQueueItem(job_id=job.id, status=QUEUE_STATUS_DONE)
+    db_session.add(item)
+    target = {"company": job.company, "title": job.title, "job_id": job.id}
+    tracker.record_applied(db_session, **target, applied_on="2026-09-17")
+    db_session.commit()
+    (track,) = tracker.list_tracks(db_session)
+
+    result = apply_service.requeue_queue_item(db_session, item.id)
+    assert result.status == QUEUE_STATUS_PENDING
+    assert track.deleted_at is not None
+    assert tracker.list_tracks(db_session) == []
+
+    tracker.record_applied(
+        db_session, **target, applied_on="2026-09-19", source=SOURCE_MANUAL, user_confirmed=True
+    )
+    db_session.commit()
+
+    (restored,) = tracker.list_tracks(db_session)
+    assert restored.id == track.id
+    assert restored.deleted_at is None
+    assert restored.applied_at == "2026-09-19"
+    assert restored.status == STATUS_APPLIED
+    assert restored.source == SOURCE_MANUAL
+    event = (
+        db_session.query(ApplicationTrackEvent)
+        .filter_by(track_id=track.id, status_date=restored.applied_at)
+        .one()
+    )
+    assert (event.from_status, event.to_status, event.user_confirmed) == ("", STATUS_APPLIED, True)
+
+
+def test_source_and_latest_active_score_in_queue_outlets(db_session, client):
+    item, job, task, _, _ = _queue_with_success(db_session, status=QUEUE_STATUS_PENDING)
+    now = utcnow()
+    job.source_url = "https://example.com/jobs/platform"
+    db_session.add_all(
+        [
+            CandidateJob(imported_job_id=job.id, score_total=60, scored_at=now),
+            CandidateJob(imported_job_id=job.id, score_total=105, scored_at=now),
+            CandidateJob(imported_job_id=job.id, score_total=20, scored_at=now - timedelta(days=1)),
+            CandidateJob(imported_job_id=job.id, score_total=None, scored_at=now),
+            CandidateJob(imported_job_id=job.id, score_total=10, scored_at=now, deleted_at=now),
+            ApplyTaskItem(job_id=job.id, task_id=task.id, status=ITEM_STATUS_RUNNING, started_at=now),
+        ]
+    )
+    db_session.commit()
+
+    listing = client.get("/api/apply/queue")
+    assert listing.status_code == 200
+    row = listing.json()["items"][0]
+    assert row["source_url"] == job.source_url
+    assert row["candidate_score"] == 100
+    assert row["last_apply_status"] == ITEM_STATUS_RUNNING
+    assert row["last_apply_at"] is None
+    single = apply_service.requeue_queue_item(db_session, item.id)
+    assert single.source_url == job.source_url
+    assert single.candidate_score == 100

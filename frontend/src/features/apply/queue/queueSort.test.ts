@@ -66,6 +66,19 @@ describe("sortQueueItems：默认口径与稳定排序", () => {
     expect(sorted.map((row) => row.id)).toEqual([2, 3, 1]);
   });
 
+  it("uses the collection score only when the match score is missing", () => {
+    const sorted = sortQueueItems(
+      [
+        { ...item(1, 0), candidate_score: 99 },
+        { ...item(2, null), candidate_score: 75 },
+        item(3, 30),
+        item(4, null),
+      ],
+      "score",
+    );
+    expect(sorted.map((row) => row.id)).toEqual([2, 3, 1, 4]);
+  });
+
   it("同分之间保持原顺序（稳定排序，表格不会自己跳）", () => {
     const sorted = sortQueueItems([item(1, 70), item(2, 90), item(3, 70)], "score");
     expect(sorted.map((row) => row.id)).toEqual([2, 1, 3]);

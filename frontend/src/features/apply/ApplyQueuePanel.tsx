@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-/**
- * 投递队列：逐条确认准入、编辑招呼语与简历，然后显式开始投递。
- *
- * 准入提示直接读后端返回的 `admission` / `requires_confirm`（不在这里重判一次）：
- * - `block`（真实缺口）显示为「不投」并说明原因；
- * - `needs_confirm`（证据不足 / 待确认）提示需要用户确认；
- * - 未分析的岗位以「未分析」呈现。
- *
- * #14 之后本文件只做**编排**：说明收进 `ApplyQueueGuide`、吸底条是 `ApplyQueueStartBar`、
- * 体检抽屉是 `ApplyQueuePreflightDrawer`、详情是 `ApplyQueueDetailDrawer`、批量套话术是
- * `BatchGreetingTemplateModal`。面板自己保留的只有状态、请求与"哪些条目可投"的判定。
- */
-import { DeleteOutlined, EditOutlined, EyeOutlined, SearchOutlined } from "@ant-design/icons";
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  SearchOutlined,
+  UndoOutlined,
+} from "@ant-design/icons";
 import { App, Alert, Button, Modal, Space, Typography } from "antd";
 import PageSkeleton from "../../components/common/PageSkeleton";
 import EmptyState from "../../components/common/EmptyState";
@@ -30,6 +25,9 @@ import { QueueFilterBar } from "./queue/QueueFilterBar";
 import { UNANALYZED_FILTER, type AdmissionFilterValue } from "./queue/filterOptions";
 import { QueueItemEditor } from "./queue/QueueItemEditor";
 import { QueueTable } from "./queue/QueueTable";
+import { QueueStatusStrip } from "./queue/QueueStatusStrip";
+import { needsQueueGreeting } from "./queue/queueSort";
+import { copyText } from "../../utils/clipboard";
 // 二开（2026-11-10）：批量生成招呼语的 runner（勾选后一键生成，未确认落库）。
 import {
   startGreetingBatch,
@@ -76,6 +74,11 @@ export default function ApplyQueuePanel({
   const [editing, setEditing] = useState<ApplyQueueItem | null>(null);
   const [detail, setDetail] = useState<ApplyQueueItem | null>(null);
   const [statusFilter, setStatusFilter] = useState<QueueStatus | undefined>(undefined);
+  const [greetingOnly, setGreetingOnly] = useState(false);
+  const changeStatus = (status: QueueStatus | undefined, onlyGreetings = false) => {
+    setStatusFilter(status);
+    setGreetingOnly(onlyGreetings);
+  };
   const [admissionFilter, setAdmissionFilter] = useState<AdmissionFilterValue | undefined>(
     undefined,
   );
@@ -132,6 +135,7 @@ export default function ApplyQueuePanel({
     () =>
       items.filter((item) => {
         if (statusFilter && item.status !== statusFilter) return false;
+        if (greetingOnly && !needsQueueGreeting(item)) return false;
         if (favoriteOnly && !item.favorite) return false;
         if (admissionFilter) {
           if (admissionFilter === UNANALYZED_FILTER) return item.admission === null;
@@ -139,9 +143,10 @@ export default function ApplyQueuePanel({
         }
         return true;
       }),
-    [items, statusFilter, admissionFilter, favoriteOnly],
+    [items, statusFilter, greetingOnly, admissionFilter, favoriteOnly],
   );
-  const filterActive = statusFilter !== undefined || admissionFilter !== undefined || favoriteOnly;
+  const filterActive =
+    statusFilter !== undefined || greetingOnly || admissionFilter !== undefined || favoriteOnly;
   // 「全选队列」= 勾选当前筛选结果里**全部可投**的条目（跨页生效），可选范围与表格
   // 勾选框的非禁用条件（getCheckboxProps）保持一致。
   const selectableIds = useMemo(
@@ -169,6 +174,7 @@ export default function ApplyQueuePanel({
     confirmOpen,
     setConfirmOpen,
     remove,
+    requeue,
     removeSelected,
     removeUnsupported,
     openPreflight,
@@ -186,11 +192,16 @@ export default function ApplyQueuePanel({
     onStarted,
   });
 
-  /**
-   * 行操作的唯一清单：右键菜单与「···」下拉都从这里取，避免两处慢慢长歪。
-   * 「移出队列」走 Modal.confirm——由 `useRowActionMenu` / `useRowActionRunner` 统一加二次确认，
-   * 这里只声明 `confirm` + `confirmBody`，不自己调 `modal.confirm`。
-   */
+  const copyGreeting = async (record: ApplyQueueItem) => {
+    if (!record.greeting.trim()) {
+      message.info(t("applyQueue.toast.noGreeting"));
+    } else if (await copyText(record.greeting)) {
+      message.success(t("applyQueue.toast.greetingCopied"));
+    } else {
+      message.error(t("applyQueue.toast.greetingCopyFailed"));
+    }
+  };
+
   const rowMenuItems = (record: ApplyQueueItem): RowMenuItem[] => [
     {
       key: "detail",
@@ -204,6 +215,29 @@ export default function ApplyQueuePanel({
       icon: <EditOutlined />,
       onClick: () => setEditing(record),
     },
+    ...(record.greeting.trim()
+      ? [
+          {
+            key: "copyGreeting",
+            label: t("applyQueue.action.copyGreeting"),
+            icon: <CopyOutlined />,
+            onClick: () => copyGreeting(record),
+          },
+        ]
+      : []),
+    ...(record.status !== "pending"
+      ? [
+          {
+            key: "requeue",
+            label: t("applyQueue.action.requeue"),
+            icon: <UndoOutlined />,
+            confirm: t("applyQueue.confirm.requeueTitle"),
+            confirmBody: t("applyQueue.confirm.requeueBody"),
+            confirmOkText: t("applyQueue.confirm.requeueAction"),
+            onClick: () => requeue(record),
+          },
+        ]
+      : []),
     {
       // I-22：从队列直接去调研这家公司（只预填，不自动提交，避免一进来就计费）。
       key: "research",
@@ -259,9 +293,15 @@ export default function ApplyQueuePanel({
         />
       )}
 
+      <QueueStatusStrip
+        items={items}
+        statusFilter={statusFilter}
+        greetingOnly={greetingOnly}
+        onChange={changeStatus}
+      />
       <QueueFilterBar
         statusFilter={statusFilter}
-        onStatusChange={setStatusFilter}
+        onStatusChange={changeStatus}
         admissionFilter={admissionFilter}
         onAdmissionChange={setAdmissionFilter}
         favoriteOnly={favoriteOnly}
@@ -318,6 +358,7 @@ export default function ApplyQueuePanel({
           setEditing={setEditing}
           rowMenuItems={rowMenuItems}
           onInspect={setInspecting}
+          onCopyGreeting={copyGreeting}
         />
       )}
 
