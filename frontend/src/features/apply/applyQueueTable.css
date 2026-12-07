@@ -73,8 +73,8 @@
 }
 
 .apply-queue-status-strip .apply-queue-bucket.is-active {
-  border-color: var(--rf-accent);
-  color: var(--rf-accent);
+  border-color: var(--rf-brand);
+  color: var(--rf-brand);
   font-weight: 600;
 }
 
