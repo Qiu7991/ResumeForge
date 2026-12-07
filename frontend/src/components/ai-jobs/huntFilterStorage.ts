@@ -36,8 +36,8 @@ export const HUNT_STORAGE_KEYS = {
   autoScore: `${PREFIX}.autoScore`,
 };
 
-/** 翻页数上限：与表单里的「最多 N 页」选项保持一致（1/2/3/4）。 */
-export const MAX_PAGES_LIMT = 4;
+/** 翻页数上限与采集接口、表单的最大选项一致。 */
+export const MAX_PAGES_LIMT = 10;
 
 /** 关键词：去空、去重、保序；全空则回退出厂默认（别让用户面对一个空搜索框）。 */
 export function normalizeKeywords(raw: unknown): string[] {

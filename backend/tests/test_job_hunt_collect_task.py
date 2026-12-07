@@ -169,6 +169,18 @@ def test_snapshot_has_no_event_objects():
     assert isinstance(snapshot["stub_count"], int)
 
 
+def test_snapshot_exposes_candidate_ids_as_a_copy():
+    task = CollectTask(task_id="t8", site_key="boss", candidate_ids=[11, 24])
+
+    snapshot = task.snapshot()
+    ids = snapshot["candidate_ids"]
+    assert isinstance(ids, list)
+    assert ids == [11, 24]
+    assert snapshot["candidate_count"] == len(ids)
+    ids.append(35)
+    assert task.candidate_ids == [11, 24]
+
+
 def test_full_result_includes_stubs():
     task = CollectTask(task_id="t9", site_key="boss", status=TASK_COMPLETED)
     task.stubs = [{"title": "A"}]

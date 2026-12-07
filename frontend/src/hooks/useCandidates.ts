@@ -32,7 +32,15 @@ function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function useCandidates(sort: CandidateJobSort = "created_desc") {
+interface CandidatesOptions {
+  fetchList?: boolean;
+  onScoreFinished?: () => void;
+}
+
+export function useCandidates(
+  sort: CandidateJobSort = "created_desc",
+  { fetchList = true, onScoreFinished }: CandidatesOptions = {},
+) {
   const [state, setState] = useState<CandidatesState>({
     data: [],
     loading: false,
@@ -42,6 +50,7 @@ export function useCandidates(sort: CandidateJobSort = "created_desc") {
   const timer = useRef<number | null>(null);
 
   const refresh = useCallback(async (): Promise<CandidateJob[]> => {
+    if (!fetchList) return [];
     setState((prev) => ({ ...prev, loading: true, error: "" }));
     try {
       const rows = await listCandidateJobs({ status: "pending", sort });
@@ -51,7 +60,7 @@ export function useCandidates(sort: CandidateJobSort = "created_desc") {
       setState((prev) => ({ ...prev, loading: false, error: toMessage(error) }));
       return [];
     }
-  }, [sort]);
+  }, [fetchList, sort]);
 
   const stopPolling = useCallback(() => {
     if (timer.current !== null) {
@@ -61,17 +70,20 @@ export function useCandidates(sort: CandidateJobSort = "created_desc") {
   }, []);
 
   const pollScoreTask = useCallback(async () => {
+    const activeTimer = timer.current;
     try {
       const task = await getCandidateScoreTask();
+      if (activeTimer === null || timer.current !== activeTimer) return;
       setState((prev) => ({ ...prev, scoreTask: task }));
       if (task.running) return;
       // 任务收敛：停轮询并重拉一次列表——分数是这一轮才写进去的。
       stopPolling();
+      onScoreFinished?.();
       await refresh();
     } catch {
       // 轮询失败不该让页面报错：下一次 tick 再试，或由用户手动刷新。
     }
-  }, [refresh, stopPolling]);
+  }, [onScoreFinished, refresh, stopPolling]);
 
   /** 开始轮询评分任务（采集后自动评分，或用户手动点评分时调用）。 */
   const watchScoreTask = useCallback(() => {

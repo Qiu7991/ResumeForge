@@ -138,6 +138,7 @@ export interface CollectTaskSnapshot {
   stage?: CollectTaskStage;
   /** 落进备选岗位暂存区的条数（评分与导入都以这些候选为准）。 */
   candidate_count?: number;
+  candidate_ids?: number[];
   /** 与正式岗位/暂存区重复而跳过的条数。 */
   duplicates?: number;
   /** 用户选了但没能生效的筛选项（快照里认不出的标签），界面要如实显示。 */

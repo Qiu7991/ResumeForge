@@ -12,6 +12,7 @@ import { LinkOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Space, Table, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { bulkDeleteCandidateJobs, listCandidateJobs } from "../../api/candidateJob";
 import EmptyState from "../../components/common/EmptyState";
 import PageSkeleton from "../../components/common/PageSkeleton";
@@ -115,12 +116,20 @@ export default function CollectImportedPanel({ taskId, disabled = false, refresh
       title: t("collectResult.column.source"),
       dataIndex: "source_url",
       width: 90,
-      render: (value: string) =>
-        value && (
-          <Typography.Link href={value} target="_blank" rel="noopener noreferrer">
-            <LinkOutlined /> {t("collectResult.action.openSource")}
-          </Typography.Link>
-        ),
+      render: (value: string, row) => (
+        <Space size={4} wrap>
+          {value && (
+            <Typography.Link href={value} target="_blank" rel="noopener noreferrer">
+              <LinkOutlined /> {t("collectResult.action.openSource")}
+            </Typography.Link>
+          )}
+          {!row.imported_job_missing && !!row.imported_job_id && (
+            <Link to={`/jobs?job_id=${row.imported_job_id}`}>
+              {t("collectResult.imported.openJob")}
+            </Link>
+          )}
+        </Space>
+      ),
     },
   ];
 

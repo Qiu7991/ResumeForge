@@ -9,6 +9,8 @@ interface Props {
   view: View;
   onViewChange: (view: View) => void;
   taskId: number | null;
+  hideTitle?: boolean;
+  currentRunCount?: number;
   onlyCurrentTask: boolean;
   onOnlyCurrentTaskChange: (checked: boolean) => void;
 }
@@ -17,15 +19,20 @@ export default function CollectResultHeader({
   view,
   onViewChange,
   taskId,
+  hideTitle = false,
+  currentRunCount = 0,
   onlyCurrentTask,
   onOnlyCurrentTaskChange,
 }: Props) {
   useLocale();
-  const currentTaskLabel = t("collectResult.filter.currentTaskOnly");
+  const currentTaskLabel =
+    taskId === null
+      ? t("collectResult.filter.currentRunCount", { count: currentRunCount })
+      : t("collectResult.filter.currentTaskOnly");
   const hint = onlyCurrentTask ? "collectResult.hintCurrentTask" : "collectResult.hint";
   return (
     <Space size={8} wrap>
-      <Typography.Text strong>{t("collectResult.title")}</Typography.Text>
+      {!hideTitle && <Typography.Text strong>{t("collectResult.title")}</Typography.Text>}
       <Segmented<View>
         size="small"
         value={view}
@@ -35,7 +42,7 @@ export default function CollectResultHeader({
           { label: t("collectResult.view.imported"), value: "imported" },
         ]}
       />
-      {view === "pending" && taskId !== null && (
+      {view === "pending" && (taskId !== null || currentRunCount > 0) && (
         <Space size={4}>
           <Switch
             size="small"

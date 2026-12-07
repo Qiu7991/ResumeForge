@@ -109,6 +109,7 @@ describe("normalizeCity", () => {
 describe("normalizeMaxPages", () => {
   it("夹到 1..上限之间", () => {
     expect(normalizeMaxPages(3)).toBe(3);
+    expect(normalizeMaxPages(10)).toBe(10);
     expect(normalizeMaxPages(0)).toBe(1);
     expect(normalizeMaxPages(999)).toBe(MAX_PAGES_LIMT);
   });

@@ -119,6 +119,7 @@ class CollectTask:
             # 采集之后的阶段进度（见字段注释）。
             "stage": self.stage,
             "candidate_count": len(self.candidate_ids),
+            "candidate_ids": list(self.candidate_ids),
             "duplicates": self.duplicates,
             "unapplied_filters": list(self.unapplied_filters),
             "tag_filtered": self.tag_filtered,
