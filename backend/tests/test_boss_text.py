@@ -5,6 +5,7 @@
 描述里夹着的 ``boss`` / ``kanzhun`` / ``直聘``、以及被换成康熙部首的常用字。真实数据是最强的
 回归样本，所以这里直接照搬，而不是自己编一份"看起来像"的文本。
 """
+
 import pytest
 from app.services.sites.boss_text import (
     looks_like_salary,
@@ -166,8 +167,9 @@ def test_does_not_split_when_the_whole_jd_is_requirements():
 
 def test_splits_on_bracketed_heading():
     """真实用例：标题写成 ``【任职要求】``。"""
-    text = "1. 负责公司核心产品的前后端架构设计、开发与维护。2. 需求评审，输出技术方案并落地。" * 3 + (
-        "【任职要求】基本条件：1. 计算机或相关专业。"
+    text = (
+        "1. 负责公司核心产品的前后端架构设计、开发与维护。2. 需求评审，输出技术方案并落地。" * 3
+        + ("【任职要求】基本条件：1. 计算机或相关专业。")
     )
     description, requirements = split_job_sections(text)
 
@@ -243,6 +245,88 @@ def test_splits_three_sections_including_additional():
     # 三段互不串味：福利既不在描述里、也不在要求里。
     assert "免费三餐" not in sections.description
     assert "免费三餐" not in sections.requirements
+
+
+def test_splits_numbered_headings_without_losing_title_prefixes():
+    description = "负责样例服务的研发。\n一、岗位职责\n1. 实现数据校验。"
+    requirements = "二、任职要求\n1. 熟悉单元测试。"
+    additional = "三、岗位福利待遇：\n1、上班时间：弹性安排。\n2、提供学习资料。"
+
+    sections = split_job_fields("\n".join((description, requirements, additional)))
+
+    assert (sections.description, sections.requirements, sections.additional) == (
+        description,
+        requirements,
+        additional,
+    )
+
+
+@pytest.mark.parametrize(
+    ("requirements_heading", "additional_heading"),
+    [
+        ("2. 任职要求", "（三）薪酬福利"),
+        ("2. 职位任职要求", "【员工福利】"),
+        ("（二）【任职要求】", "（三）公司福利待遇"),
+        ("二．任职要求", "(3) 职位福利"),
+        ("二 任职要求", "3．岗位福利"),
+        ("2、任职要求", "公司福利"),
+    ],
+)
+def test_splits_heading_prefix_variants(requirements_heading, additional_heading):
+    description = "1、岗位职责\n校验数据。"
+    requirements = f"{requirements_heading}\n熟悉测试。"
+    additional = f"{additional_heading}\n提供学习资料。"
+
+    sections = split_job_fields("\n".join((description, requirements, additional)))
+
+    assert (sections.description, sections.requirements, sections.additional) == (
+        description,
+        requirements,
+        additional,
+    )
+
+
+def test_splits_numbered_heading_after_a_sentence_boundary():
+    description = "岗位职责：校验数据。"
+    requirements = "2. 职位任职要求：熟悉测试。"
+    additional = "（三）【员工福利】提供学习资料。"
+
+    sections = split_job_fields(description + requirements + additional)
+
+    assert (sections.description, sections.requirements, sections.additional) == (
+        description,
+        requirements,
+        additional,
+    )
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "1. 熟悉岗位要求中的核心技术并独立交付。",
+        "1. 岗位要求中的核心技术需要定期复盘。",
+        "1、为符合岗位要求：请先阅读操作说明。",
+        "一、职位任职要求中的核心技术需要定期复盘。",
+    ],
+)
+def test_numbered_body_items_are_not_headings(item):
+    description = f"岗位职责\n{item}\n定期整理项目文档。"
+
+    assert split_job_sections(description) == (description, "")
+
+
+@pytest.mark.parametrize("requirements", ["", "二、任职要求\n熟悉测试。"])
+def test_two_field_split_keeps_all_additional_text(requirements):
+    description = "一、岗位职责\n校验数据。"
+    additional = "岗位福利待遇：\n提供学习资料。"
+    text = "\n".join(section for section in (description, requirements, additional) if section)
+
+    if requirements:
+        expected = (description, f"{requirements}\n{additional}")
+    else:
+        expected = (f"{description}\n{additional}", "")
+
+    assert split_job_sections(text) == expected
 
 
 def test_additional_section_after_requirements_without_description_heading():

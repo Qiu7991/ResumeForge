@@ -10,7 +10,7 @@
 结构上两者要的东西是一样的（同一个适配器解析、同一条限速），所以这里复用解析与限速
 常量，只是把读写目标换成 ``CandidateJob``。候选的 JD 分三段存（description /
 requirements / additional_info），详情页解析出来是完整正文，按小标题再切一次放进
-职责与要求两列——与投递台采集时的落库口径一致。
+职责、要求与其他信息三列——与投递台采集时的落库口径一致。
 """
 
 from __future__ import annotations
@@ -56,19 +56,19 @@ class CandidateJdReport:
 def _split_like_collector(text: str) -> tuple[str, str, str]:
     """把详情页正文按小标题切成「职责 / 要求 / 其他」。
 
-    与投递台采集落库时的口径一致（``services/sites/boss_text.split_job_sections``）。
+    与投递台采集落库时的口径一致（``services/sites/boss_text.split_job_fields``）。
     切不出来时整段留在职责里——宁可全进 description，也不要让正文消失。
     """
     # 用**绝对导入**：本模块在 ``app/services/job_hunt/``，相对层级容易数错
     # （``...`` 会落到 ``app.sites`` 不存在、``....`` 又越出顶层包）。
     # 这里的导入是函数内延迟的，不会把 services.sites 拖进模块加载期。
-    from app.services.sites.boss_text import split_job_sections
+    from app.services.sites.boss_text import split_job_fields
 
     try:
-        description, requirements = split_job_sections(text)
+        sections = split_job_fields(text)
     except Exception:  # noqa: BLE001 — 切分是增强，失败不该丢正文
         return text, "", ""
-    return description or text, requirements, ""
+    return sections.description or text, sections.requirements, sections.additional
 
 
 def backfill_candidate_jd(
@@ -166,9 +166,7 @@ def backfill_candidate_jd(
         except JobParseError as exc:
             report.errors.append(f"备选岗位 {candidate_id} 解析失败：{exc.detail}")
         except Exception as exc:  # noqa: BLE001 — 单条失败不中断整批
-            report.errors.append(
-                f"备选岗位 {candidate_id} 抓取失败：{type(exc).__name__}: {exc}"
-            )
+            report.errors.append(f"备选岗位 {candidate_id} 抓取失败：{type(exc).__name__}: {exc}")
 
         # 进度回调放在限速之前：用户看到的是"这条处理完了"，而不是"下一条开始前"。
         # 回调是展示层，出任何异常都不该拖垮补抓。

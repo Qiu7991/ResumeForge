@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """备选岗位 JD 补抓：写候选表（不是 Job 表）、按候选判空、切段落库。"""
+
 from __future__ import annotations
 
 from app.models.material import CANDIDATE_JOB_PENDING, CandidateJob
@@ -34,10 +35,19 @@ def test_fills_candidate_description(db_session):
     """
     row = _candidate(db_session, title="AI 工程师", url="u1")
     adapter = FakeAdapter(
-        {"u1": JobDetail(title="AI 工程师", description="岗位职责：负责 AI 开发。", salary_decoded="10-15K", salary_decoded_ok=True)}
+        {
+            "u1": JobDetail(
+                title="AI 工程师",
+                description="岗位职责：负责 AI 开发。",
+                salary_decoded="10-15K",
+                salary_decoded_ok=True,
+            )
+        }
     )
 
-    report = backfill_candidate_jd(db_session, [row.id], fetch=lambda url: url, adapter=adapter, interval=0)
+    report = backfill_candidate_jd(
+        db_session, [row.id], fetch=lambda url: url, adapter=adapter, interval=0
+    )
 
     assert report.attempted == 1
     assert report.filled == 1
@@ -94,19 +104,42 @@ def test_splits_description_and_requirements(db_session):
     assert (row.requirements or "") + row.description
 
 
+def test_splits_numbered_jd_into_all_candidate_fields(db_session):
+    row = _candidate(db_session, title="切分测试", url="u-numbered")
+    description = "一、岗位职责\n1. 校验数据。"
+    requirements = "二、任职要求\n1. 熟悉测试。"
+    additional = "三、岗位福利待遇：\n1、弹性工时。\n2、提供学习资料。"
+    text = "\n".join((description, requirements, additional))
+    adapter = FakeAdapter({row.source_url: JobDetail(description=text)})
+
+    report = backfill_candidate_jd(
+        db_session, [row.id], fetch=lambda url: url, adapter=adapter, interval=0
+    )
+
+    assert report.filled == 1
+    assert report.errors == []
+    db_session.refresh(row)
+    assert (row.description, row.requirements, row.additional_info) == (
+        description,
+        requirements,
+        additional,
+    )
+
+
 def test_reports_progress_per_candidate(db_session):
     """每处理完一条就要回调一次进度。
 
     补 JD 是限速的（每条 1.5s），15 条要 20 多秒。没有进度回调，界面上只能干等，
     看不出是在跑还是卡住了——那正是「进度显示不明显」的一部分。
     """
-    rows = [
-        _candidate(db_session, title=f"岗位{i}", url=f"u{i}") for i in range(3)
-    ]
+    rows = [_candidate(db_session, title=f"岗位{i}", url=f"u{i}") for i in range(3)]
     adapter = FakeAdapter(
         {
             f"u{i}": JobDetail(
-                title=f"岗位{i}", description=f"职责 {i}。", salary_decoded="8-12K", salary_decoded_ok=True
+                title=f"岗位{i}",
+                description=f"职责 {i}。",
+                salary_decoded="8-12K",
+                salary_decoded_ok=True,
             )
             for i in range(3)
         }
@@ -138,7 +171,11 @@ def test_progress_counts_already_filled_candidates(db_session):
         [has_jd.id, empty.id],
         fetch=lambda url: url,
         adapter=FakeAdapter(
-            {"b": JobDetail(title="空的", description="新正文", salary_decoded="", salary_decoded_ok=False)}
+            {
+                "b": JobDetail(
+                    title="空的", description="新正文", salary_decoded="", salary_decoded_ok=False
+                )
+            }
         ),
         interval=0,
         on_progress=lambda done, total: seen.append((done, total)),
