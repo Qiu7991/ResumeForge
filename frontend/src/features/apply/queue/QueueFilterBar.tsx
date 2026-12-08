@@ -267,10 +267,7 @@ export function QueueFilterBar({
                   onChange={onOverwriteGreetingsChange}
                   aria-label={t("applyQueue.action.batchGreetingOverwrite")}
                 />
-                <Typography.Text
-                  type="secondary"
-                  style={{ fontSize: 12, whiteSpace: "nowrap" }}
-                >
+                <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
                   {t("applyQueue.action.batchGreetingOverwrite")}
                 </Typography.Text>
               </Space>

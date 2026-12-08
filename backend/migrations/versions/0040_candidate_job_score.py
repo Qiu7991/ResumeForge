@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""0039：备选岗位（candidate_job）增加语义评分五列。
+"""0040：备选岗位（candidate_job）增加语义评分五列。
 
 编号说明：本文件最早叫 ``0003``，合并上游 2.1.0 后改号 ``0019``，合并上游 2.3.1 后改号成
-``0024``；合并上游 2.4.0 后上游迁移已顺延到 0037，所以再次改号成 ``0039``、接在
-``0038_fork_apply_greeting_plan_aijob`` 之后。
+``0024``；合并上游 2.4.0 后改为 ``0039``，合并上游 2.5.0 后顺延为 ``0040``，接在
+``0039_fork_apply_greeting_plan_aijob`` 之后。
 
 链路背景（2026-11-11）：用户要求「采集评分后，我再决定导入」。原来的链路是
 采集 → 用户勾选 → 导入正式岗位 → 才能评分（评分端点第一行就是 ``db.get(Job, job_id)``），
@@ -21,8 +21,8 @@
 **升级安全 / 幂等**：列已存在跳过；重复执行不报错。
 **可逆**：downgrade 只删本迁移新增的五列。
 
-Revision ID: 0039_candidate_job_score
-Revises: 0038_fork_apply_greeting_plan_aijob
+Revision ID: 0040_candidate_job_score
+Revises: 0039_fork_apply_greeting_plan_aijob
 Create Date: 2026-11-11
 """
 
@@ -31,8 +31,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0039_candidate_job_score"
-down_revision: str | Sequence[str] | None = "0038_fork_apply_greeting_plan_aijob"
+revision: str = "0040_candidate_job_score"
+down_revision: str | Sequence[str] | None = "0039_fork_apply_greeting_plan_aijob"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

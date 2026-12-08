@@ -8,10 +8,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import and_, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, func, or_
+from sqlalchemy.orm import Query, Session
 
 from ..models.external_resume import ExternalResume
 from ..models.job import Job
@@ -74,6 +76,49 @@ def _sort_order_by(sort: ExternalResumeSortKey, order: ExternalResumeSortOrder) 
     )
 
 
+def _base_query(db: Session) -> Query:
+    """列表/组级分页共用的起点：岗位外连接 + 只看未删除的外部简历。
+
+    岗位外连接带 `trash.live_only(Job)`：岗位进了回收站之后它不再贡献标题与公司，
+    但名下的简历仍然出现在列表里（`Job.id` 唯一，外连接不会把行乘开）。
+    """
+    return (
+        db.query(ExternalResume)
+        .outerjoin(Job, and_(ExternalResume.job_id == Job.id, trash.live_only(Job)))
+        .filter(trash.live_only(ExternalResume))
+    )
+
+
+def _apply_filters(
+    query: Query,
+    *,
+    keyword: str = "",
+    job_id: int | None = None,
+    include_general: bool = False,
+) -> Query:
+    """岗位 + 关键词过滤（组级分页与按文件分页必须同一口径，否则两种模式数不一样）。"""
+    if job_id is not None:
+        if include_general:
+            query = query.filter(
+                or_(ExternalResume.job_id == job_id, ExternalResume.job_id.is_(None))
+            )
+        else:
+            query = query.filter(ExternalResume.job_id == job_id)
+    cleaned = (keyword or "").strip()
+    if cleaned:
+        # Preserve existing LIKE semantics: percent and underscore remain wildcards.
+        pattern = f"%{cleaned}%"
+        query = query.filter(
+            or_(
+                ExternalResume.name.like(pattern),
+                ExternalResume.text.like(pattern),
+                Job.title.like(pattern),
+                Job.company.like(pattern),
+            )
+        )
+    return query
+
+
 def list_external_resumes(
     db: Session,
     *,
@@ -96,31 +141,10 @@ def list_external_resumes(
     ``sort`` / ``order``（T09）：服务端排序，**必须下推 SQL**——列表只取当页
     （默认 20 条），在前端排只能排到当前页，翻页就会看到"排好的顺序又乱了"。
     默认值与改造前逐字一致（``created_at desc, id desc``），既有调用方不用改。
+
+    按文件分页（``?group=file``，默认）的路径；组级分页见 :func:`list_external_resume_units`。
     """
-    query = (
-        db.query(ExternalResume)
-        .outerjoin(Job, and_(ExternalResume.job_id == Job.id, trash.live_only(Job)))
-        .filter(trash.live_only(ExternalResume))
-    )
-    if job_id is not None:
-        if include_general:
-            query = query.filter(
-                or_(ExternalResume.job_id == job_id, ExternalResume.job_id.is_(None))
-            )
-        else:
-            query = query.filter(ExternalResume.job_id == job_id)
-    cleaned = (keyword or "").strip()
-    if cleaned:
-        # Preserve existing LIKE semantics: percent and underscore remain wildcards.
-        pattern = f"%{cleaned}%"
-        query = query.filter(
-            or_(
-                ExternalResume.name.like(pattern),
-                ExternalResume.text.like(pattern),
-                Job.title.like(pattern),
-                Job.company.like(pattern),
-            )
-        )
+    query = _apply_filters(_base_query(db), keyword=keyword, job_id=job_id, include_general=include_general)
     total = query.count()
     rows = (
         query.order_by(*_sort_order_by(sort, order))
@@ -129,6 +153,202 @@ def list_external_resumes(
         .all()
     )
     return rows, total
+
+
+#: 组级分页的顶层键：有关联岗位 → 岗位 id（同岗位的文件合成一条）；没有岗位 → 该文件
+#: 自己的 id 取负（负值不会与 ``Job.id`` 的正值相撞，一条独立文件因此自成一条）。
+def _unit_key():
+    return case((ExternalResume.job_id.is_(None), -ExternalResume.id), else_=ExternalResume.job_id)
+
+
+@dataclass(frozen=True)
+class ExternalResumeUnit:
+    """组级分页的一条**顶层条目**：同岗位组或独立文件。
+
+    ``files`` 只含**当前筛选命中**的文件（搜索时组内只展现命中的那几份）；
+    ``total_count`` 才是该岗位全部有效文件的份数。
+    """
+
+    key: str
+    kind: Literal["group", "file"]
+    job_id: int | None
+    job_title: str
+    total_count: int
+    matched_count: int
+    latest_name: str
+    latest_updated_at: datetime | None
+    #: 组内已收藏份数（**全量口径**，不受 keyword 影响）；独立文件取自身（0 / 1）。
+    #: 组头收藏列是只读聚合徽标，靠它画"三态星"，不能从 `files` 里数——`files` 只是
+    #: 命中的那几份，搜索时数出来的是"命中的收藏数"，不是"这个岗位收了几份"。
+    favorite_count: int = 0
+    #: 组内最早上传时间（`min(created_at)`，同为全量口径）；独立文件取自身。
+    #: 组头「上传时间」列用它：组内最新时间是「最近更新」列的值，两列不能给同一个数。
+    earliest_created_at: datetime | None = None
+    files: list[ExternalResume] = field(default_factory=list)
+
+
+def list_external_resume_units(
+    db: Session,
+    *,
+    keyword: str = "",
+    job_id: int | None = None,
+    include_general: bool = False,
+    page: int = 1,
+    page_size: int = 20,
+    sort: ExternalResumeSortKey = DEFAULT_EXTERNAL_SORT_KEY,
+    order: ExternalResumeSortOrder = DEFAULT_EXTERNAL_SORT_ORDER,
+) -> tuple[list[ExternalResumeUnit], int, int]:
+    """组级分页（2026-12-04 #2）：先过滤，再按「组 + 独立文件」算顶层总数并分页。
+
+    返回 ``(当页条目, 顶层条目总数, 命中文件总数)``。三个数字**不能互相代用**：
+    分页器按顶层条目翻页，界面上的「共 N 份」是命中文件数。
+
+    为什么不是把全部文件发给浏览器分组：那样既拿不到服务端排序的稳定分页，
+    也会让一次搜索把上千行塞进内存；这里只在服务端做一次轻量聚合。
+
+    排序口径与组头展示对齐（手册 #2）：时间列用**组内该字段的最新可用值**，
+    岗位列用组名（`rf_pinyin`），文件名列用**组头摘要文件名**（即最近更新的那一份）。
+    """
+    unit = _unit_key()
+    filtered = _apply_filters(
+        _base_query(db), keyword=keyword, job_id=job_id, include_general=include_general
+    )
+    # ① 每条顶层条目的聚合：命中份数、组内最新的上传/更新时间、最大字数、组名。
+    agg = (
+        filtered.with_entities(
+            unit.label("unit"),
+            func.count(ExternalResume.id).label("matched"),
+            func.min(ExternalResume.id).label("min_id"),
+            func.max(ExternalResume.created_at).label("max_created"),
+            func.max(ExternalResume.updated_at).label("max_updated"),
+            func.max(ExternalResume.text_chars).label("max_chars"),
+            func.max(func.coalesce(Job.title, "")).label("job_title"),
+        )
+        .group_by(unit)
+        .subquery()
+    )
+    # ② 组头摘要文件 = 组内最近更新的那一份（时间相同按 id 倒序，保证稳定）。
+    ranked = (
+        filtered.with_entities(
+            unit.label("unit"),
+            ExternalResume.name.label("name"),
+            ExternalResume.updated_at.label("updated_at"),
+            func.row_number()
+            .over(
+                partition_by=unit,
+                order_by=[ExternalResume.updated_at.desc(), ExternalResume.id.desc()],
+            )
+            .label("rn"),
+        )
+        .subquery()
+    )
+    sort_columns = {
+        "name": ranked.c.name.collate("rf_pinyin"),
+        "job_title": agg.c.job_title.collate("rf_pinyin"),
+        "created_at": agg.c.max_created,
+        "updated_at": agg.c.max_updated,
+        "text_chars": agg.c.max_chars,
+    }
+    direction = sort_columns[sort].asc() if order == "asc" else sort_columns[sort].desc()
+    tie_break = agg.c.unit.asc() if order == "asc" else agg.c.unit.desc()
+    ordered = (
+        db.query(
+            agg.c.unit,
+            agg.c.matched,
+            agg.c.min_id,
+            agg.c.max_created,
+            agg.c.max_updated,
+            agg.c.job_title,
+            ranked.c.name.label("latest_name"),
+            ranked.c.updated_at.label("latest_updated_at"),
+        )
+        .join(ranked, and_(ranked.c.unit == agg.c.unit, ranked.c.rn == 1))
+        .order_by(direction, tie_break)
+    )
+    top_total = ordered.count()
+    rows = ordered.offset((page - 1) * page_size).limit(page_size).all()
+
+    # ③ 当页条目下的文件（组：该岗位命中的全部文件；独立文件：它自己）。
+    group_ids = [int(row.unit) for row in rows if int(row.unit) > 0]
+    single_ids = [int(row.min_id) for row in rows if int(row.unit) <= 0]
+    files: list[ExternalResume] = []
+    conditions = []
+    if group_ids:
+        conditions.append(ExternalResume.job_id.in_(group_ids))
+    if single_ids:
+        conditions.append(ExternalResume.id.in_(single_ids))
+    if conditions:
+        files = (
+            filtered.filter(or_(*conditions))
+            .order_by(ExternalResume.updated_at.desc(), ExternalResume.id.desc())
+            .all()
+        )
+    buckets: dict[tuple[str, int], list[ExternalResume]] = {}
+    # 岗位的**全量**统计（`job_id -> (份数, 收藏份数, 最早上传时间)`）：不过关键词、不看岗位
+    # 筛选——组头「N 份简历」「聚合星标」「上传时间」讲的是"这个岗位一共有几份 / 收了几份 /
+    # 最早什么时候传的"，一旦跟着关键词走，搜索时这三个数就会缩水成"本次命中的那一份"。
+    # 同时它也是"这个岗位算组还是算独立文件"的判据（≥2 份才出组头）。
+    job_stats: dict[int, tuple[int, int, datetime | None]] = {
+        int(job_id): (int(count), int(favorites or 0), earliest)
+        for job_id, count, favorites, earliest in db.query(
+            ExternalResume.job_id,
+            func.count(ExternalResume.id),
+            # `favorite` 非空布尔：`sum(case(...))` 在 SQLite / PostgreSQL 上都可用。
+            func.sum(case((ExternalResume.favorite.is_(True), 1), else_=0)),
+            func.min(ExternalResume.created_at),
+        )
+        .filter(trash.live_only(ExternalResume))
+        .group_by(ExternalResume.job_id)
+        .all()
+        if job_id is not None
+    }
+    for row in files:
+        # 只有真的成组（该岗位 ≥2 份有效文件）才按岗位归堆；单份岗位的文件仍是独立一条。
+        # `job_id` 可空（未关联岗位），先归一成 int 再查统计，避免把 `None` 传进 dict。
+        job_id_value = int(row.job_id) if row.job_id is not None else 0
+        is_group = bool(job_id_value) and int(job_stats.get(job_id_value, (0, 0, None))[0]) >= 2
+        bucket: tuple[str, int] = ("group", job_id_value) if is_group else ("file", int(row.id))
+        buckets.setdefault(bucket, []).append(row)
+    units: list[ExternalResumeUnit] = []
+    for row in rows:
+        job_pk = int(row.unit) if int(row.unit) > 0 else None
+        # 用「已收窄的岗位 id」而不是布尔量：`grouped` 是 bool，类型检查不会据它把
+        # `job_pk` 从 `int | None` 收窄成 `int`，下面 `job_stats[job_pk]` 就会被判成错误。
+        grouped_job_id = (
+            job_pk
+            if job_pk is not None and int(job_stats.get(job_pk, (0, 0, None))[0]) >= 2
+            else None
+        )
+        if grouped_job_id is not None:
+            key, kind, bucket = f"group:{grouped_job_id}", "group", ("group", grouped_job_id)
+        else:
+            key, kind, bucket = f"file:{int(row.min_id)}", "file", ("file", int(row.min_id))
+        unit_files = buckets.get(bucket, [])
+        if grouped_job_id is not None:
+            total_count, favorite_count, earliest_created_at = job_stats[grouped_job_id]
+        else:
+            # 独立文件就是它自己：份数 1、收藏看它自己、上传时间取它自己的。
+            own = unit_files[0] if unit_files else None
+            total_count = 1
+            favorite_count = 1 if own is not None and bool(own.favorite) else 0
+            earliest_created_at = own.created_at if own is not None else None
+        units.append(
+            ExternalResumeUnit(
+                key=key,
+                kind=kind,
+                job_id=job_pk,
+                job_title=str(row.job_title or ""),
+                total_count=total_count,
+                matched_count=int(row.matched),
+                latest_name=str(row.latest_name or ""),
+                latest_updated_at=row.latest_updated_at,
+                favorite_count=favorite_count,
+                earliest_created_at=earliest_created_at,
+                files=unit_files,
+            )
+        )
+    file_total = filtered.count()
+    return units, top_total, file_total
 
 
 def get_external_resume(db: Session, resume_id: int) -> ExternalResume | None:

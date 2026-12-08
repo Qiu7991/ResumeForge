@@ -26,6 +26,7 @@ from ..assistant_limits import (
 from ..assistant_run_trace import utcnow
 from ..assistant_tools import policy as tool_policy
 from ..assistant_tools import tool_definitions
+from ..assistant_tools.data_scope import get_enabled_scopes
 from ..llm.base import BaseLLMProvider
 from ..llm.tool_messages import assistant_tool_call_message
 from ..mcp import dispatch as mcp_dispatch
@@ -36,13 +37,19 @@ from ..settings_service import (
     resolve_assistant_relaxed_mode,
 )
 from .assistant_context_policy import compact_turn_context
-from .assistant_context_usage import connectors_text, conversation_text, turn_usage
+from .assistant_context_usage import connectors_text, conversation_after_compaction, turn_usage
 from .assistant_persistence import (
     finish_assistant_message,
     format_sse,
     update_message_context,
 )
-from .assistant_service import current_user_message_for_model, history_messages_for_model
+from .assistant_search_budget import (
+    budget_from_metadata,
+    effective_search_limit,
+    pause_with_summary,
+    record_budget,
+)
+from .assistant_service import current_user_message_parts, history_messages_for_model
 from .assistant_stream_budget import AssistantStreamBudget
 from .assistant_stream_finish import (
     finish_success as _finish_success,  # noqa: F401  (re-export：turns 与边界测试从本模块取)
@@ -50,6 +57,7 @@ from .assistant_stream_finish import (
 from .assistant_stream_run_state import MAX_REASONING_CONTEXT_CHARS as MAX_REASONING_CONTEXT_CHARS
 from .assistant_stream_run_state import StreamRun, _truncate_reasoning
 from .assistant_system_prompt import build_system_prompt_parts
+from .assistant_tool_budget import enforce_turn_tool_budget
 from .assistant_tool_exec import (
     begin_run_trace,
     close_run_trace,
@@ -116,10 +124,9 @@ def _open_stream_run(
 
 async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
     """下发 start 事件、装配 messages/上下文用量，再跑模型轮次与工具调用循环。"""
-    # patch 锚点：既有测试 monkeypatch 的是 assistant_stream_turns.truncate_tool_result，
-    # MAX_WEB_SEARCHES 的公开 import 路径也在那个模块；运行期从原模块取，直接绑定到本
-    # 模块会让注入静默失效（用例仍绿，但守的东西没了）。
-    from .assistant_stream_turns import MAX_WEB_SEARCHES, truncate_tool_result
+    # patch 锚点：既有测试 monkeypatch 的是 assistant_stream_turns.truncate_tool_result；
+    # 运行期从原模块取，直接绑定到本模块会让注入静默失效（用例仍绿，但守的东西没了）。
+    from .assistant_stream_turns import truncate_tool_result
 
     yield format_sse(
         {
@@ -136,7 +143,9 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
     # 历史与当前消息各算一次、两处复用：拼进 ``messages`` 的内容与「对话消息」桶
     # 计量的内容必须是同一份，否则面板上的数字和真正发出去的东西会对不上。
     history_messages = history_messages_for_model(run.history)
-    user_message = current_user_message_for_model(
+    # 需求 #5 A1：当前用户消息里混着技能提示词、显式上下文与附件——它们各自有桶，
+    # 「对话消息」桶只能算用户自己写的正文与引用，否则同一段字会被算两遍。
+    user_message, user_bare_text = current_user_message_parts(
         run.payload.content,
         run.attachments,
         run.model_context,
@@ -174,15 +183,19 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             run.assistant_context["memories"] = []
     # 连接器及 MCP 桶 = 界面上下文块 + 项目上下文块 + 附件文本（没有文本就跳过）。
     connectors_source = connectors_text(prompt_parts["client"], run.model_context, run.attachments)
-    conversation_source = conversation_text([*history_messages, user_message])
+    # 「对话消息」桶 = 历史 + 当前用户消息的**裸文本**（正文与引用上文）。压缩会改写
+    # 历史（摘要块 / 占位），所以用同一个函数按当下这份 messages 取数。
+    conversation_source = conversation_after_compaction(messages, bare_user_text=user_bare_text)
 
     # 工具里搜到的来源合并展示，按 URL 去重。
     collected_sources: list[dict[str, Any]] = list(run.metadata.get("sources") or [])
     seen_source_urls = {str(item.get("url", "")) for item in collected_sources}
-    # 已用掉的搜索次数从 0 起算，且**只有工具调用会加**：打开联网开关不再自动预搜
-    # （R08），所以"最多 3 次"就是模型自己最多能搜 3 次，与系统提示、README、
-    # 使用指南里写的数字一致。
-    web_searches_used = 0
+    # 搜索额度：上限 = min(全局设置, 工具轮次上限 - 2)，**每轮重读**；「继续」过的消息
+    # 从 context.search_budget 接着数（base），已用次数不会清零。
+    search_budget = budget_from_metadata(run.metadata)
+    # 种子只用于恢复计数：留着会被「来源回写」带到用户消息的 context 上（前端会当成
+    # 又一条暂停消息）。暂停后的真实状态由 assistant_context 重新写入助手消息。
+    run.metadata.pop("search_budget", None)
     # token 估算遥测（RF-14 §2.5）：组装完 messages 后估算，只进 estimated_* 遥测字段。
     run.budget.estimate_prompt_tokens(messages)
     # 轮次上限**逐轮重读**（需求 #5）：用户生成途中把它改小，下一轮立刻按新值收尾。
@@ -196,9 +209,14 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
         # 请求开始时的旧快照）。下发集合与执行白名单同源（policy）。
         with run.factory() as db:
             rounds_allowed = get_max_tool_rounds(db)
+            # 搜索额度与轮次同一个读口、同样每轮重读；base 是「继续」前已用掉的次数。
+            search_budget.limit = search_budget.base + effective_search_limit(db, rounds_allowed)
             # 详册 #5 的 5.3 L1：单条工具结果上限。与轮次同一个读口，设置页改完
             # 下一轮就生效；0 = 不限。
             tool_result_limit = get_tool_result_max_chars(db)
+            # 助手「数据范围」：与轮次上限同一个读口——用户中途关掉某个范围，下一轮
+            # 工具列表里就不会再出现它（撤销不依赖模型自觉，也不依赖请求开始时的快照）。
+            data_scopes = get_enabled_scopes(db)
             relaxed_now = resolve_assistant_relaxed_mode(db, run.payload.relaxed_mode)
             search_config_now = get_search_config(db)
             fetch_pages_now = search_config_now.fetch_pages
@@ -213,6 +231,7 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             max_results=max_results_now,
             relaxed=relaxed_now,
             writable=run.payload.allow_write,
+            scopes=data_scopes,
         )
         # 写类工具按需下发（AI 提速）：闲聊轮只带查询类工具，用户消息命中写入
         # 意图（或放宽模式）才全量下发——写工具的描述体积大，常驻每轮请求会
@@ -227,6 +246,9 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
         # L-15b：被字符预算挡下的 MCP 工具数；只在 >0 时随用量回传，旧客户端/旧断言
         # 不多出一个 0 字段。面板在 tools 桶旁据此如实提示。
         mcp_omitted_tools = int(mcp_dispatch.mcp_tool_report(run.factory)["omitted"])
+        # 需求 #5 C2：本轮工具结果累计超预算时，从最旧的**只读**结果开始遮蔽（写工具
+        # 的结果是"我刚改了什么"的证据，不裁）。放在计量之前，面板与真正发出去的一致。
+        messages, _masked = enforce_turn_tool_budget(messages)
         # #6：本轮上下文用量（估算）。`messages` 与 `tools` 都定下来了才计量——
         # 每轮算一次，绝不在每个 delta 里重算（工具 schema 是最大的静态块）。
         context_usage = turn_usage(
@@ -237,6 +259,9 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             messages=messages,
             window_tokens=window_tokens,
             usage_actual=run.budget.last_prompt_tokens,
+            # 消息级技能提示词属于「技能」桶：它拼在当前用户消息前面，不传就会随整条
+            # 消息被算进「对话」桶，技能段恒为 0（#5 A1 一并修掉）。
+            skill_prompt=str(run.metadata.get("skill_prompt") or ""),
         )
         if mcp_omitted_tools > 0:
             context_usage["mcp_omitted_tools"] = mcp_omitted_tools
@@ -250,6 +275,9 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             factory=run.factory,
             conversation_id=run.conversation_id,
             provider=run.provider,
+            # 压缩后要按压缩后的 messages 重算「工具」桶：schema 不变、结果可能被遮蔽。
+            tools=tools,
+            bare_user_text=user_bare_text,
         )
         run.assistant_context["context_usage"] = {
             key: value for key, value in context_usage.items() if not key.endswith("trigger_tokens")
@@ -258,7 +286,7 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
         if compaction_flags.get("failed"):
             run.assistant_context["compaction_failed"] = True
         # 面板上的「对话消息」桶按**真正发出去的**那份算：压缩后它变小了，数字要跟着变。
-        conversation_source = conversation_text(messages[1:])
+        conversation_source = conversation_after_compaction(messages, bare_user_text=user_bare_text)
         calls: list[dict[str, Any]] = []
         round_reasoning: list[str] = []
         # aclosing 纪律（审计 PR-07-4）：取消/超时/异常路径也显式关闭 provider 流
@@ -305,22 +333,14 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             )
         )
         for call in calls:
-            if is_web_search(call) and web_searches_used >= MAX_WEB_SEARCHES:
-                # 超预算时**明确告诉模型**次数用完了，而不是静默丢掉这次调用：
-                # 静默丢弃会让它以为搜索失败、换个词再来一轮，白烧一轮调用。
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call.get("id") or "",
-                        "content": (
-                            f"本轮联网搜索次数已用完（最多 {MAX_WEB_SEARCHES} 次）。"
-                            "请基于已经拿到的结果作答，并说明信息可能不完整。"
-                        ),
-                    }
-                )
-                continue
+            if is_web_search(call) and search_budget.blocks_search():
+                # 额度用完：这次搜索**不执行**，也不再塞一条"次数已用完"的假工具结果
+                # （那会让模型以为搜索失败、换个词再来一轮）。本轮正常收尾，随后补一段
+                # 阶段性总结并在 done 前发 budget_paused，由前端给「继续」入口。
+                search_budget.paused = True
+                break
             if is_web_search(call):
-                web_searches_used += 1
+                search_budget.record_search(call)
             # RF-14 §2.1.b 检查点 2：每个工具调用发起前（运行中的工具不强制中断）。
             run.budget.check()
             step_started = utcnow()
@@ -395,6 +415,15 @@ async def _run_rounds(run: StreamRun) -> AsyncGenerator[str, None]:
             dict(run.assistant_context),
             factory=run.factory,
         )
+        if search_budget.paused:
+            break
+    if search_budget.paused:
+        # 暂停：补一段无工具的阶段性总结，并在 done 前下发 budget_paused。
+        async for event in pause_with_summary(run, messages, search_budget):
+            yield event
+    elif search_budget.used:
+        # 「继续」后正常答完：也把用了几次记下来，卡片据此显示「已搜索 N 次」。
+        await record_budget(run, search_budget)
     if hit_round_limit:
         # 到达轮次上限：停止继续调用工具，让用户看到已经做了什么，并由前端给一个
         # 「继续」入口（复用现有发送链路，不新开端点）。

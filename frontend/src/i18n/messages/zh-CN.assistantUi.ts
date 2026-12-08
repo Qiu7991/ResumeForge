@@ -122,19 +122,29 @@ const assistantUi = {
   "assistantUi.reasoning.truncated": "思考过程过长，这里只保留了前一部分。",
   "assistantUi.process.done": "已完成",
   "assistantUi.process.running": "进行中",
+  "assistantUi.process.neutral": "处理过程",
   "assistantUi.process.steps": "{count} 个步骤",
   "assistantUi.process.thinking": "思考",
   "assistantUi.process.expandAria": "展开执行过程",
   "assistantUi.process.collapseAria": "收起执行过程",
   "assistantUi.process.changed": "已改动",
   "assistantUi.sources.header": "参考来源（{count}）",
+  /** #7：搜索失败 / 断流时来源仍在，但要标明它是上一次检索留下的。 */
+  "assistantUi.sources.stale": "上次检索到的来源",
+  /** #2 代码块：语言标签缺失时的占位，以及复制按钮的三态。 */
+  "assistantUi.codeBlock.plainText": "代码",
+  "assistantUi.codeBlock.copy": "复制",
+  "assistantUi.codeBlock.copied": "已复制",
+  "assistantUi.codeBlock.copyFailed": "复制失败，请手动选中",
   "assistantUi.attachments.notesSeparator": "；",
   "assistantUi.messageList.action.quote": "引用这条继续问",
   "assistantUi.messageList.action.copy": "复制内容",
   "assistantUi.messageList.action.delete": "删除这条消息",
   "assistantUi.messageList.toast.copied": "已复制这条消息",
   "assistantUi.messageList.toast.copyFailed": "复制失败，可以手动选中",
-  "assistantUi.messageList.confirm.delete": "删除这条消息？引用它的提问仍会保留引用内容。",
+  "assistantUi.messageList.confirm.delete": "删除这条消息？",
+  "assistantUi.messageList.confirm.deleteNote":
+    "移入回收站后可恢复。引用它的提问仍保留引用内容；若它已进摘要或作为记忆来源，相关摘要会清除、记忆来源标为「来源消息已删除」。",
   "assistantUi.messageList.role.self": "你",
   /** 空格是既有渲染结果（页面测试按无障碍名逐字查找勾选框），不要顺手删掉。 */
   "assistantUi.messageList.aria.selectOwn": "选择 你的这条消息",
@@ -146,6 +156,8 @@ const assistantUi = {
   "assistantUi.messageList.preparing": "正在准备回答",
   "assistantUi.messageList.retry": "重试",
   "assistantUi.messageList.retryWriteBlocked": "本轮已写入数据，不能直接重试",
+  "assistantUi.messageList.interrupted": "应用重启导致回复中断",
+  "assistantUi.messageList.cancelled": "已停止生成",
   "assistantUi.messageEdit.confirmTitle": "编辑并重跑",
   "assistantUi.messageEdit.confirmBody": "删除这条及后续 {count} 条消息，再重新回答。{writeHint}",
   "assistantUi.messageEdit.writeHint": "其中包含已写入数据的回答。",
@@ -393,6 +405,11 @@ const assistantUi = {
   "toolLabel.get_resume_preflight": "检查简历",
   "toolLabel.compare_resume_versions": "版本对比",
   "toolLabel.diagnose_recent_errors": "错误诊断",
+  /** 「工具定义与结果」这一行下面的小字（#5 B）：两段各占**这个桶**的比例。 */
+  "assistantUi.contextUsageToolsDetail": "定义 {schema} · 结果 {result}",
+  /** 估算口径的实话（#5 D）：常数不改，但用户有权知道偏差有多大、账单看谁。 */
+  "assistantUi.contextUsageEstimateNote":
+    "估算按 1 个汉字 ≈ 1 token 计，中文内容通常偏高 20–30%；精确账单看服务商用量",
 } as const;
 
 export default assistantUi;

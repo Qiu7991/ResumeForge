@@ -15,7 +15,9 @@ import { Button, Checkbox, Dropdown, Pagination, Select, Space } from "antd";
 import type { Dispatch, SetStateAction } from "react";
 import { useMemo } from "react";
 import LoadingBlock from "../../components/common/LoadingBlock";
+import { CtrlClickJobLink } from "../../components/common/CtrlClickJobLink";
 import { RowContextMenu } from "../../components/common/RowActions";
+import { resumeRowMenuGroups } from "../../features/context-menu/rowMenuGroups";
 import { useRowActionMenu } from "../../components/common/rowActionMenu";
 import type { BatchSelection } from "../../hooks/useBatchSelection";
 import { t } from "../../i18n";
@@ -27,6 +29,7 @@ import { formatDateTime } from "../../utils/format";
 import type { ResumeSortField, ResumeSortState } from "../../utils/resumeSort";
 import { batchSelectAction, secondaryActionsFor, type RowActionDeps } from "./resumeTableActions";
 import EmptyState from "../../components/common/EmptyState";
+import "./resumeJobLink.css";
 
 interface Props {
   data: Page<ResumeBrief> | undefined;
@@ -204,7 +207,14 @@ export default function ResumeCardList({
                 ...secondaryActionsFor(record, deps),
               ];
               return (
-                <RowContextMenu key={record.id} items={actions} disabled={batch.selecting}>
+                <RowContextMenu
+                  key={record.id}
+                  items={actions}
+                  disabled={batch.selecting}
+                  adaptive
+                  groups={resumeRowMenuGroups()}
+                  menuClassName="rf-resumes-row-menu"
+                >
                   <li className="resume-card">
                     <div className="resume-card-head">
                       {batch.selecting ? (
@@ -244,7 +254,19 @@ export default function ResumeCardList({
                       />
                     </div>
                     <div className="resume-card-meta">
-                      <span>{record.job_title || t("responsive.resumes.general")}</span>
+                      {/* 窄屏也要能走 #5：岗位名是 Ctrl＋单击入口（普通点击留在列表），
+                          没有有效 job_id 的通用简历仍是纯文本。 */}
+                      {record.job_id ? (
+                        <CtrlClickJobLink
+                          jobId={record.job_id}
+                          className="table-text-link resume-card-job-link"
+                          onOpen={(jobId) => navigate(`/jobs?job_id=${jobId}`)}
+                        >
+                          {record.job_title || t("responsive.resumes.general")}
+                        </CtrlClickJobLink>
+                      ) : (
+                        <span>{record.job_title || t("responsive.resumes.general")}</span>
+                      )}
                       {record.company ? <span>· {record.company}</span> : null}
                     </div>
                     <div className="resume-card-meta">

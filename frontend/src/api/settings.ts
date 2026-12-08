@@ -255,6 +255,8 @@ export function saveAssistantRelaxedMode(
   });
 }
 
+// 助手「可读取的数据范围」的读写见 `api/settingsAssistantScope.ts`（本文件贴 500 行预算）。
+
 /** 求职助手的两条运行上限（轮次上限 / 整链时间预算）；缺省时后端给默认值。 */
 export function getAssistantLimitSetting(): Promise<AssistantLimitSetting> {
   return request("/settings/assistant-limits");

@@ -3,6 +3,8 @@
 @import "./styles/base.css";
 @import "./styles/resume.css";
 @import "./styles/assistant-layout.css";
+/* #10 跨页生成中指示条（assistant-layout.css 已贴 500 行预算）。 */
+@import "./styles/assistant-generating-indicator.css";
 /* 侧栏样式单独成片：assistant-layout.css 已贴 500 行预算，侧栏改版要有独立增长空间。 */
 @import "./styles/assistant-sidebar.css";
 /* #23/#26 一行消息的外壳（article / 用户气泡 / 署名 / 末尾信息 / 多选态）。
@@ -21,12 +23,18 @@
 @import "./styles/form-state.css";
 @import "./styles/recognition.css";
 @import "./styles/jobs.css";
+/* #17 从链接导入的多链接队列与视觉待审阅：jobs.css 已贴 500 行预算，另起一片。 */
+@import "./styles/jobs-import.css";
 @import "./styles/apply.css";
 /* 投递台首屏密度（#14G/H 第二版）：必须排在 apply.css 之后，靠后覆盖基础块的间距。 */
 @import "./styles/apply-density.css";
 /* #15A/#15B 决策辅助徽标与 JD diff：apply.css 已到 458/500，另起一片（同 apply-density 的理由）。 */
 @import "./styles/apply-insights.css";
+/* #15 投递设置弹窗的表单密度：只收紧间距（控件仍 40px），必须排在 apply.css 之后。 */
+@import "./styles/apply-settings-density.css";
 @import "./styles/tracker.css";
+/* #13 快速编辑卡：tracker.css 的分片已到 483 行预算，入口与浮层另起一片。 */
+@import "./styles/tracker-quick-edit.css";
 /* #20 提醒面板工具栏两行两组：筛选可折行，「列表/月历 + 新建提醒」不可拆。 */
 @import "./styles/reminder-panel.css";
 @import "./styles/profile.css";

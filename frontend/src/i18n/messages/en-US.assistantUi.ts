@@ -134,20 +134,27 @@ const assistantUi = {
   "assistantUi.reasoning.truncated": "The reasoning was too long, so only the first part is kept.",
   "assistantUi.process.done": "Completed",
   "assistantUi.process.running": "Running",
+  "assistantUi.process.neutral": "Process",
   "assistantUi.process.steps": "{count} steps",
   "assistantUi.process.thinking": "Thinking",
   "assistantUi.process.expandAria": "Expand the execution steps",
   "assistantUi.process.collapseAria": "Collapse the execution steps",
   "assistantUi.process.changed": "Changed",
   "assistantUi.sources.header": "Sources ({count})",
+  "assistantUi.sources.stale": "Sources from the last search",
+  "assistantUi.codeBlock.plainText": "Code",
+  "assistantUi.codeBlock.copy": "Copy",
+  "assistantUi.codeBlock.copied": "Copied",
+  "assistantUi.codeBlock.copyFailed": "Could not copy — select the text manually",
   "assistantUi.attachments.notesSeparator": "; ",
   "assistantUi.messageList.action.quote": "Quote this message and keep asking",
   "assistantUi.messageList.action.copy": "Copy content",
   "assistantUi.messageList.action.delete": "Delete this message",
   "assistantUi.messageList.toast.copied": "Copied this message",
   "assistantUi.messageList.toast.copyFailed": "Could not copy — select the text manually",
-  "assistantUi.messageList.confirm.delete":
-    "Delete this message? Questions that quote it keep the quoted content.",
+  "assistantUi.messageList.confirm.delete": "Delete this message?",
+  "assistantUi.messageList.confirm.deleteNote":
+    "Moves to Trash (restorable). Quotes in other questions stay; if it fed a summary or memory, the summary is cleared and the source marked deleted.",
   "assistantUi.messageList.role.self": "You",
   "assistantUi.messageList.aria.selectOwn": "Select your message",
   "assistantUi.messageList.aria.selectAssistant": "Select the assistant's message",
@@ -158,6 +165,8 @@ const assistantUi = {
   "assistantUi.messageList.retry": "Retry",
   "assistantUi.messageList.retryWriteBlocked":
     "This turn already wrote data and cannot be retried directly",
+  "assistantUi.messageList.interrupted": "Reply interrupted by app restart",
+  "assistantUi.messageList.cancelled": "Generation stopped",
   "assistantUi.messageEdit.confirmTitle": "Edit and rerun",
   "assistantUi.messageEdit.confirmBody":
     "Delete this message and the {count} messages after it, then answer again. {writeHint}",
@@ -408,6 +417,9 @@ const assistantUi = {
   "toolLabel.get_resume_preflight": "Resume preflight",
   "toolLabel.compare_resume_versions": "Version compare",
   "toolLabel.diagnose_recent_errors": "Error diagnosis",
+  "assistantUi.contextUsageToolsDetail": "Definitions {schema} · Results {result}",
+  "assistantUi.contextUsageEstimateNote":
+    "Estimates assume 1 token per Chinese character, which typically overshoots Chinese text by 20–30%; check your provider's usage for exact billing",
 } as const;
 
 export default assistantUi;

@@ -13,7 +13,11 @@ import pytest
 from alembic import command
 from app import database
 from app.config import get_settings
-from app.database_migrations import build_alembic_config, run_database_migrations
+from app.database_migrations import (
+    _LEGACY_FORK_REVISION_ANCHORS,
+    build_alembic_config,
+    run_database_migrations,
+)
 from app.services import schema_epoch, startup_gate
 from app.services.data_backup.legacy_archive import (
     ARCHIVE_FILES_DIRNAME,
@@ -81,9 +85,15 @@ def test_enforce_upgrade_passes_through(tmp_path, monkeypatch) -> None:
         engine.dispose()
 
 
-def test_enforce_then_migrate_bridges_legacy_fork_revision(tmp_path, monkeypatch) -> None:
-    """模拟工作通 2.1.0 真实生产库升级：0019_candidate_job_score 经 enforce() 放行后平滑升到 head。"""
-    from app.database_migrations import _LEGACY_FORK_REVISIONS_ANCHOR, LEGACY_FORK_REVISIONS
+@pytest.mark.parametrize(
+    ("legacy_revision", "anchor"),
+    list(_LEGACY_FORK_REVISION_ANCHORS.items()),
+    ids=list(_LEGACY_FORK_REVISION_ANCHORS),
+)
+def test_enforce_then_migrate_bridges_legacy_fork_revision(
+    tmp_path, monkeypatch, legacy_revision, anchor
+) -> None:
+    """每个历史二开版本都从它实际依赖的上游结构升到当前 head。"""
     from tests.test_database import _assert_head_schema
 
     data_dir = tmp_path / "data"
@@ -91,11 +101,11 @@ def test_enforce_then_migrate_bridges_legacy_fork_revision(tmp_path, monkeypatch
     database_file = data_dir / "resume_forge.db"
     engine = database.build_engine(database.database_url_for(database_file))
     try:
-        # 构造 0017 锚点状态并写入合并前的旧二开版本号（缺少上游 0018-0022 结构）
-        command.upgrade(build_alembic_config(engine), _LEGACY_FORK_REVISIONS_ANCHOR)
-        legacy_head = max(LEGACY_FORK_REVISIONS)
+        command.upgrade(build_alembic_config(engine), anchor)
         with engine.begin() as connection:
-            connection.exec_driver_sql("UPDATE alembic_version SET version_num = ?", (legacy_head,))
+            connection.exec_driver_sql(
+                "UPDATE alembic_version SET version_num = ?", (legacy_revision,)
+            )
         _point_settings_at(monkeypatch, database_file)
 
         assert startup_gate.enforce(engine) is schema_epoch.EpochDecision.UPGRADE

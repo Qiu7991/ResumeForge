@@ -7,7 +7,6 @@
  */
 import {
   Button,
-  Divider,
   Form,
   InputNumber,
   Modal,
@@ -118,7 +117,12 @@ function ApplySettingsForm({ onClose, onSaved }: Omit<Props, "open">) {
   }
 
   return (
-    <Form form={form} layout="vertical" onFinish={() => void submit()}>
+    <Form
+      form={form}
+      layout="vertical"
+      className="apply-settings-form"
+      onFinish={() => void submit()}
+    >
       {/*
         整段合成一个 key（原文「成功投递」外面套过 `<Typography.Text strong>`）：
         富文本插值不存在，按标签切开的两半在英文里语序不通，强调让位于完整句子。
@@ -188,6 +192,7 @@ function ApplySettingsForm({ onClose, onSaved }: Omit<Props, "open">) {
         name="default_greeting"
         label={t("applySettings.greeting.label")}
         extra={t("applySettings.greeting.extra")}
+        className="apply-settings-group-gap"
       >
         <HintedTextArea rows={2} maxLength={1000} />
       </Form.Item>
@@ -231,12 +236,11 @@ function ApplySettingsForm({ onClose, onSaved }: Omit<Props, "open">) {
         <Switch />
       </Form.Item>
 
-      <Divider plain style={{ margin: "4px 0 16px" }} />
-
       <Form.Item
         name="site_key"
         label={t("applySettings.site.label")}
         extra={t("applySettings.site.extra")}
+        className="apply-settings-group-gap"
       >
         <Select
           options={siteOptions}
@@ -244,8 +248,6 @@ function ApplySettingsForm({ onClose, onSaved }: Omit<Props, "open">) {
           placeholder={t("applySettings.site.placeholder")}
         />
       </Form.Item>
-
-      <Divider plain style={{ margin: "4px 0 16px" }} />
 
       <BrowserChoiceFields label={t("applySettings.browser.label")} />
 

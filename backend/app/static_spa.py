@@ -18,6 +18,7 @@ dev 模式前端由 Vite 独立进程提供（5173 端口 + /api 代理）；发
 import json
 import logging
 import mimetypes
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -27,7 +28,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.staticfiles import StaticFiles
 
+from .config import BACKEND_DIR
+
 logger = logging.getLogger(__name__)
+
+
+def frontend_dist_dir() -> Path:
+    """Locate the frontend assets in source and frozen distributions."""
+    if getattr(sys, "frozen", False):
+        frozen_dist = Path(sys.executable).resolve().parent / "frontend" / "dist"
+        if frozen_dist.is_dir():
+            return frozen_dist
+    return BACKEND_DIR.parent / "frontend" / "dist"
 
 # 静态响应的安全头：只加在非 /api 路径上，/api（含 SSE 流的既有头）一律不动。
 _STATIC_SECURITY_HEADERS = {

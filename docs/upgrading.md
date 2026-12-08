@@ -42,6 +42,7 @@ Windows 更新器在覆盖程序文件之前会给用户数据拍一份快照，
 - 官方支持的地板从 **macOS 13 抬到 macOS 14**：macOS 13 及更早版本上的应用可能仍能启动，但**不再测试、不再提供官方支持**；遇到问题请先升级系统。
 - 原因：本地语义检索的隔离运行时 onnxruntime 1.31.1 只发布 `macosx_14_0_arm64`（以及 Windows / Linux 的 wheel），**没有 macOS x86_64 wheel**。因此 **Intel Mac 可以运行应用本身**（dmg 仍出 x64 / arm64 两份，启动链不做版本闸门），但**不能使用本地语义检索**，只能用远程 provider。
 - 升级不会因此改动任何用户数据；`start.command` / `start.cmd` 等启动链没有新增版本闸门。
+- **Intel（x64）安装包自 2.5.0 起恢复发布**：2.4.x 期间停发 `x64.dmg` 的根因是 PDF 读侧带进的 `cryptography`（50.x 没有 Intel macOS wheel），2.5.0 把逐字几何改由 PDFium 提供后那条依赖整条移除。**本地语义检索仍不可用**，但那是 onnxruntime 没有 macOS x86_64 wheel 的独立限制，与安装包无关。
 
 ### 语义检索默认关闭，旧配置无需迁移
 
@@ -131,6 +132,8 @@ pnpm install --frozen-lockfile
 依赖安装完成后，Windows 用户可在项目根目录双击 `start.cmd`、macOS 用户双击 `start.command`，Linux 用户在项目根目录执行 `bash start.sh`（先 `chmod +x start.sh` 也可以 `./start.sh`），它会启动前后端并自动打开页面。需要关闭服务时双击 `stop.cmd` / `stop.command`，或执行 `bash stop.sh`。停止时优先按启动记录（PID、命令行与启动时刻签名三者对得上才动手）；**没有启动记录时**（实例被别的窗口/脚本直接拉起、记录被清理等）会按「监听端口 + 启动命令特征 + 健康检查自报 ResumeForge」识别当前实例再停，所以不会再出现「双击 stop 没反应、端口仍被占」的情况；身份对不上的进程一律不碰。
 
 一键启动器默认使用后端端口 8005，页面地址就是它（发布包自带 `frontend/dist`，由后端同源提供，运行期不需要 Node）；只有显式以 dev 模式启动（`--frontend-mode dev`，Windows 为 `-FrontendMode dev`）时才需要前端端口 5173。若端口冲突，Windows 用 `-BackendPort`（`start.cmd -BackendPort 8010`，参数用空格分隔），macOS 用 `--backend-port`（`bash scripts/macos/start.sh --backend-port 8010`），Linux 用 `bash start.sh --backend-port 8010`。手动启动示例中的后端端口 8000 是开发默认值，与一键启动器互不冲突。
+
+**Windows 启动器发现静态产物版本落后时会先自动重建。** 决定「后端同源提供页面」之前，它读 `frontend/package.json`、`backend/app/config.py` 与 `frontend/dist/version.json`：三者版本一致就直接用现有产物、不重复构建；`version.json` 缺失、损坏或版本落后时先跑一次 `pnpm run build`（只在 `node_modules` 缺失时才先 `pnpm install --frozen-lockfile`），构建成功且新标记与源码版本一致才继续启动。**这一步会临时需要 Node.js**，虽然发布包平时运行期不需要它。两个源码版本不相等、或构建失败时会明确报错并停下，不会用旧产物继续启动——那会让页头一直显示过期版本。macOS / Linux 启动器目前仍只看 `frontend/dist` 是否存在，不会自动重建；版本不一致时请手动在 `frontend` 目录执行 `pnpm run build`。
 
 启动器会在 `frontend/` 目录执行 `pnpm install --frozen-lockfile`，因此从资源管理器双击启动时不会因为当前工作目录不同而误报找不到锁文件。**没有**"锁文件缺失就退回普通 install"的兜底：缺少 `pnpm-lock.yaml` 时它会直接失败（那个兜底会重新生成 `package-lock.json`，让两套锁文件互相矛盾）。pnpm 不是 Node 的随附组件，所以启动器优先用 Node 自带的 `corepack pnpm`——它按 `package.json` 的 `packageManager` 取到 12.21.0 并缓存，**首次调用需要联网**；只有找不到 corepack 时才用 PATH 上的 pnpm。
 

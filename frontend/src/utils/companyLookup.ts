@@ -107,7 +107,11 @@ export function riskbirdUrl(raw: string | null | undefined): string | null {
  * 碎片当成城市塞进搜索词。
  */
 export function extractCityHint(location: string | null | undefined): string | null {
-  const first = (location ?? "").trim().split(/[·\-/]/)[0]?.trim() ?? "";
+  const first =
+    (location ?? "")
+      .trim()
+      .split(/[·\-/]/)[0]
+      ?.trim() ?? "";
   const city = first.replace(/市$/, ""); // i18n-ok: 地区文本末尾「市」后缀，属地址协议匹配非界面文案
   if (city.length < 2 || city.length > 8 || /\d/.test(city)) return null;
   return city;

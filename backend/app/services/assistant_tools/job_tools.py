@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ...models.external_resume import ExternalResume
 from ...models.job import JOB_STATUSES, Job
 from ...models.resume import ResumeRecord, saved_only
 from ...schemas.job import JobCreate, JobOut, JobUpdate
@@ -23,6 +24,7 @@ from ...schemas.profile import (
 )
 from .. import trash
 from ..assistant.assistant_skills import read_skill_knowledge
+from ..assistant_resume_photo import _strip_photo_from_content as _strip_photo_from_content
 from ..assistant_resume_photo import resume_content_without_photo
 from ..favorites import update_favorite
 from ..job.job_service import create_job_record, update_job_record
@@ -50,36 +52,79 @@ logger = logging.getLogger(__name__)
 
 
 def _tool_get_overview(db: Session, _arguments: dict) -> ToolResult:
-    """给"分析我已经填过的信息"用的概览。"""
-    counts = {
-        "岗位": db.query(Job).filter(trash.live_only(Job)).count(),
-        "简历": db.query(ResumeRecord)
-        .filter(trash.live_only(ResumeRecord), saved_only())
-        .count(),
-    }
-    recent_jobs = [
-        _job_brief(job)
-        for job in db.query(Job)
-        .filter(trash.live_only(Job))
-        .order_by(Job.updated_at.desc())
-        .limit(5)
-        .all()
-    ]
-    profile = _profile_snapshot(db)
+    """给"分析我已经填过的信息"用的概览。
+
+    助手「数据范围」：被关的范围**整块不出现**，并单独列出 ``disabled_scopes``。
+    为什么不能"关掉就返回 0 条"：模型会把 0 如实转述成"你还没有岗位"，用户看到的是
+    一个假事实（数据明明还在，只是助手不许读）。所以这里必须同时说清"关了什么"，
+    并明确要求模型不要把它答成"没有数据"。这个工具本身不受门禁（``TOOL_SCOPE=None``），
+    否则全部范围关闭时助手连"已关闭"都答不出来。
+    """
+    # 函数级导入：本模块被 ``_tools_specs_core`` 在注册表导入期拉起，顶层导入
+    # ``data_scope`` 会把 _registry → policy → data_scope 的顺序依赖搅在一起。
+    from .data_scope import SCOPE_LABELS, disabled_scopes, get_enabled_scopes
+
+    scopes = get_enabled_scopes(db)
+    off = disabled_scopes(scopes)
+    counts: dict[str, int] = {}
+    if "jobs" in scopes:
+        counts["岗位"] = db.query(Job).filter(trash.live_only(Job)).count()
+    if "resumes" in scopes:
+        counts["简历"] = (
+            db.query(ResumeRecord)
+            .filter(trash.live_only(ResumeRecord), saved_only())
+            .count()
+        )
+    # 外部简历（#3）：与列表同一口径——**只数未软删**的；范围关掉时不出现这个键
+    # （下方 disabled_scopes 已如实说明"不是 0 条"），不要在这里补一个 0。
+    if "external_resumes" in scopes:
+        counts["外部简历"] = (
+            db.query(ExternalResume).filter(trash.live_only(ExternalResume)).count()
+        )
+    recent_jobs = (
+        [
+            _job_brief(job)
+            for job in db.query(Job)
+            .filter(trash.live_only(Job))
+            .order_by(Job.updated_at.desc())
+            .limit(5)
+            .all()
+        ]
+        if "jobs" in scopes
+        else []
+    )
     filled = []
-    if profile is not None:
-        data = profile.model_dump()
-        for name in PROFILE_EDITABLE_FIELDS:
-            if data.get(name):
-                filled.append(name)
-        for section in ("educations", "experiences", "campus_experiences", "projects", "skills", "awards"):
-            if data.get(section):
-                filled.append(f"{section}({len(data[section])})")
-    payload = {
-        "数量": counts,
-        "最近更新的岗位": recent_jobs,
-        "个人资料已填写": filled,
-    }
+    if "profile_claims" in scopes:
+        profile = _profile_snapshot(db)
+        if profile is not None:
+            data = profile.model_dump()
+            for name in PROFILE_EDITABLE_FIELDS:
+                if data.get(name):
+                    filled.append(name)
+            for section in (
+                "educations",
+                "experiences",
+                "campus_experiences",
+                "projects",
+                "skills",
+                "awards",
+            ):
+                if data.get(section):
+                    filled.append(f"{section}({len(data[section])})")
+    payload: dict[str, Any] = {"数量": counts}
+    if "jobs" in scopes:
+        payload["最近更新的岗位"] = recent_jobs
+    if "profile_claims" in scopes:
+        payload["个人资料已填写"] = filled
+    if off:
+        labels = "、".join(SCOPE_LABELS[key] for key in off)
+        payload["已关闭的数据范围"] = [SCOPE_LABELS[key] for key in off]
+        payload["disabled_scopes"] = list(off)
+        payload["说明"] = (
+            f"用户已在设置里关闭这些数据范围：{labels}。它们的数据没有出现在本概览里，"
+            "**不是 0 条、也不是没有数据**；不要回答成“你没有…”，如实说明该范围已被关闭，"
+            "并提示到「设置 → 助手行为 → 数据范围」打开。"
+        )
     return ToolResult(text=json.dumps(payload, ensure_ascii=False), summary="查看了整体概览")
 
 
@@ -152,45 +197,6 @@ def _tool_list_resumes(db: Session, arguments: dict) -> ToolResult:
         summary=f"查看了 {len(payload)} 份简历",
         link="/resumes",
     )
-
-
-def _strip_photo_from_content(content: dict) -> dict:
-    """去掉简历里的照片，避免把几百 KB 的 base64 塞进模型上下文。
-
-    **v2 结构（2026-11-08 修复）**：旧实现只 ``content.pop("photo")``——那是 v1 的扁平
-    字段。2.0 的文档把照片放在 ``header.items[].value``（``key="photo"``、
-    ``value="data:image/jpeg;base64,..."``）。实测一份简历 header 400,859 字节、
-    其中照片 399,975 字节，即 97% 的体积都是它。
-
-    这个体积有两个后果：
-    1. 正文预算（4500 字节）永远不可能满足，裁剪逻辑把 skills/projects/education
-       全摘了还是 403KB —— 用户要"改写项目经历"，而项目刚好被摘掉；
-    2. 整份请求体远超 provider 限制，直接报错，界面表现为助手连试几轮工具后失败。
-
-    只摘照片的值（置空），保留 item 本身：模型仍知道"这份简历有照片位"，
-    路径 ``header.photo`` 依然能解析。
-    """
-    result = dict(content)
-    # v1：顶层扁平字段。
-    result.pop("photo", None)
-    # v2：header.items 里的 photo item。
-    header = result.get("header")
-    if isinstance(header, dict):
-        items = header.get("items")
-        if isinstance(items, list):
-            cleaned: list[Any] = []
-            changed = False
-            for item in items:
-                if isinstance(item, dict) and item.get("key") == "photo":
-                    value = item.get("value")
-                    if isinstance(value, str) and value.startswith("data:"):
-                        cleaned.append({**item, "value": ""})
-                        changed = True
-                        continue
-                cleaned.append(item)
-            if changed:
-                result["header"] = {**header, "items": cleaned}
-    return result
 
 
 def _tool_get_resume(db: Session, arguments: dict) -> ToolResult:

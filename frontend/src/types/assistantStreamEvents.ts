@@ -15,14 +15,16 @@
  */
 import type {
   AssistantMessage,
+  AssistantRunStatus,
   AssistantSource,
   AssistantSourceNumber,
   AssistantToolCall,
   AssistantWriteProposal,
   ContextUsage,
 } from "./assistant";
+import type { AssistantSearchBudget } from "./assistantSearch";
 
-export type AssistantStreamEvent =
+export type AssistantStreamEvent = (
   | {
       type: "start";
       user_message_id: number;
@@ -54,10 +56,28 @@ export type AssistantStreamEvent =
   // 工具轮次到顶：后端先停下并如实上报轮数，前端据此给「继续」入口（需求 #5）。
   | { type: "round_limit"; rounds: number }
   /**
+   * 搜索额度用完、本轮收尾前下发（`done` 之前）。
+   *
+   * 暂停卡片不靠这个事件渲染——它从消息 `context.search_budget` 还原，刷新后照样在；
+   * 事件只用于在流式期间就能提示用户「停在这里、可以继续」。
+   */
+  | { type: "budget_paused"; budget: AssistantSearchBudget }
+  /**
    * #1：首轮会话标题的语义总结已回填（早于 `done` 下发）。
    *
    * 只在真的改成了才发：生成失败 / 超时 / 用户手工改过名都不发，标题保持截断占位。
    */
   | { type: "title"; title: string }
   | { type: "done"; message: AssistantMessage }
-  | { type: "error"; message: string; code?: string };
+  | { type: "error"; message: string; code?: string }
+  /** #10：内存缓冲被裁剪后发出的重连信号，提示前端补拉会话详情。 */
+  | {
+      type: "truncated";
+      last_seq?: number;
+      first_kept_seq?: number;
+      status?: AssistantRunStatus | "interrupted";
+      truncated?: boolean;
+    }
+  /** #10：后台 run 被显式取消后的终态信号。 */
+  | { type: "cancelled"; status?: "cancelled"; message?: string }
+) & { seq?: number };

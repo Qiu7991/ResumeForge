@@ -2,7 +2,8 @@
 """求职助手系统提示词装配（从 ``api/assistant.py`` 下沉的公共实现）。
 
 每次请求现拼：基础提示（``app/prompts/assistant_system.md``）+ 平台事实 + 能力地图 +
-放宽模式说明 + 写操作状态 + 求职偏好注入块（期二）+ 本地时间 + 视角 + 界面上下文（T25）。
+放宽模式说明 + 数据范围说明（仅在用户关掉某些范围时出现）+ 写操作状态 + 求职偏好注入块
+（期二）+ 本地时间 + 视角 + 界面上下文（T25）。
 T24 起技能提示词不在这里：它按消息挂在用户消息正文之前（见 ``message_dispatch``）。
 不缓存是刻意的——改提示词不必重启，启用的技能与新状态即时生效。
 
@@ -23,6 +24,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ..assistant_limits import get_max_web_searches
+from ..assistant_tools.data_scope import get_enabled_scopes, scope_notice_block
 from ..assistant_tools.proposal_store import status_block as _proposal_status_block
 from ..feature_catalog import build_capability_map
 from ..job_preference_prompt import render_preference_block
@@ -51,6 +54,22 @@ def _local_time_note() -> str:
         f"【当前时间】{now:%Y-%m-%d %H:%M} {weekday}（用户本地时间）。"
         "你可以自然地结合时段给出合适建议（例如深夜或凌晨时分提醒用户适当休息），"
         "但不要生硬重复。"
+    )
+
+
+def _search_budget_note(db: Session) -> str:
+    """本次回答最多能搜几次（设置页可调，默认 5）。
+
+    写进提示是为了让模型**先规划再搜索**：撞到上限才发现还有一半公司没查，用户拿到的
+    就是一段半截结论。数字取自与编排层同一个读口（``assistant_limits``），改设置后
+    下一次请求即生效，不需要重启。
+    """
+    # 额度用法与安全边界只在这一处写全：早期版本还在 assistant_system.md 的固定段里
+    # 复述了一遍「次数以本段为准 / 用完给总结 / 点继续 / 花在关键信息上」，和这里重复
+    # 约 90 字符。每次请求都会带本块，固定段不必再放一份会漂移的副本。
+    return (
+        f"【联网搜索额度】本次最多 {get_max_web_searches(db)} 次 web_search（默认 5，可调）；"
+        "额度用在关键信息上，用完给阶段性总结，点「继续」再搜，同问题别换词重搜。"
     )
 
 
@@ -92,11 +111,17 @@ def build_system_prompt_parts(
     # 不必再改这里的装配顺序或手写提示词。
     parts = [
         base_text,
+        # 联网搜索额度：把"这次最多能搜几次"写进提示，模型据此自己分配额度。
+        _search_budget_note(db),
         # 启动/升级/平台支持事实从 product_knowledge 单一来源取：改口径只动那份
         # 快照，提示词正文（assistant_system.md）不重复维护一份会漂移的副本。
         build_platform_note(),
         build_capability_map(),
         _RELAXED_MODE_NOTE if relaxed else "",
+        # 助手「数据范围」：只有真的关了某个范围才产生这一段（全部开启时是空串，
+        # 因此升级后默认的提示词逐字不变）。与工具门禁同源，防止"工具没了但模型还在
+        # 承诺帮用户查"。
+        scope_notice_block(get_enabled_scopes(db)),
         _proposal_status_block(db, conversation_id),
         # 18A：何时建长任务的规则块（与 task_* 三个工具同批；0 条时也是稳定文本）。
         build_task_rules_block(),
@@ -176,6 +201,7 @@ __all__ = [
     "_RELAXED_MODE_NOTE",
     "_local_time_note",
     "_proposal_status_block",
+    "_search_budget_note",
     "_system_prompt",
     "build_system_prompt_parts",
 ]

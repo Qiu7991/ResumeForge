@@ -36,6 +36,7 @@ from ..services.assistant.assistant_conversations import (
     previous_user_message,
 )
 from ..services.assistant.assistant_persistence import history_snapshot
+from ..services.assistant.assistant_run_registry import start_and_subscribe_run
 from ..services.assistant.assistant_system_prompt import _system_prompt
 from ..services.llm import create_provider
 from ..services.llm.usage_tasks import (
@@ -68,7 +69,12 @@ def _regenerable_pair(
 ) -> tuple[ChatMessage, ChatMessage]:
     """校验"可以重跑"，并取回 (旧回答, 它对应的用户问题)。"""
     target = db.get(ChatMessage, message_id)
-    if target is None or target.conversation_id != conversation_id:
+    # db.get 绕过软删除过滤：已在回收站里的消息不能再被重新生成（否则会凭空长出一条新回答）。
+    if (
+        target is None
+        or target.deleted_at is not None
+        or target.conversation_id != conversation_id
+    ):
         raise HTTPException(status_code=404, detail="消息不存在或不在当前会话")
     if target.role != "assistant" or target.kind == "proposal_result":
         raise HTTPException(status_code=422, detail="只能重新生成助手的回答")
@@ -208,6 +214,11 @@ def _prepare_regeneration(
 
 def register_regenerate_routes(router: APIRouter) -> None:
     """把重新生成路由挂到已存在的 /api/assistant router 上。"""
+    # 「继续搜索」（搜索额度暂停后接续）与本模块同一骨架（不插用户消息、只建新回答），
+    # 一并在这里注册——`api/assistant.py` 已贴 500 行预算，不再多一行 import。
+    from .assistant_resume_api import register_resume_routes
+
+    register_resume_routes(router)
 
     @router.post("/conversations/{conversation_id}/messages/{message_id}/regenerate")
     async def regenerate_message(
@@ -232,8 +243,12 @@ def register_regenerate_routes(router: APIRouter) -> None:
             message_id,
             prep.new_message_id,
         )
-        return StreamingResponse(
-            stream_message_events(
+        stream = await start_and_subscribe_run(
+            assistant_message_id=prep.new_message_id,
+            conversation_id=conversation_id,
+            surface=surface,
+            conversation_title=prep.generated_title,
+            event_stream_factory=lambda: stream_message_events(
                 payload=prep.replay,
                 attachments=prep.attachments,
                 provider=prep.provider,
@@ -247,6 +262,9 @@ def register_regenerate_routes(router: APIRouter) -> None:
                 quoted=prep.quoted,
                 conversation_id=conversation_id,
             ),
+        )
+        return StreamingResponse(
+            stream,
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

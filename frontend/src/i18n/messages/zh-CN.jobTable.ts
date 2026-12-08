@@ -36,6 +36,7 @@ const jobTable = {
   "jobTable.action.detail": "详情",
   "jobTable.action.generate": "生成简历",
   "jobTable.action.write": "自行编写",
+  "jobTable.action.addToTrack": "添加到求职进度",
   "jobTable.action.resumes": "相关简历",
   "jobTable.action.resumeGraph": "查看简历关系图",
   "jobGraph.wide": "大屏显示",
@@ -62,6 +63,9 @@ const jobTable = {
   "jobTable.note.imageCount": "{count} 张图",
   "jobTable.note.imageHint": "备注里有 {count} 张图片，打开详情查看",
   "jobTable.pagination.total": "共 {total} 个岗位",
+  // 行右键菜单在矮窗口里收起的一层语义子菜单（正常窗口不显示）。
+  "jobTable.menuGroup.resume": "简历操作",
+  "jobTable.menuGroup.edit": "编辑信息",
 } as const;
 
 export default jobTable;

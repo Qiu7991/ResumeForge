@@ -7,7 +7,8 @@
  *
  * 一行记录不再是一张卡——外层 `.tracker-list` 负责容器边框，本组件只画一条带分隔线的行；
  * 状态信号从「彩底胶囊 Tag」改成「6px 圆点 + 文字」，一行里彩色块从 2–3 个降到 1 个点。
- * 来源（手动添加 / 识别导入）是系统字段，收进 ⋮ 菜单顶部，不再与业务日期同级展示。
+ * 来源（手动添加 / 识别导入）是系统字段，**不进菜单**（2026-12-04 用户决定）：
+ * 菜单里只放用户能做的动作，来源既不展示也不可点，不再与业务日期同级展示。
  *
  * 2026-11-10 第二轮（清单 §4.3）：
  * - 头部拆「ident（公司 + 岗位 + 阶段备注）/ aside（状态 + ⋮）」两组，状态在右侧**定宽列**，
@@ -19,17 +20,26 @@
 import { CheckOutlined, LinkOutlined, MoreOutlined } from "@ant-design/icons";
 import { Button, Dropdown, Typography } from "antd";
 import type { MenuProps } from "antd";
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { CtrlClickJobLink } from "../../components/common/CtrlClickJobLink";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
-import { TRACK_SOURCE_LABEL_KEYS, TRACK_STATUS_LABEL_KEYS } from "../../i18n/enum/tracker";
+import { TRACK_STATUS_LABEL_KEYS } from "../../i18n/enum/tracker";
 import type { Track, TrackStatus } from "../../types";
 import { FUNNEL_STATUSES, isActiveStatus } from "../../types";
 import { useRowActionMenu } from "../../components/common/rowActionMenu";
+import {
+  RowContextMenu,
+  type RowActionItem,
+  type RowMenuItem,
+} from "../../components/common/RowActions";
 import { safeExternalUrl } from "../../utils/externalUrl";
 import { formatServerTime } from "../../utils/serverTime";
+import { useNativeContextMenuGuard } from "./contextMenuGuard";
 import { daysOverdue } from "./trackDates";
+import type { QuickEditBinding, QuickFocusField } from "./TrackQuickEditCard";
+import { TrackQuickEditTrigger } from "./TrackQuickEditCard";
 
 interface Props {
   track: Track;
@@ -49,6 +59,13 @@ interface Props {
   highlighted?: boolean;
   /** 长列表每 10 行的分组起点：加一条 2px 细分隔，不重新加回卡片。 */
   groupStart?: boolean;
+  /**
+   * 快速编辑（#13）：就地改「阶段说明 / 下一步 / 截止日期」。不传则这一行退化成纯文本
+   * （只读复用场景），⋮ 菜单里也不出现「快速编辑」。
+   */
+  onQuickFields?: QuickEditBinding["save"];
+  /** 这一行正在保存快速编辑：浮层里的按钮进 loading，且不响应第二次提交。 */
+  quickSaving?: boolean;
 }
 
 /** 元信息只留「月-日」：`2026-10-15` → `10-15`，完整日期在 tooltip/表单里仍可查。 */
@@ -87,10 +104,16 @@ export default function TrackCard({
   statusPending = false,
   highlighted = false,
   groupStart = false,
+  onQuickFields,
+  quickSaving = false,
 }: Props) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后行内容停在旧文案。
   useLocale();
+  const navigate = useNavigate();
   const buildMenu = useRowActionMenu();
+  // 卡片根节点：右键菜单挂在它上面，而"命中链接/输入框时让位给浏览器"的守卫也挂在它上面。
+  const cardRef = useRef<HTMLElement | null>(null);
+  useNativeContextMenuGuard(cardRef);
   // 逾期天数按本地日期算（见 trackDates）：当天 0、未来为负，都不显示标记。
   const overdueDays = daysOverdue(track.next_action_date);
   const overdue = overdueDays > 0;
@@ -99,10 +122,11 @@ export default function TrackCard({
   // 安全判定与助手的 Markdown 外链同一份（`utils/externalUrl`），不为了一个图标再写一套。
   const link = track.link ? safeExternalUrl(track.link) : null;
   const displayName = track.company || track.title || t("trackerUi.card.fallbackName");
-  // 岗位深链（整改 #7 + #39）：只用后端派生的 job_link_id。它一个字段同时覆盖
+  // 岗位深链（整改 #7 + #39 + #6）：只用后端派生的 job_link_id。它一个字段同时覆盖
   // "已关联且岗位还在"与"识别导入的唯一命中"；裸 job_id 在岗位被软删后仍留在库里
   // （外键 SET NULL 只在硬删时生效），直接用它就会渲染一条点进去是空详情的死链。
-  // 只把**岗位名**做成链接——公司名是这一行的身份，不承担跳转（用户原话只要岗位名）。
+  // 只把**岗位名**做成入口——公司名是这一行的身份，不承担跳转（用户原话只要岗位名）。
+  // 2026-12-04（#6）：入口从"点一下就离开列表"的链接换成 Ctrl＋单击（见下方渲染处）。
   const jobIdValue = track.job_link_id ?? null;
   const jobTitle = track.title || t("trackerUi.card.emptyTitle");
   // 显示条件把外部关联也算进来：只看 resume_id 会让"外部简历"的行整段消失。
@@ -171,12 +195,91 @@ export default function TrackCard({
   // 展开态自己持有：`aria-expanded` 必须跟着真实展开状态走（读屏要能报"已展开"）。
   const [statusOpen, setStatusOpen] = useState(false);
   const statusInteractive = Boolean(onStatusChange) && !statusPending;
+  // 快速编辑只维护"哪一栏开着"：三处入口（说明 / 下一步文本 / 日期 chip）共用这一张卡，
+  // 同时只可能开一张（各自 `open={focus === 自己的栏}`）。
+  const [quickFocus, setQuickFocus] = useState<QuickFocusField | null>(null);
+  const quick: QuickEditBinding = {
+    enabled: Boolean(onQuickFields),
+    focus: quickFocus,
+    setFocus: setQuickFocus,
+    saving: quickSaving,
+    save: onQuickFields,
+  };
 
-  return (
+  /**
+   * 菜单动作（#08）：⋮ 与整卡右键**共用同一份**，两处只是入口不同。
+   *
+   * 菜单里只有"用户能做的事"——来源（手动添加 / 识别导入）是系统字段，2026-12-04
+   * 按用户决定从两处菜单里都删掉了（原来它占一条 disabled 项 + 紧随的分隔线，
+   * 读起来像"这个菜单坏了"）。删掉时**必须连同后面那条 divider 一起删**，
+   * 否则菜单会以一条空分隔线开头。「删除」沿用父级的可撤销软删（`undo: true`），
+   * 这里**不再问**一次确认——撤销入口在 Toast 上。
+   */
+  const quickItem: RowActionItem | null = onQuickFields
+    ? { key: "quick", label: t("trackerUi.quick.action"), onClick: () => setQuickFocus("stage") }
+    : null;
+  const sharedItems: RowMenuItem[] = [
+    // 触屏没有 hover，空态虚线胶囊永远不显形：这是唯一一条不必悬停也能进的入口。
+    ...(quickItem ? [quickItem] : []),
+    { key: "edit", label: t("trackerUi.card.action.edit"), onClick: onEdit },
+  ];
+  const deleteItem: RowActionItem = {
+    key: "delete",
+    label: t("trackerUi.card.action.delete"),
+    danger: true,
+    undo: true,
+    onClick: onDelete,
+  };
+  /**
+   * 右键里的「更改状态」：与状态胶囊**同一组动作**——同一个推进目标、同一份状态清单、
+   * 同一个 `onStatusChange` 回调，只是换了个入口（鼠标用户不必先找到右侧那一格）。
+   *
+   * 提交中整组置灰，与胶囊的 `disabled` 是同一条防重逻辑：一次提交还没回来时再点一次，
+   * 后端虽然幂等，但前端不该发这条明知无效的请求。
+   */
+  const statusTargets: TrackStatus[] = [...FUNNEL_STATUSES, "rejected", "unknown"];
+  const advanceItem: RowActionItem | null = nextStatus
+    ? {
+        key: "advance",
+        label: t("trackerUi.card.advanceTo", { stage: t(TRACK_STATUS_LABEL_KEYS[nextStatus]) }),
+        disabled: statusPending,
+        onClick: () => onStatusChange?.(track, nextStatus),
+      }
+    : null;
+  const statusSubmenu: RowActionItem = {
+    key: "status",
+    label: t("trackerUi.card.action.status"),
+    disabled: statusPending,
+    // 当前那一格 disabled（胶囊里用 ✓，这里用同样的图标说明"现在在这"）。
+    // 子菜单不支持再嵌分隔线，所以主线与非主线之间不再拉一条线——顺序与胶囊一致。
+    children: [
+      ...(advanceItem ? [advanceItem] : []),
+      ...statusTargets.map((value): RowActionItem => ({
+        key: `status:${value}`,
+        label: t(TRACK_STATUS_LABEL_KEYS[value]),
+        disabled: value === track.status || statusPending,
+        icon: value === track.status ? <CheckOutlined aria-hidden="true" /> : undefined,
+        onClick: () => {
+          if (statusPending) return;
+          onStatusChange?.(track, value);
+        },
+      })),
+    ],
+  };
+  const moreMenuItems: RowMenuItem[] = [...sharedItems, deleteItem];
+  const contextMenuItems: RowMenuItem[] = [
+    ...sharedItems,
+    ...(onStatusChange ? [statusSubmenu] : []),
+    deleteItem,
+  ];
+
+  // 拆成变量只是为了让右键菜单能包在外面而不重排一百多行的缩进。
+  const card = (
     // data-stage-index 注入阶段色（--rf-stage-color/--rf-stage-bar，见 tracker-board.css）：
     // 左侧 3px 竖条与状态圆点用与构成条同一套颜色；「已结束 / 待确认」不在主线，index 为 -1。
     // data-track-id：`?track=N` 深链按它找人滚动（整改 #18），所以只能是 id 本身。
     <article
+      ref={cardRef}
       className={className}
       data-stage-index={FUNNEL_STATUSES.indexOf(track.status)}
       data-track-id={track.id}
@@ -186,20 +289,37 @@ export default function TrackCard({
           <Typography.Text strong>
             {track.company || t("trackerUi.card.emptyCompany")}
           </Typography.Text>
-          {/* 岗位名可点（整改 #7）：跳岗位广场并打开该岗位详情，深链与其它入口统一
-              `/jobs?job_id=N`。拿不到岗位 id 时保持原来的纯文本，不给死链。 */}
+          {/* 岗位名（#6）：**Ctrl／Cmd＋单击**才进岗位广场并打开该岗位详情，普通点击留页。
+              与简历中心（内部／外部）共用 `CtrlClickJobLink`——组合键判定与 `preventDefault`/
+              `stopPropagation` 只有那一份实现，这里只给样式类。2026-12-04 #4 起不再挂悬停
+              提示气泡，悬停只剩手型光标。
+              深链仍统一 `/jobs?job_id=N`；拿不到派生 id 时保持纯文本，不给死链。 */}
           {jobIdValue !== null ? (
-            <Link
+            <CtrlClickJobLink
+              jobId={jobIdValue}
               className="track-card-job-link"
-              to={`/jobs?job_id=${jobIdValue}`}
-              title={t("trackerUi.card.openJob")}
+              onOpen={(id) => navigate(`/jobs?job_id=${id}`)}
             >
               {jobTitle}
-            </Link>
+            </CtrlClickJobLink>
           ) : (
             <Typography.Text type="secondary">{jobTitle}</Typography.Text>
           )}
-          {track.stage_note && <span className="track-stage-note">{track.stage_note}</span>}
+          {track.stage_note ? (
+            <TrackQuickEditTrigger quick={quick} track={track} variant="stage" name={displayName}>
+              {track.stage_note}
+            </TrackQuickEditTrigger>
+          ) : (
+            // 空态入口：虚线胶囊，悬停这一行才出现（触屏没有 hover，走 ⋮ 菜单的「快速编辑」）。
+            <TrackQuickEditTrigger
+              quick={quick}
+              track={track}
+              variant="stageEmpty"
+              name={displayName}
+            >
+              {t("trackerUi.quick.addStageNote")}
+            </TrackQuickEditTrigger>
+          )}
           {/* 关联链接：`target="_blank"` 必须配 `rel="noopener noreferrer"`，
               否则新页面能通过 `window.opener` 反向操纵本页。 */}
           {link && (
@@ -245,25 +365,7 @@ export default function TrackCard({
               </span>
             </button>
           </Dropdown>
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: buildMenu([
-                // 来源是系统字段：收进菜单顶部，不与「投递/更新」这些业务日期同级。
-                { key: "source", label: t(TRACK_SOURCE_LABEL_KEYS[track.source]), disabled: true },
-                { key: "source-divider", type: "divider" },
-                { key: "edit", label: t("trackerUi.card.action.edit"), onClick: onEdit },
-                {
-                  key: "delete",
-                  label: t("trackerUi.card.action.delete"),
-                  danger: true,
-                  // 软删由父级用 useDeleteUndo 兜：这里**不再问**，撤销入口在 Toast 上。
-                  undo: true,
-                  onClick: onDelete,
-                },
-              ]),
-            }}
-          >
+          <Dropdown trigger={["click"]} menu={{ items: buildMenu(moreMenuItems) }}>
             <Button
               size="small"
               type="text"
@@ -305,15 +407,29 @@ export default function TrackCard({
             {evidence}
           </span>
         )}
+        {/* 没有下一步时也留一个入口，但不占一行：虚线胶囊并进元信息行，悬停才显形。 */}
+        {!track.next_action && !track.next_action_date && (
+          <TrackQuickEditTrigger quick={quick} track={track} variant="nextEmpty" name={displayName}>
+            {t("trackerUi.quick.addNextAction")}
+          </TrackQuickEditTrigger>
+        )}
       </div>
 
       {(track.next_action || track.next_action_date) && (
         <div className={`track-card-next${overdue ? " is-overdue" : ""}`}>
           <span className="track-card-next-label">{t("trackerUi.card.nextStep")}</span>
           <span className="track-card-next-body">
-            <span>{track.next_action || t("trackerUi.card.emptyNextAction")}</span>
+            {track.next_action ? (
+              <TrackQuickEditTrigger quick={quick} track={track} variant="next" name={displayName}>
+                {track.next_action}
+              </TrackQuickEditTrigger>
+            ) : (
+              <span>{t("trackerUi.card.emptyNextAction")}</span>
+            )}
             {track.next_action_date && (
-              <span className="track-card-date-chip">{shortDate(track.next_action_date)}</span>
+              <TrackQuickEditTrigger quick={quick} track={track} variant="chip" name={displayName}>
+                {shortDate(track.next_action_date)}
+              </TrackQuickEditTrigger>
             )}
             {overdue && (
               <span className="track-card-overdue">
@@ -328,5 +444,15 @@ export default function TrackCard({
         <Typography.Paragraph className="track-card-note">{track.note}</Typography.Paragraph>
       )}
     </article>
+  );
+
+  return (
+    // 右键菜单（#08）：整卡可见内容上右键 = 与 ⋮ 同一份动作，另加一项「更改状态」。
+    // 只包住 `<article>`：行与行之间的空白属于 `.tracker-list`，在那里右键不弹菜单；
+    // 链接与输入框由 `useNativeContextMenuGuard` 让位给浏览器（原生右键照常可用）。
+    // `adaptive` 与岗位广场 / 简历中心同一口径（#07）：矮窗口先压行高，不出现内部滚动。
+    <RowContextMenu items={contextMenuItems} adaptive>
+      {card}
+    </RowContextMenu>
   );
 }

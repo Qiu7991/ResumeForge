@@ -59,9 +59,7 @@ export default function BackfillCandidateCompanyButton({
         duration: 6,
       });
     } catch (err) {
-      message.error(
-        err instanceof Error ? err.message : t("collectResult.backfillCompany.failed"),
-      );
+      message.error(err instanceof Error ? err.message : t("collectResult.backfillCompany.failed"));
     } finally {
       setSubmitting(false);
     }

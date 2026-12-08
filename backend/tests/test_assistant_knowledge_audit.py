@@ -53,9 +53,9 @@ README_MD = REPO_ROOT / "README.zh-CN.md"
 README_FEATURE_KEYS: dict[str, tuple[str, ...]] = {
     "岗位管理": ("job_manage",),
     "备选岗位": ("candidate_jobs",),
-    # 二开：AI 求职（自研采集工作台）。README 的「AI 求职」行与目录条目互为认领，
+    # 二开：智能找岗（自研采集工作台）。README 的「智能找岗」行与目录条目互为认领，
     # 采集 + 评分 + 按分数导入是同一段旅程，所以只有一条目录 key。
-    "AI 求职": ("ai_job_hunt",),
+    "智能找岗": ("ai_job_hunt",),
     "拖拽导入": ("drag_drop",),
     "批量设置状态": ("job_batch_status",),
     "岗位需求解读": ("job_analysis",),

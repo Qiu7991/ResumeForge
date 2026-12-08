@@ -11,9 +11,17 @@
  * - 转写中：转圈 +「识别中」，此时点它没有意义（loading 天然挡住点击）。
  *
  * 下方 12px 提示行只在 inline 形态出现：录音中显示「音频会发送到 <host>」（隐私告知），
- * 出错时显示对应错误文案（未配置不再占行，改在麦克风 Tooltip 中指路）。compact 形态
- * （面试追问的 Space.Compact 里）只给控件本身，提示与错误由所在卡片排版——紧凑容器里
- * 塞不下一行提示。
+ * 出错时显示对应错误文案（未配置不再占行，改在麦克风 Tooltip 中指路）。错误提示本身是
+ * **可关闭控件**（01，见 `VoiceErrorHint`）：点它或按 Enter/空格就清掉这一条。
+ * compact 形态（面试追问的 Space.Compact 里）只给控件本身，提示与错误由所在卡片排版——
+ * 紧凑容器里塞不下一行提示。
+ *
+ * #9：`recordingHint` 决定录音隐私告知落在哪。
+ * - `"inline"`（默认，面试页）：录音中在控件下方排一行提示；
+ * - `"tooltip"`（助手输入区）：**不渲染**那一行——助手输入区是绝对定位的浮层，提示会
+ *   压在输入框文字上（实测浮层顶到 textarea 里）。隐私告知改挂到空闲态麦克风 Tooltip
+ *   与录音胶囊的 `title`/`aria-label` 上，读屏与悬停都能拿到 host。
+ *   错误与设备提示两条在任何模式下都照常渲染：它们是"出了事必须看见"的信息。
  *
  * R06-C：inline 形态的空间提示行是**绝对定位**的（见 `styles/voice-input.css`），不再
  * 参与 `.voice-input` 的高度计算——此前它作为第二行子元素把整个包裹撑高，而工具栏是
@@ -23,7 +31,7 @@
  * voice 注入；不注入时组件内部自己持有一个 controller（助手输入框就是这种用法）。
  */
 
-import { AudioOutlined, StopOutlined } from "@ant-design/icons";
+import { AudioOutlined, CloseOutlined, StopOutlined } from "@ant-design/icons";
 import { Button, Tooltip, Typography } from "antd";
 import { useState } from "react";
 import { t } from "../../i18n";
@@ -32,14 +40,54 @@ import { useVoiceInput, type VoiceController } from "../../hooks/useVoiceInput";
 import { formatVoiceSeconds } from "./voiceFormat";
 import "../../styles/voice-input.css";
 
+/**
+ * 可关闭的错误提示（01）。
+ *
+ * 用户报的原话是"点这段红字应该能关掉"。所以提示本身就是控件：点它、或在它上面按
+ * Enter/空格 → `clearError()`。三个约束：
+ *
+ * 1. **只管关提示**：不清草稿、不触发录音（它和麦克风是并列的两个元素，结构上点不到）；
+ * 2. **键盘等价**：antd Button 本身就能聚焦，这里再显式处理 Enter/空格并 `preventDefault`
+ *    ——否则原生按钮激活会再补一次 click，`clearError()` 被调两遍；`stopPropagation`
+ *    还顺手挡住面试页那条"Enter 提交"的全局快捷键；
+ * 3. **下一次错误照常出现**：清的是 controller 里那一条，不是"以后别再报"。
+ */
+function VoiceErrorHint({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  useLocale();
+  const dismissHint = t("assistantComposer.voice.dismissHint");
+  return (
+    <Tooltip title={dismissHint}>
+      <Button
+        type="text"
+        size="small"
+        danger
+        className="voice-input-hint voice-input-hint--dismiss"
+        aria-label={t("assistantComposer.voice.dismissAria", { message })}
+        onClick={onDismiss}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          event.stopPropagation();
+          onDismiss();
+        }}
+      >
+        <span className="voice-input-hint-text">{message}</span>
+        <CloseOutlined className="voice-input-hint-close" aria-hidden="true" />
+      </Button>
+    </Tooltip>
+  );
+}
+
 /** 提示行：错误优先（未配置已收进 Tooltip 不再占行），其次一次性提示，然后是录音中的隐私告知。 */
-function VoiceHint({ voice }: { voice: VoiceController }) {
+function VoiceHint({
+  voice,
+  recordingHint = "inline",
+}: {
+  voice: VoiceController;
+  recordingHint?: "inline" | "tooltip";
+}) {
   if (voice.error && voice.error.code !== "not_configured") {
-    return (
-      <Typography.Text type="danger" className="voice-input-hint">
-        {voice.error.message}
-      </Typography.Text>
-    );
+    return <VoiceErrorHint message={voice.error.message} onDismiss={voice.clearError} />;
   }
   // 设备回退这类提示不是错误（录音仍在进行），所以走 warning 而不是 danger。
   if (voice.notice) {
@@ -49,6 +97,8 @@ function VoiceHint({ voice }: { voice: VoiceController }) {
       </Typography.Text>
     );
   }
+  // #9：tooltip 模式下隐私告知挂在胶囊的 title / aria-label 上，这里不再占一行。
+  if (recordingHint === "tooltip") return null;
   if (voice.status === "recording") {
     if (!voice.providerHost) return null;
     return (
@@ -67,6 +117,11 @@ export interface VoiceButtonProps {
   disabled?: boolean;
   /** inline = 自带提示行（答题框/助手输入区）；compact = 只给控件（Space.Compact 内）。 */
   variant?: "inline" | "compact";
+  /**
+   * 录音中隐私告知的位置（#9）：inline = 控件下方一行（面试页）；tooltip = 挂到 Tooltip
+   * 与胶囊的 title/aria-label（助手输入区，那里没有第二行的位置）。
+   */
+  recordingHint?: "inline" | "tooltip";
   /** 外层已持有 controller 时注入（面试页要据此禁用提交 / 拦截 Enter）。 */
   voice?: VoiceController;
 }
@@ -76,6 +131,7 @@ export function VoiceButton({
   maxSeconds = 180,
   disabled,
   variant = "inline",
+  recordingHint = "inline",
   voice,
 }: VoiceButtonProps) {
   useLocale();
@@ -92,6 +148,12 @@ export function VoiceButton({
   // disabled + 有明确文案：否则"点一下没反应"会让用户再点一下，正是 #8 的根因。
   const starting = active.status === "starting";
 
+  // #9：tooltip 模式下录音胶囊自己要把隐私告知说清楚（title 给鼠标、aria-label 给读屏）。
+  const stopLabel =
+    recordingHint === "tooltip" && active.providerHost
+      ? t("voiceInput.recording.stopWithHost", { host: active.providerHost })
+      : t("voiceInput.aria.stop");
+
   if (recording) {
     const recordingButton = (
       <button
@@ -101,8 +163,8 @@ export function VoiceButton({
             ? "voice-recording-button voice-recording-button--compact"
             : "voice-recording-button"
         }
-        aria-label={t("voiceInput.aria.stop")}
-        title={t("voiceInput.aria.stop")}
+        aria-label={stopLabel}
+        title={stopLabel}
         onClick={active.stop}
       >
         <span className="voice-recording-dot" aria-hidden="true" />
@@ -112,9 +174,10 @@ export function VoiceButton({
     );
     if (variant === "compact") return recordingButton;
     return (
-      <span className="voice-input">
+      // #8：这个分支只在录音时渲染，`is-recording` 因此恒为真——槽位按它锁回 92px 定宽。
+      <span className="voice-input is-recording">
         {recordingButton}
-        <VoiceHint voice={active} />
+        <VoiceHint voice={active} recordingHint={recordingHint} />
       </span>
     );
   }
@@ -124,7 +187,10 @@ export function VoiceButton({
   const guidancePinned = guidance === "pinned";
   const tooltipTitle = showSetupGuidance
     ? `${t("voiceInput.hint.notConfigured")} · ${t("voiceInput.hint.notConfiguredHelp")}`
-    : t("voiceInput.tooltip.start", { seconds: maxSeconds });
+    : // #9：tooltip 模式把"音频发到哪"写进悬停提示——那是助手输入区里唯一的告知位置。
+      recordingHint === "tooltip" && active.providerHost
+      ? t("voiceInput.tooltip.startPrivacy", { seconds: maxSeconds, host: active.providerHost })
+      : t("voiceInput.tooltip.start", { seconds: maxSeconds });
 
   const button = (
     <Tooltip
@@ -175,7 +241,7 @@ export function VoiceButton({
   return (
     <span className="voice-input">
       {button}
-      <VoiceHint voice={active} />
+      <VoiceHint voice={active} recordingHint={recordingHint} />
     </span>
   );
 }

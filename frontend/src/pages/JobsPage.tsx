@@ -5,7 +5,6 @@ import type { TableRowSelection } from "antd/es/table/interface";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { markCandidateJobImported } from "../api/candidateJob";
-import { openBrowserUrl } from "../api/apply";
 import { deleteJob, getJob } from "../api/jobs";
 import GenerateResumeModal from "../features/resume/generate/GenerateResumeModal";
 import JobAnalysisModal from "../features/jobs/JobAnalysisModal";
@@ -21,6 +20,8 @@ import { JobImportModal } from "../features/jobs/JobImportModal";
 import { ImportFromUrlLauncher } from "../features/jobs/ImportFromUrlLauncher";
 import JobCompletenessFilter from "../features/jobs/JobCompletenessFilter";
 import JobTable from "../features/jobs/JobTable";
+import { useJobTrackForm } from "../features/jobs/useJobTrackForm";
+import TrackFormModal from "../features/tracker/TrackFormModal";
 import ErrorState from "../components/common/ErrorState";
 import type { CandidateJobDetail, Job, JobList } from "../types";
 import { BatchToolbar } from "./jobs/BatchToolbar";
@@ -33,6 +34,7 @@ import { useJobBulkActions } from "./jobs/useJobBulkActions";
 import BatchConfigModal from "../features/batch/BatchConfigModal";
 import { useJobBackfill } from "./jobs/useJobBackfill";
 import { useJobQueue } from "./jobs/useJobQueue";
+import { useJobWebForm } from "./jobs/useJobWebForm";
 import { useJobsPageState } from "./jobs/useJobsPageState";
 import { useSelectAllJobs } from "./jobs/useSelectAllJobs";
 import { useJobBatchActions } from "./jobs/useJobBatchActions";
@@ -98,7 +100,6 @@ export default function JobsPage() {
   const [matchBatchView, setMatchBatchView] = useState<"setup" | "history">("setup");
   // 筛选条入口 = 横向对比；批量菜单的「匹配度分析」= 逐岗结论。两者共用同一个面板。
   const [matchBatchMode, setMatchBatchMode] = useState<"match" | "compare">("compare");
-  const [webFormJobId, setWebFormJobId] = useState<number | null>(null);
   const [selectedJobIds, setSelectedJobIds] = useState<number[]>([]);
   const [batchStatus, setBatchStatus] = useState<string>();
   const [batchAction, setBatchAction] = useState<BatchAction>(null);
@@ -111,6 +112,8 @@ export default function JobsPage() {
   const [importCandidate, setImportCandidate] = useState<CandidateJobDetail | null>(null);
   const [importedCandidateId, setImportedCandidateId] = useState<number | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
+  // 「添加到求职进度」（PR-16）：当前岗位 / 已有条数 / 开关都在 hook 里（页面只接线）。
+  const trackForm = useJobTrackForm();
 
   // R5 快捷键「新建岗位」：App 侧只在 /jobs 派发，这里把它接到既有的新建弹窗上
   // （与点「手动添加」同一条路径：清掉编辑态与导入预填，再打开表单）。
@@ -180,34 +183,7 @@ export default function JobsPage() {
 
   const { addJobToQueue, queueJobId } = useJobQueue();
 
-  const openJobWebForm = useCallback(
-    async (job: Job) => {
-      if (!job.source_url || webFormJobId !== null) return;
-      setWebFormJobId(job.id);
-      try {
-        /*
-         * 「前往投递」必须走**投递台专用浏览器**（apply/browser/open-url，端口 9333）。
-         *
-         * 上游 2.0 把它接到了网申填表浏览器（webform/browser/open-url，端口 9344），
-         * 于是用户在投递台已经登录/开着 9333 的情况下点「前往投递」会再拉起一个
-         * 完全独立的 9344 实例——看起来就是"又开了一个新的浏览器环境"（2026-11-08 反馈）。
-         *
-         * 1.x 的口径是 openBrowserUrl（与投递台同源、共用登录态），这里改回它：
-         * 两个浏览器是**故意**分开的（网申填表不能碰投递台的登录态），
-         * 但"前往投递"这个动作属于投递台，不该落到网申那边。
-         */
-        await openBrowserUrl(job.source_url);
-        message.success(t("pagesMisc.jobsPage.toast.applyBrowserOpened"), 8);
-      } catch (error) {
-        message.error(
-          error instanceof Error ? error.message : t("pagesMisc.jobsPage.error.webFormFailed"),
-        );
-      } finally {
-        setWebFormJobId(null);
-      }
-    },
-    [message, webFormJobId],
-  );
+  const { openJobWebForm, webFormJobId } = useJobWebForm();
 
   // 批量动作（改状态 / 删除 / 加入投递队列）在独立 hook 里：页面组合层只负责接线，
   // 勾选与忙态仍由本页持有（BatchToolbar 的按钮据此禁用）。
@@ -390,6 +366,7 @@ export default function JobsPage() {
           onOpenDetail={openDetail}
           onGenerate={(job) => void getJob(job.id).then(setGenerateJob)}
           onWrite={(job) => void getJob(job.id).then(setManualResumeJob)}
+          onAddToTrack={trackForm.openFor}
           onViewResumes={(job) => navigate("/resumes?job_id=" + job.id)}
           onEdit={(job) => {
             // 列表项已瘦身（无 JD 全文），编辑前先取全量。
@@ -407,6 +384,17 @@ export default function JobsPage() {
             setPage(nextPage);
             setPageSize(nextPageSize);
           }}
+        />
+      )}
+
+      {trackForm.job && trackForm.initial && (
+        <TrackFormModal
+          open
+          track={null}
+          initial={trackForm.initial}
+          existingCount={trackForm.existingCount}
+          onClose={trackForm.close}
+          onSaved={trackForm.onSaved}
         />
       )}
 

@@ -570,6 +570,11 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          # 双架构都附：macOS Intel（x64）在 [v2.4.0, v2.5.0) 停发过一段时间（cryptography
+          # 50.x 没有 Intel macOS wheel，见 CHANGELOG 2.4.0），v2.5.0 起恢复——逐字几何改由
+          # PDFium 提供之后那条依赖整条移除。停发区间与恢复版本线由
+          # scripts/tests/DesktopPackageUpgrade.psm1 的 $script:MacosIntelRestoredFrom 定义，
+          # 发布资产校验与升级矩阵都读它，这里不要再写死任何架构过滤。
           gh release upload "$TAG" \
             macos-installers/ResumeForge-*.dmg \
             macos-installers/ResumeForge-*.dmg.sha256 \

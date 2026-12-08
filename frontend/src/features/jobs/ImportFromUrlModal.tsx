@@ -1,55 +1,44 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 岗位广场「从链接导入」弹窗（#16C + #17A-F）。
+ * 岗位广场「从链接导入」弹窗（#16C + #17A-F + #8/#7）。
  *
- * 两阶段流程：
- * 1. 抓列表（1 次请求）→ 预览表：每行可编辑、可取消勾选，显示来源 URL、原文摘要与四态；
- * 2. 对勾选的行「补齐详情」：按 ≤5 条/批逐批请求（同域限速 ≥2s），显示进度、可停止；
- *    中断时已完成的行保留，未完成的仍是「待补详情」。
+ * 流程：
+ * 1. 多行粘贴链接（每行一个，允许空行）→ 输入区就地校验（非法行给行号+原因，合法行照跑）；
+ * 2. 前端队列逐链接抓取（全局 4 / 同域 1 / 浏览器 1），每条按序显示状态，先完成的可先审阅；
+ * 3. 结果按**输入来源分组**纵向排列，每行可编辑、勾选、展开、删除，可对任一结果「视觉重抓」
+ *    （先说明截图会发给模型，结果进入待审阅卡片）；
+ * 4. 对勾选的行「补齐详情」（每批 ≤5 条、按来源分组），最后点「导入」才写库。
  *
- * 导入后停在岗位广场（父组件刷新列表），不自动入队、不自动投递；详情没补的行如实写空，
- * 由预览里的「待补详情」说明，不拿列表摘要冒充 JD。
+ * 这个文件只负责把各块串起来：队列在 `importUrlQueue.ts` / `useUrlImportBatch.ts`，
+ * 补详情在 `useDetailFill.ts`，视觉在 `useVisualRecapture.ts`，来源归属在 `importRowSource.ts`，
+ * 输入区/折叠摘要/结果列表/底栏各一个组件。
  */
-import { LinkOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  App,
-  Button,
-  Flex,
-  Input,
-  InputNumber,
-  Modal,
-  Radio,
-  Select,
-  Space,
-  Typography,
-} from "antd";
+import { App, Button, Modal, Radio, Space, Typography } from "antd";
+import type { TextAreaRef } from "antd/es/input/TextArea";
 import { useRef, useState } from "react";
-import { isCancellation } from "../../api/client";
 import EmptyState from "../../components/common/EmptyState";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
-import { commitFromUrl, fetchRowDetails, previewFromUrl } from "./importFromUrlApi";
-import type { FetchEngine, FromUrlPreview, FromUrlRow } from "./importFromUrlApi";
-import { ImportFromUrlPreviewTable } from "./ImportFromUrlPreviewTable";
-import type { EditableRow } from "./ImportFromUrlPreviewTable";
-
-/** 每批补详情条数：与后端 DETAIL_BATCH_LIMIT 一致（同域 ≥2s，5 条约 10 秒一批）。 */
-const DETAIL_BATCH_LIMIT = 5;
-/** 单次最多抓多少条（16E 硬上限 200）。 */
-const MAX_PREVIEW_ROWS = 200;
+import { commitFromUrl } from "./importFromUrlApi";
+import type { FetchEngine } from "./importFromUrlApi";
+import { ImportUrlResultList } from "./ImportUrlResultList";
+import { ImportUrlFooter } from "./ImportUrlFooter";
+import { ImportUrlForm } from "./ImportUrlForm";
+import { ImportUrlPreviewMeta } from "./ImportUrlPreviewMeta";
+import { ImportUrlSourceSummary } from "./ImportUrlSourceSummary";
+import { ImportUrlVisualReview } from "./ImportUrlVisualReview";
+import { resolveRowSource } from "./importRowSource";
+import { MAX_BATCH_LINKS, parseUrlLines } from "./importUrlQueue";
+import type { ParsedUrlLine } from "./importUrlQueue";
+import { useDetailFill, withoutLocalFields } from "./useDetailFill";
+import { mergeVisualReview, useUrlImportBatch } from "./useUrlImportBatch";
+import { useVisualRecapture, type VisualReview } from "./useVisualRecapture";
 
 interface Props {
   open: boolean;
   onClose: () => void;
   /** 导入成功（哪怕部分失败）后刷新岗位列表。 */
   onImported: () => void;
-}
-
-function withoutKey(row: EditableRow): FromUrlRow {
-  const { key, ...rest } = row;
-  void key; // 本地行 key 只用于前端对位，后端 schema 不认它。
-  return rest;
 }
 
 export function ImportFromUrlModal({ open, onClose, onImported }: Props) {
@@ -61,135 +50,140 @@ export function ImportFromUrlModal({ open, onClose, onImported }: Props) {
   const [limit, setLimit] = useState<number | null>(null);
   // #16 分页：默认只抓 1 页；只跟随页面自己给出的「下一页」，不猜 URL 模板。
   const [pages, setPages] = useState(1);
-  const [preview, setPreview] = useState<FromUrlPreview | null>(null);
-  const [rows, setRows] = useState<EditableRow[]>([]);
-  const [selectedKeys, setSelectedKeys] = useState<number[]>([]);
-  const [fetching, setFetching] = useState(false);
+  const [invalid, setInvalid] = useState<ParsedUrlLine[]>([]);
+  const [inputError, setInputError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [detailProgress, setDetailProgress] = useState<{ done: number; total: number } | null>(
-    null,
-  );
   const [mergeMode, setMergeMode] = useState<"skip" | "fill_empty">("skip");
-  const nextKey = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
-  const busy = fetching || importing || detailProgress !== null;
+  const textareaRef = useRef<TextAreaRef | null>(null);
 
-  const reset = () => {
+  const batch = useUrlImportBatch();
+  const visual = useVisualRecapture();
+  const detail = useDetailFill({
+    rows: batch.rows,
+    selectedKeys: batch.selectedKeys,
+    items: batch.items,
+    engine,
+    fallbackUrl: url,
+    replaceRows: batch.replaceRows,
+  });
+  const { items, rows, selectedKeys, setSelectedKeys } = batch;
+  const busy = batch.running || importing || detail.progress !== null;
+
+  const resetInput = () => {
     setUrl("");
     setLimit(null);
     setPages(1);
-    setPreview(null);
-    setRows([]);
-    setSelectedKeys([]);
-    setDetailProgress(null);
+    setInvalid([]);
+    setInputError(null);
     setMergeMode("skip");
   };
 
   const close = () => {
     if (busy) return;
-    abortRef.current?.abort();
-    reset();
+    batch.reset();
+    visual.reset();
+    resetInput();
     onClose();
   };
 
-  const fetchPreview = async (intent: "auto" | "job_detail" = "auto") => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      message.warning(t("jobsImport.error.urlRequired"));
-      return;
-    }
-    setFetching(true);
-    try {
-      const result = await previewFromUrl({
-        url: trimmed,
-        engine,
-        limit: limit ?? 0,
-        intent,
-        pages: intent === "job_detail" ? 1 : pages,
-      });
-      const mapped = result.rows.map((row) => ({ ...row, key: nextKey.current++ }));
-      setPreview(result);
-      setRows(mapped);
-      setSelectedKeys(mapped.map((row) => row.key));
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : String(error));
-    } finally {
-      setFetching(false);
-    }
+  /** 输入期校验（#17A）：边写边标非法行，合法行照旧可以开跑。 */
+  const changeUrl = (value: string) => {
+    setUrl(value);
+    setInputError(null);
+    setInvalid(parseUrlLines(value).filter((line) => line.error !== null));
   };
 
-  const onEdit = (key: number, field: string, value: string) => {
-    setRows((previous) =>
-      previous.map((row) =>
-        row.key === key ? { ...row, data: { ...row.data, [field]: value } } : row,
-      ),
+  /** 开跑一批：非法行只列出来，合法行继续跑；一条都不能跑时聚焦输入框。 */
+  const startBatch = (intent: "auto" | "job_detail" = "auto") => {
+    setInputError(null);
+    const result = batch.start(url, {
+      engine,
+      limit: limit ?? 0,
+      pages: intent === "job_detail" ? 1 : pages,
+      intent,
+    });
+    setInvalid(result.invalid);
+    if (!result.ok) {
+      setInputError(
+        result.overflow
+          ? t("jobsImport.error.tooMany", { max: MAX_BATCH_LINKS })
+          : t("jobsImport.error.enterAtLeastOne"),
+      );
+      textareaRef.current?.focus();
+      return;
+    }
+    // 新批次 = 新的行：上一批的待审阅结果与在飞请求一起作废（#8-3）。
+    visual.reset();
+  };
+
+  const cancelBatch = () => {
+    const stopped = batch.cancel();
+    if (stopped > 0) message.info(t("jobsImport.progress.batchCancelled", { count: stopped }));
+  };
+
+  const hasExisting = rows.some((row) => row.existing_job_id != null);
+  const succeededItems = items.filter((item) => item.preview !== null);
+
+  /**
+   * 视觉重抓：调用方（Popconfirm）已确认"截图会发给当前配置的模型"，这里只发请求。
+   *
+   * 目标地址只从**这一行自己的来源**里取（详情 → 来源 → 所属那条输入），
+   * 绝不退回输入框里的整段文本——多行粘贴时那是一串链接，不是 URL。
+   */
+  const requestVisual = async (rowKey: number) => {
+    const row = rows.find((candidate) => candidate.key === rowKey);
+    if (!row) return;
+    const source = resolveRowSource(row, items);
+    if (!source) {
+      message.warning(t("jobsImport.error.rowNoSource"));
+      return;
+    }
+    const fields: Record<string, string> = {};
+    if (row.data?.title) fields.title = row.data.title;
+    if (row.data?.company) fields.company = row.data.company;
+    const outcome = await visual.request({
+      batchId: row.batchId,
+      rowKey: row.key,
+      sourceItemId: row.sourceItemId,
+      url: source.url,
+      label: row.data?.title?.trim() || t("jobsImport.preview.untitled"),
+      engine,
+      fields,
+      current: { ...(row.data ?? {}) },
+    });
+    // `stale`（旧批次 / 同行更新的一次请求 / 已关闭）不弹提示：那条结果已经不属于当前界面。
+    if (outcome.status === "failed") message.error(outcome.error || t("jobsImport.visual.failed"));
+  };
+
+  const applyVisual = (review: VisualReview) => {
+    const row = rows.find((candidate) => candidate.key === review.rowKey);
+    const current = visual.reviews.find((candidate) => candidate.requestId === review.requestId);
+    // 应用前再校验一次归属：行被删了、换了批次、或被同行新请求取代 → 这条结果没有归属。
+    if (!row || !current || row.batchId !== review.batchId) {
+      visual.settle(review.requestId);
+      message.info(t("jobsImport.visual.discarded"));
+      return;
+    }
+    const merged = mergeVisualReview(row, review);
+    batch.replaceRow(merged.row);
+    // 有字段因为"请求发出后被改过"而保留用户的值：卡片转成摘要并标出来，别让用户以为没生效。
+    visual.settle(review.requestId, { applied: merged.applied, kept: merged.kept });
+    message.success(
+      merged.kept.length > 0
+        ? t("jobsImport.visual.appliedKept", { count: merged.kept.length })
+        : t("jobsImport.visual.applied"),
     );
   };
 
-  const onRemove = (key: number) => {
-    setRows((previous) => previous.filter((row) => row.key !== key));
-    setSelectedKeys((previous) => previous.filter((item) => item !== key));
+  const discardVisual = (review: VisualReview) => {
+    visual.settle(review.requestId);
+    message.info(t("jobsImport.visual.discarded"));
   };
 
-  const selectedRows = rows.filter((row) => selectedKeys.includes(row.key));
-  const pendingRows = selectedRows.filter(
-    (row) =>
-      row.detail_url &&
-      (row.field_states?.description === "not_fetched" ||
-        row.field_states?.description === "fetch_failed"),
-  );
-  const hasExisting = rows.some((row) => row.existing_job_id != null);
-
-  const stopDetails = () => {
-    abortRef.current?.abort();
-    message.info(t("jobsImport.progress.interrupted"));
-  };
-
-  const fillDetails = async () => {
-    const targets = pendingRows;
-    if (targets.length === 0) {
-      message.info(t("jobsImport.state.notFetched"));
-      return;
-    }
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setDetailProgress({ done: 0, total: targets.length });
-    let done = 0;
-    let failed = 0;
-    try {
-      for (let start = 0; start < targets.length; start += DETAIL_BATCH_LIMIT) {
-        const batch = targets.slice(start, start + DETAIL_BATCH_LIMIT);
-        const result = await fetchRowDetails(
-          batch.map(withoutKey),
-          engine,
-          preview?.url ?? url.trim(),
-          controller.signal,
-        );
-        const byKey = new Map(batch.map((row, index) => [row.key, result.rows[index]]));
-        setRows((previous) =>
-          previous.map((row) => {
-            const updated = byKey.get(row.key);
-            return updated ? { ...updated, key: row.key } : row;
-          }),
-        );
-        done += batch.length;
-        failed += result.rows.filter(
-          (row) => row.field_states?.description === "fetch_failed",
-        ).length;
-        setDetailProgress({ done, total: targets.length });
-        if (controller.signal.aborted) break;
-      }
-    } catch (error) {
-      if (!isCancellation(error)) {
-        message.error(error instanceof Error ? error.message : String(error));
-      }
-    } finally {
-      abortRef.current = null;
-      setDetailProgress(null);
-    }
-    if (failed > 0) {
-      message.warning(t("jobsImport.toast.detailFailed", { count: failed }));
-    }
+  const removeRow = (key: number) => {
+    batch.removeRow(key);
+    // 行没了，它的待审阅结果也没有归属了（否则卡片会指向一个不存在的岗位）。
+    visual.dropForRow(key);
   };
 
   const doImport = async () => {
@@ -200,7 +194,10 @@ export function ImportFromUrlModal({ open, onClose, onImported }: Props) {
     }
     setImporting(true);
     try {
-      const result = await commitFromUrl(selected.map(withoutKey), mergeMode === "fill_empty");
+      const result = await commitFromUrl(
+        selected.map(withoutLocalFields),
+        mergeMode === "fill_empty",
+      );
       if (result.imported > 0) {
         message.success(t("jobsImport.toast.imported", { count: result.imported }));
       }
@@ -216,7 +213,9 @@ export function ImportFromUrlModal({ open, onClose, onImported }: Props) {
         return;
       }
       if (result.imported > 0 || result.updated > 0) onImported();
-      reset();
+      batch.reset();
+      visual.reset();
+      resetInput();
       onClose();
     } catch (error) {
       message.error(error instanceof Error ? error.message : String(error));
@@ -225,22 +224,12 @@ export function ImportFromUrlModal({ open, onClose, onImported }: Props) {
     }
   };
 
-  const methodLabel =
-    preview?.method === "model" ? t("jobsImport.method.model") : t("jobsImport.method.rules");
-
-  // #16 分页：truncated 时如实说明「为什么停」，不假装抓全了。
-  const truncatedNotice = preview?.truncated
-    ? preview.stop_reason === "limit"
-      ? t("jobsImport.notice.truncatedLimit", {
-          fetched: preview.pages_fetched,
-          requested: preview.pages_requested,
-        })
-      : preview.stop_reason === "http_error"
-        ? t("jobsImport.notice.truncatedHttpError", { fetched: preview.pages_fetched })
-        : preview.stop_reason === "rejected"
-          ? t("jobsImport.notice.truncatedRejected", { fetched: preview.pages_fetched })
-          : t("jobsImport.notice.truncatedGeneric", { fetched: preview.pages_fetched })
-    : "";
+  const failedCount = items.filter((item) => item.status === "failed").length;
+  // 抓取结束后把参数与逐链接进度收成一行摘要；有失败链接或非法行时保持展开——
+  // 失败与"第 N 行不是链接"必须当场看得见，收起来等于让用户自己去找。
+  const collapseSource =
+    rows.length > 0 && !batch.running && failedCount === 0 && invalid.length === 0;
+  const sourceCount = new Set(items.map((item) => item.lineNo)).size;
 
   return (
     <Modal
@@ -250,168 +239,109 @@ export function ImportFromUrlModal({ open, onClose, onImported }: Props) {
       onCancel={close}
       mask={{ closable: false }}
       footer={
-        <Flex justify="space-between" align="center" gap={12} wrap>
-          <Space wrap>
-            <Typography.Text type="secondary">
-              {t("jobsImport.selected", { count: selectedKeys.length })}
-            </Typography.Text>
-            <Button
-              disabled={busy || pendingRows.length === 0}
-              onClick={() => void fillDetails()}
-              loading={detailProgress !== null}
-            >
-              {t("jobsImport.action.fetchDetails", { count: pendingRows.length })}
-            </Button>
-            {detailProgress ? (
-              <Button danger onClick={stopDetails}>
-                {t("jobsImport.action.stopDetails")}
-              </Button>
-            ) : null}
-          </Space>
-          <Space>
-            <Button disabled={busy} onClick={close}>
-              {t("common.action.cancel")}
-            </Button>
-            <Button
-              type="primary"
-              loading={importing}
-              disabled={busy || selectedKeys.length === 0}
-              onClick={() => void doImport()}
-            >
-              {t("jobsImport.action.import", { count: selectedKeys.length })}
-            </Button>
-          </Space>
-        </Flex>
+        <ImportUrlFooter
+          selectedCount={selectedKeys.length}
+          pendingCount={detail.pendingRows.length}
+          detailProgress={detail.progress}
+          running={batch.running}
+          importing={importing}
+          busy={busy}
+          onFill={() => void detail.fill()}
+          onStop={detail.stop}
+          onCancelBatch={cancelBatch}
+          onClose={close}
+          onImport={() => void doImport()}
+        />
       }
     >
-      <div className="jobs-import-form">
-        {/* 第一行只放「输入 + 主按钮」：两者底边对齐，说明文字移到行外，
-            不再靠外层自动换行把按钮甩到第二行左侧。 */}
-        <div className="jobs-import-url-row">
-          <div className="jobs-import-field jobs-import-url">
-            <Typography.Text strong>{t("jobsImport.form.urlLabel")}</Typography.Text>
-            <Input
-              value={url}
-              prefix={<LinkOutlined />}
-              placeholder={t("jobsImport.form.urlPlaceholder")}
-              disabled={busy}
-              onChange={(event) => setUrl(event.target.value)}
-              onPressEnter={() => void fetchPreview()}
-            />
-          </div>
-          <Button
-            type="primary"
-            ghost
-            loading={fetching}
-            disabled={importing}
-            onClick={() => void fetchPreview()}
-          >
-            {rows.length > 0 ? t("jobsImport.action.refetch") : t("jobsImport.action.fetch")}
-          </Button>
-        </div>
-        <Typography.Text type="secondary" className="jobs-import-hint">
-          {t("jobsImport.form.urlHint")}
-        </Typography.Text>
+      <ImportUrlSourceSummary
+        items={items}
+        doneCount={batch.doneCount}
+        running={batch.running}
+        failedCount={failedCount}
+        sourceCount={sourceCount}
+        jobCount={rows.length}
+        onCancel={cancelBatch}
+        onRetryItem={(id) => batch.retryItem(id)}
+        onRetryFailed={() => batch.retryFailed()}
+        collapsed={collapseSource}
+      >
+        <ImportUrlForm
+          url={url}
+          onUrlChange={changeUrl}
+          engine={engine}
+          onEngineChange={setEngine}
+          limit={limit}
+          onLimitChange={setLimit}
+          pages={pages}
+          onPagesChange={setPages}
+          disabled={busy}
+          fetching={batch.running}
+          hasRows={rows.length > 0}
+          invalid={invalid}
+          inputError={inputError}
+          textareaRef={textareaRef}
+          onSubmit={() => startBatch()}
+        />
+      </ImportUrlSourceSummary>
 
-        {/* 第二行按栅格铺三个参数，每列「标签 → 控件 → 说明」纵向堆叠；
-            改变的是换行方式，不是信息量——三个说明各自跟着自己的控件。 */}
-        <div className="jobs-import-params">
-          <div className="jobs-import-field">
-            <Typography.Text strong>{t("jobsImport.form.engineLabel")}</Typography.Text>
-            <Select<FetchEngine>
-              value={engine}
-              style={{ width: "100%" }}
-              disabled={busy}
-              onChange={setEngine}
-              options={[
-                { value: "auto", label: t("jobsImport.form.engineAuto") },
-                { value: "browser", label: t("jobsImport.form.engineBrowser") },
-              ]}
-            />
-            <Typography.Text type="secondary" className="jobs-import-hint">
-              {t("jobsImport.form.engineHint")}
-            </Typography.Text>
-          </div>
-          <div className="jobs-import-field">
-            <Typography.Text strong>{t("jobsImport.form.limitLabel")}</Typography.Text>
-            <InputNumber
-              min={0}
-              max={MAX_PREVIEW_ROWS}
-              value={limit}
-              style={{ width: "100%" }}
-              placeholder={t("jobsImport.form.limitPlaceholder")}
-              disabled={busy}
-              onChange={(value) => setLimit(typeof value === "number" ? value : null)}
-            />
-            <Typography.Text type="secondary" className="jobs-import-hint">
-              {t("jobsImport.form.limitHint")}
-            </Typography.Text>
-          </div>
-          <div className="jobs-import-field">
-            <Typography.Text strong>{t("jobsImport.form.pagesLabel")}</Typography.Text>
-            <InputNumber
-              min={1}
-              max={10}
-              value={pages}
-              style={{ width: "100%" }}
-              disabled={busy}
-              aria-label={t("jobsImport.form.pagesLabel")}
-              onChange={(value) => setPages(typeof value === "number" ? value : 1)}
-            />
-            <Typography.Text type="secondary" className="jobs-import-hint">
-              {t("jobsImport.form.pagesHint")}
-            </Typography.Text>
-          </div>
-        </div>
-      </div>
-      {preview && (
+      {succeededItems.length === 1 && !batch.running ? (
         <Button
           type="link"
+          className="jobs-import-refetch-detail"
           disabled={busy || undefined}
-          onClick={() => void fetchPreview("job_detail")}
+          onClick={() => startBatch("job_detail")}
         >
           {t("jobsImport.action.refetchDetail")}
         </Button>
-      )}
-
-      {preview && preview.warnings.length > 0 ? (
-        <Alert
-          style={{ marginTop: 12 }}
-          type="warning"
-          showIcon
-          title={t("jobsImport.notice.warnings")}
-          description={
-            <ul style={{ margin: 0, paddingInlineStart: 18 }}>
-              {preview.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          }
-        />
       ) : null}
 
-      {preview ? (
-        <>
-          <Typography.Text type="secondary" style={{ display: "block", marginTop: 12 }}>
-            {t("jobsImport.preview.total", { count: rows.length })}
+      {visual.reviews.map((review) => (
+        <ImportUrlVisualReview
+          key={review.requestId}
+          review={review}
+          onApply={() => applyVisual(review)}
+          onDiscard={() => discardVisual(review)}
+          onClose={() => visual.settle(review.requestId)}
+        />
+      ))}
+
+      <ImportUrlPreviewMeta items={items} rowCount={rows.length} />
+
+      {hasExisting ? (
+        <div className="jobs-import-merge">
+          <Space wrap>
+            <Typography.Text>{t("jobsImport.merge.label")}</Typography.Text>
+            <Radio.Group
+              value={mergeMode}
+              disabled={busy}
+              onChange={(event) => setMergeMode(event.target.value as "skip" | "fill_empty")}
+            >
+              <Radio.Button value="skip">{t("jobsImport.merge.skip")}</Radio.Button>
+              <Radio.Button value="fill_empty">{t("jobsImport.merge.fillEmpty")}</Radio.Button>
+            </Radio.Group>
+          </Space>
+          <Typography.Text type="secondary" className="jobs-import-meta-line">
+            {t("jobsImport.merge.hint")}
           </Typography.Text>
-          <Typography.Text type="secondary" style={{ display: "block", fontSize: 12 }}>
-            {t("jobsImport.preview.meta", {
-              engine: preview.engine,
-              method: methodLabel,
-              date: preview.fetched_on,
-            })}
-          </Typography.Text>
-          <Typography.Text type="secondary" style={{ display: "block", fontSize: 12 }}>
-            {t("jobsImport.preview.pages", {
-              fetched: preview.pages_fetched,
-              requested: preview.pages_requested,
-            })}
-          </Typography.Text>
-          {truncatedNotice ? (
-            <Alert style={{ marginTop: 8 }} type="warning" showIcon title={truncatedNotice} />
-          ) : null}
-        </>
+        </div>
+      ) : null}
+
+      {rows.length > 0 ? (
+        <ImportUrlResultList
+          rows={rows}
+          items={items}
+          selectedKeys={selectedKeys}
+          onSelectedChange={setSelectedKeys}
+          onEdit={batch.editRow}
+          onRemove={removeRow}
+          onVisualRecapture={(key) => void requestVisual(key)}
+          visualBusyKeys={visual.busyKeys}
+          // 只有"还没应用"的结果算待审阅；已应用的卡片是摘要，不该再给行贴标记。
+          reviewKeys={visual.reviews
+            .filter((review) => !review.outcome)
+            .map((review) => review.rowKey)}
+        />
       ) : (
         <div className="jobs-import-empty">
           <EmptyState
@@ -428,38 +358,6 @@ export function ImportFromUrlModal({ open, onClose, onImported }: Props) {
           />
         </div>
       )}
-
-      {hasExisting ? (
-        <div style={{ marginTop: 8 }}>
-          <Space wrap>
-            <Typography.Text>{t("jobsImport.merge.label")}</Typography.Text>
-            <Radio.Group
-              value={mergeMode}
-              disabled={busy}
-              onChange={(event) => setMergeMode(event.target.value as "skip" | "fill_empty")}
-            >
-              <Radio.Button value="skip">{t("jobsImport.merge.skip")}</Radio.Button>
-              <Radio.Button value="fill_empty">{t("jobsImport.merge.fillEmpty")}</Radio.Button>
-            </Radio.Group>
-          </Space>
-          <Typography.Text type="secondary" style={{ display: "block", fontSize: 12 }}>
-            {t("jobsImport.merge.hint")}
-          </Typography.Text>
-        </div>
-      ) : null}
-
-      {rows.length > 0 ? (
-        <div style={{ marginTop: 12 }}>
-          <ImportFromUrlPreviewTable
-            rows={rows}
-            selectedKeys={selectedKeys}
-            onSelectedChange={setSelectedKeys}
-            onEdit={onEdit}
-            onRemove={onRemove}
-            detailProgress={detailProgress}
-          />
-        </div>
-      ) : null}
     </Modal>
   );
 }

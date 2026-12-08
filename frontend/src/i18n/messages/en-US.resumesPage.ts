@@ -12,14 +12,26 @@
 const resumesPage = {
   "resumesPage.page.newResume": "New resume",
   "resumesPage.page.deliveryArchive": "Delivery archive",
-  "resumesPage.page.jobFilterTag": "Filtered by job: {job}",
-  "resumesPage.page.clearFilter": "Clear filter",
   "resumesPage.filter.jobRelation": "Job association",
   "resumesPage.filter.jobRelationAria": "Filter by job association",
   "resumesPage.filter.hasJob": "Has a target job",
   "resumesPage.filter.general": "General Resume",
 
   "resumesPage.jobFilter.label": "Filter by job",
+  /** Accessible name of the select when a job is picked: carries the **full** name for screen readers. */
+  "resumesPage.jobFilter.selectedAria": "Filter by job: {job}",
+  /** The only clear entry for the job filter (#4). */
+  "resumesPage.jobFilter.clear": "Clear job filter",
+
+  "resumesPage.companyFilter.label": "Filter by company",
+  "resumesPage.companyFilter.placeholder": "Search companies",
+  "resumesPage.companyFilter.selectedAria": "Filter by company: {company}",
+  "resumesPage.companyFilter.clear": "Clear company filter",
+  "resumesPage.companyFilter.noneOption": "No company",
+  "resumesPage.companyFilter.count": "{count} resumes",
+  "resumesPage.companyFilter.loadFailed": "Could not load the company list",
+  "resumesPage.companyFilter.retry": "Retry",
+  "resumesPage.jobFilter.tag": "Job: {job}",
 
   "resumesPage.sort.reset": "Restore default sort",
 
@@ -42,7 +54,7 @@ const resumesPage = {
     "{count} resumes selected ({groups} whole jobs included)",
   "resumesPage.list.group.selectionSummaryPlain": "{count} resumes selected",
   "resumesPage.list.totalGroups": "{groups} jobs · {resumes} resumes",
-  "resumesPage.list.sort.identity": "Sort by job title (general resumes by resume title)",
+  "resumesPage.list.sort.company": "Sort by company",
   "resumesPage.list.sort.updated": "Sort by the latest update in each group",
   "resumesPage.list.sort.delivery": "Sort by how many times this job was applied to",
 
@@ -233,6 +245,18 @@ const resumesPage = {
   "resumesPage.external.noMatches": "No matching external resumes",
   "resumesPage.external.clearFilters": "Clear filters",
   "resumesPage.external.uploadFiltersCleared": "Filters cleared to show the uploaded resume",
+  "resumesPage.external.group.count": "{count} resumes",
+  "resumesPage.external.group.matched": "{matched} matched / {total} total",
+  "resumesPage.external.group.latest": "Updated · {name}",
+  "resumesPage.external.group.latestWithTime": "Updated · {name} · {time}",
+  "resumesPage.external.group.expand": "Expand the resumes for this job",
+  "resumesPage.external.group.collapse": "Collapse the resumes for this job",
+  "resumesPage.external.group.expandLabel": "Expand",
+  "resumesPage.external.group.collapseLabel": "Collapse",
+  "resumesPage.external.group.favoriteBadge.none": "No favorites out of {total}",
+  "resumesPage.external.group.favoriteBadge.partial": "{count} of {total} favorited",
+  "resumesPage.external.group.favoriteBadge.all": "All {total} favorited",
+  "resumesPage.external.selectPage": "Select every external resume on this page",
 } as const;
 
 export default resumesPage;

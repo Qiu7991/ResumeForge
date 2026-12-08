@@ -73,11 +73,51 @@ class ExternalResumeDetail(ExternalResumeBrief):
     current_source: str = ""
 
 
+class ExternalResumeUnitOut(BaseModel):
+    """列表的**顶层条目**（组级分页，2026-12-04 #2）。
+
+    一条要么是「同岗位组」（该岗位有至少两份有效外部简历），要么是「独立文件」
+    （单份的岗位 / 没有关联岗位）。两种形态共用同一组字段，前端只按 `kind` 决定渲染：
+
+    - `key` 是稳定的顶层主键（`job:<id>` / `file:<id>`），分页与展开状态都以它为键；
+    - `total_count` 是**该岗位全部有效文件**的份数（不受关键词影响），
+      `matched_count` 是当前筛选命中的份数——两者在搜索时不同，界面用「N 份匹配」
+      区分"这个岗位一共几份"与"这次搜到几份"；
+    - `files` 是当前筛选命中、且属于这一条的文件（组：该岗位命中的全部文件，
+      独立文件：它自己）；组内按最近更新倒序、时间相同按 id 倒序。
+    - `favorite_count` / `earliest_created_at` 是**全量口径**的聚合（2026-12-04 002/003/006）：
+      组头收藏列要画「三态星」、上传时间列要给组内**最早**的那一个时间。两者都不能跟着
+      `keyword` 走，也不能从 `files` 里数——`files` 只是本次命中的那几份。
+      独立文件取自身（`favorite_count` = 0/1、`earliest_created_at` = 它自己的上传时间）。
+      两个字段都带默认值：老响应 / 老夹具没有它们时前端按「0 / 无」渲染，不会整片报错。
+    """
+
+    key: str
+    kind: Literal["group", "file"]
+    job_id: int | None = None
+    job_title: str = ""
+    total_count: int
+    matched_count: int
+    #: 组头摘要：最近更新的那一份（独立文件就是它自己）。
+    latest_name: str = ""
+    latest_updated_at: datetime | None = None
+    #: 组内已收藏份数（0 … `total_count`）；独立文件取自身。
+    favorite_count: int = 0
+    #: 组内最早上传时间（`min(created_at)`）；独立文件取自身。
+    earliest_created_at: datetime | None = None
+    files: list[ExternalResumeBrief] = Field(default_factory=list)
+
+
 class ExternalResumeListOut(BaseModel):
     items: list[ExternalResumeBrief]
     total: int
     page: int
     page_size: int
+    #: 组级分页（`?group=job`）才填：顶层条目（组 + 独立文件），按页下发。
+    #: 默认空数组 = 旧的按文件列表，既有调用方读 `items` / `total` 的行为不变。
+    units: list[ExternalResumeUnitOut] = Field(default_factory=list)
+    #: 顶层条目总数（分页器的 total）。`total` 始终是**命中文件数**，两者不能混用。
+    top_total: int | None = None
 
 
 class ExternalResumeUpdateInput(BaseModel):

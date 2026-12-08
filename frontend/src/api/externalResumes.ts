@@ -44,11 +44,48 @@ export interface ExternalResumeDetail extends ExternalResumeItem {
   current_source?: string;
 }
 
+/**
+ * 组级分页的一条**顶层条目**（2026-12-04 #2）：同岗位组或独立文件。
+ *
+ * 两种形态共用同一组字段，`kind` 只决定渲染方式：
+ * - `total_count`：该岗位**全部有效文件**的份数（不受关键词影响）；
+ * - `matched_count`：当前筛选命中的份数（搜索时两者不同，界面用「N 份匹配」区分）；
+ * - `favorite_count`：该岗位**全部有效文件**中已收藏的份数（同为全量口径）；独立文件取
+ *   自身（0 / 1）。组头收藏列是只读聚合星标，靠它画三态，**不能从 `files` 数**——
+ *   `files` 只是本次命中的那几份；
+ * - `earliest_created_at`：该岗位**最早上传时间**（`min(created_at)`）；独立文件取自身。
+ *   组头「上传时间」列用它，「最近更新」列用的是 `latest_updated_at`，两列不能同值；
+ * - `files`：当前筛选命中、属于这一条的文件（组内最近更新倒序）。
+ *
+ * 最后两个字段是后加的（2026-12-04 002/003/006）：老后端 / 老夹具没有它们，读侧一律用
+ * `?? 0` / `?? null` 归一，缺字段时组头退化成"暂无收藏 + 空时间"，而不是整表报错。
+ */
+export interface ExternalResumeUnit {
+  key: string;
+  kind: "group" | "file";
+  job_id: number | null;
+  job_title: string;
+  total_count: number;
+  matched_count: number;
+  /** 组头摘要：最近更新的那一份（独立文件就是它自己）。 */
+  latest_name: string;
+  latest_updated_at: string | null;
+  /** 组内已收藏份数（全量口径）；缺省 = 0。 */
+  favorite_count?: number;
+  /** 组内最早上传时间（全量口径）；缺省 = null。 */
+  earliest_created_at?: string | null;
+  files: ExternalResumeItem[];
+}
+
 export interface ExternalResumeList {
   items: ExternalResumeItem[];
   total: number;
   page: number;
   page_size: number;
+  /** `group=job` 才填：本页的顶层条目（组 + 独立文件）。 */
+  units?: ExternalResumeUnit[];
+  /** 顶层条目总数（分页器用它翻页）；`total` 始终是命中文件数。 */
+  top_total?: number | null;
 }
 
 /**
@@ -117,6 +154,11 @@ export function listExternalResumes(
     /** 服务端排序（T09）：字段 + 方向分开传，默认 `created_at desc`（不传即默认）。 */
     sort?: ExternalResumeSortKey;
     order?: ExternalResumeSortOrder;
+    /**
+     * 分页维度（2026-12-04 #2）：`job` = 组级分页（同岗位 ≥2 份合成一条组头，
+     * 单份与未关联各自一条）；默认 `file` 保持既有按文件分页，其它调用方不受影响。
+     */
+    group?: "file" | "job";
   } = {},
 ): Promise<ExternalResumeList> {
   return request(`/external-resumes${buildQuery(params)}`);

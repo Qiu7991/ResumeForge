@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** AI 求职助手会话、消息和流式事件类型。 */
 
+import type { AssistantSearchBudget } from "./assistantSearch";
 import type { ResumeKind } from "./resumeRef";
 
 export interface AssistantConversationBrief {
@@ -296,9 +297,15 @@ export interface AssistantMessage {
     duration_ms?: number;
     /** #33 这一轮的工具调用次数（后端按 `tool_calls` 计数）；缺失同上。 */
     tool_calls_count?: number;
+    /**
+     * 联网搜索额度快照（#搜索额度）：额度用完暂停时 `paused=true`，前端在气泡下方
+     * 渲染暂停卡片；「继续」后旧消息写 `resumed_by` 指向新回答，卡片不再出现。
+     */
+    search_budget?: AssistantSearchBudget;
   };
-  /** superseded（#13A）：被「重新生成」取代的旧回答，后端过滤后不会下发，仅作类型完整。 */
-  status: "pending" | "complete" | "error" | "cancelled" | "superseded";
+  /** superseded（#13A）：被「重新生成」取代的旧回答，后端过滤后不会下发，仅作类型完整。
+   *  interrupted（#10）：进程重启导致后台生成中断的遗留回答。 */
+  status: "pending" | "complete" | "error" | "cancelled" | "interrupted" | "superseded";
   /**
    * 消息类别（T01）：normal = 普通对话；proposal_result = 写操作终态的派生回写。
    * 可选：更早存下的历史消息没有这个字段，按 normal 处理。
@@ -345,6 +352,18 @@ export interface AssistantAttachmentInput {
 }
 
 /**
+ * 「工具」桶的两段拆分（需求 #5 B）。
+ *
+ * 后端按**构造**分别估算工具定义（schema）与已回填的工具结果，面板在「工具定义与结果」
+ * 这一行下面用一句小字把它们各自占这个桶的比例写出来——用户在问"工具怎么占这么多"
+ * 时，答案往往是 schema（每次请求都要发），而不是结果。
+ */
+export interface ContextUsageToolsDetail {
+  schema_tokens: number;
+  result_tokens: number;
+}
+
+/**
  * 上下文用量的一个桶（需求 #6）。
  *
  * `key` 是协议值（system / tools / conversation / connectors / skills），**不翻译**：
@@ -352,8 +371,7 @@ export interface AssistantAttachmentInput {
  */
 export interface ContextUsageBucket {
   key: string;
-  /** 估算 token（后端 `estimate_tokens` 口径，不是服务商口径，禁止用于计费）。 */
-  tokens: number;
+  /** 估算 token（后端 `estimate_tokens` 口径，不是服务商口径，禁止用于计费）。 */ tokens: number;
   /** 该桶占上下文窗口的百分比；窗口未设置时是 `null`（不是 0——没有分母就不猜）。 */
   percent: number | null;
 }
@@ -403,6 +421,13 @@ export interface ContextUsage {
   usage_actual: number | null;
   /** L-15b：本轮被 MCP 工具声明预算挡下、未下发的工具数；缺省 / 0 = 没有被挡。 */
   mcp_omitted_tools?: number;
+  /**
+   * 需求 #5 B：「工具」桶的两段拆分（定义 schema / 结果）。
+   *
+   * 缺省 = 这条消息生成时还没有这个字段（旧消息），面板据此**不显示**小字，
+   * 而不是按 0 拼出一句「定义 0% · 结果 0%」。
+   */
+  tools_detail?: ContextUsageToolsDetail | null;
   /** 压缩状态（#10）；`null` / 缺省 = 这个会话从来没压缩过。 */
   compaction?: ContextCompactionState | null;
 }
@@ -444,4 +469,20 @@ export const CONTEXT_USAGE_BUCKET_KEYS = [
  * 文件里最独立的一块。**导入路径不变**——这里转出，既有
  * `from ".../types/assistant"` 的引用全部照常工作。
  */
+export type AssistantRunStatus = "running" | "done" | "error" | "cancelled";
+
+/** 服务端后台运行中的助手回复快照（#10：断流重连与全局生成中入口共用）。 */
+export interface AssistantActiveRun {
+  conversation_id: number;
+  conversation_title: string;
+  surface: AssistantSurface;
+  message_id: number;
+  status: AssistantRunStatus;
+  last_seq: number;
+  truncated: boolean;
+  tool_steps: number;
+  created_at: string;
+  finished_at?: string | null;
+}
+
 export type { AssistantStreamEvent } from "./assistantStreamEvents";

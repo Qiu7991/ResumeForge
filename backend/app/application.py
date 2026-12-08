@@ -3,7 +3,6 @@
 
 import json
 import logging
-import sys
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -19,7 +18,7 @@ from . import (
 )
 from .api import datasets, materials, ocr, resumes, skills
 from .application_routers import install_routers
-from .config import BACKEND_DIR, DATA_DIR, get_settings
+from .config import DATA_DIR, get_settings
 from .database import run_sqlite_maintenance
 from .database_migrations import run_database_migrations
 from .middleware import (
@@ -41,6 +40,8 @@ from .services.agent_task_recovery import recover_running_tasks
 from .services.ai_task_recovery import fail_orphaned_ai_tasks
 from .services.apply import apply_service
 from .services.apply.task_runner import get_task_runner
+from .services.assistant.assistant_persistence import interrupt_orphaned_assistant_messages
+from .services.assistant.assistant_run_registry import get_assistant_run_registry
 from .services.data_backup import cleanup_temp_directories
 from .services.job.job_match_background import (
     JobMatchBackgroundRunner,
@@ -51,6 +52,7 @@ from .services.resume.generate_recovery import fail_orphaned_generate_tasks
 from .services.resume.resume_generate_runner import get_resume_generate_runner
 from .services.webform import browser as webform_browser
 from .services.webform import stop_live as stop_webform_live
+from .static_spa import frontend_dist_dir as _frontend_dist_dir
 from .static_spa import mount_static_spa
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] [request_id=%(request_id)s] %(message)s"
@@ -254,6 +256,10 @@ async def lifespan(_app: FastAPI):
             recover_running_tasks(session)
         except Exception:  # noqa: BLE001 - 恢复失败不应阻断启动
             startup_logger.warning("恢复中断的 Agent 任务失败", exc_info=True)
+        try:
+            interrupt_orphaned_assistant_messages(session)
+        except Exception:  # noqa: BLE001 - 清理失败不应阻断启动
+            startup_logger.warning("清理中断的助手消息失败", exc_info=True)
     # I-04：助手记忆的启动补扫。抽取没有常驻定时器——用户关掉应用之后到点也没有进程
     # 在跑，所以"下次打开应用"就是能抽的最佳时机。放在迁移、SQLite 维护与孤儿任务收尾
     # 之后：孤儿 pending 行刚被标 failed，不会把补扫挡在"同会话在跑"上。
@@ -300,6 +306,8 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        # 进程退出时收拢仍在后台跑的助手任务，保证释放连接与租约。
+        await get_assistant_run_registry().shutdown()
         # LLM 共享连接池（AI 提速）：连接绑定在事件循环上，进程收尾时统一关闭。
         from .services.llm.client_pool import aclose_shared_clients
 
@@ -400,19 +408,6 @@ def _shutdown_runtime_services(job_match_runner: JobMatchBackgroundRunner) -> No
         webform_browser.reset_browser_manager()
     except Exception:  # noqa: BLE001 - 退出路径必须继续清理其它资源
         logging.getLogger(__name__).warning("关闭网申专用浏览器失败", exc_info=True)
-
-
-def _frontend_dist_dir() -> Path:
-    """前端生产静态资产目录：源码形态是仓库根下 ``frontend/dist``。
-
-    PyInstaller 等冻结形态下 ``__file__`` 会落在解包临时目录，那时资产应随可执行
-    文件分发；当前发布链是源码分发（git archive），冻结分支只是不把路径拼错。
-    """
-    if getattr(sys, "frozen", False):
-        frozen_dist = Path(sys.executable).resolve().parent / "frontend" / "dist"
-        if frozen_dist.is_dir():
-            return frozen_dist
-    return BACKEND_DIR.parent / "frontend" / "dist"
 
 
 def create_app() -> FastAPI:

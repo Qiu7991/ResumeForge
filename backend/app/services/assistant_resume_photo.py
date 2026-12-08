@@ -35,3 +35,42 @@ def resume_content_without_photo(content: dict[str, Any]) -> dict[str, Any]:
     if content.get("photo"):
         projected["photo"] = _PHOTO_OMITTED
     return projected
+
+
+def _strip_photo_from_content(content: dict) -> dict:
+    """去掉简历里的照片，避免把几百 KB 的 base64 塞进模型上下文。
+
+    **v2 结构（2026-11-08 修复）**：旧实现只 ``content.pop("photo")``——那是 v1 的扁平
+    字段。2.0 的文档把照片放在 ``header.items[].value``（``key="photo"``、
+    ``value="data:image/jpeg;base64,..."``）。实测一份简历 header 400,859 字节、
+    其中照片 399,975 字节，即 97% 的体积都是它。
+
+    这个体积有两个后果：
+    1. 正文预算（4500 字节）永远不可能满足，裁剪逻辑把 skills/projects/education
+       全摘了还是 403KB —— 用户要"改写项目经历"，而项目刚好被摘掉；
+    2. 整份请求体远超 provider 限制，直接报错，界面表现为助手连试几轮工具后失败。
+
+    只摘照片的值（置空），保留 item 本身：模型仍知道"这份简历有照片位"，
+    路径 ``header.photo`` 依然能解析。
+    """
+    result = dict(content)
+    # v1：顶层扁平字段。
+    result.pop("photo", None)
+    # v2：header.items 里的 photo item。
+    header = result.get("header")
+    if isinstance(header, dict):
+        items = header.get("items")
+        if isinstance(items, list):
+            cleaned: list[Any] = []
+            changed = False
+            for item in items:
+                if isinstance(item, dict) and item.get("key") == "photo":
+                    value = item.get("value")
+                    if isinstance(value, str) and value.startswith("data:"):
+                        cleaned.append({**item, "value": ""})
+                        changed = True
+                        continue
+                cleaned.append(item)
+            if changed:
+                result["header"] = {**header, "items": cleaned}
+    return result

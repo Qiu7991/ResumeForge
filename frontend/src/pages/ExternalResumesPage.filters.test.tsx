@@ -74,9 +74,19 @@ it("restores keyword/job deep links and filters on the server", async () => {
     page_size: 20,
     sort: "created_at",
     order: "desc",
+    // 组级分页（#2）：请求固定带 `group=job`，响应里才有 units。
+    group: "job",
   });
+  // 已选岗位时无障碍名是「按岗位筛选：<完整岗位名>」（下拉文本会省略，读屏只能从这里拿全名）。
+  // 选项的 label 是「岗位 · 公司」，所以按前缀 + 包含岗位名来匹配，不依赖公司名的拼接格式。
+  const selectedNamePrefix = t("resumesPage.jobFilter.selectedAria", { job: "" }).trim();
   expect(
-    screen.getByRole("combobox", { name: t("resumesPage.jobFilter.label") }).closest(".ant-select"),
+    screen
+      .getByRole("combobox", {
+        name: (accessibleName) =>
+          accessibleName.startsWith(selectedNamePrefix) && accessibleName.includes(JOB.title),
+      })
+      .closest(".ant-select"),
   ).toHaveTextContent(JOB.title);
   expect(
     screen.getByText(t("resumesPage.external.filteredTotal", { count: 1 })),
@@ -97,6 +107,7 @@ it("changing the keyword refetches while preserving the job and unrelated URL va
       page_size: 20,
       sort: "created_at",
       order: "desc",
+      group: "job",
     }),
   );
   expect(screen.getByTestId("search")).toHaveTextContent("keyword=Agent");
@@ -120,12 +131,14 @@ it("filtered zero results show a clear action instead of upload guidance", async
     page_size: 20,
     sort: "created_at",
     order: "desc",
+    // 组级分页（#2）：请求固定带 `group=job`，响应里才有 units。
+    group: "job",
   });
 });
 
 it("shows the server total and renders pagination for the rest", async () => {
   // 服务端分页之后，"只显示最近 100 份"那句提示已经没有意义了：每页 20 条，其余在翻页里。
-  // 这一条改成钉住新契约——总数来自服务端（不是当页条数），且超过一页时出翻页控件。
+  // 这一条改成钉住新契约——总数来自服务端（不是当页条数），分页器常驻并自己写明「共 N 份」。
   api.listExternalResumes.mockResolvedValue({
     items: Array.from({ length: 20 }, (_, index) => ({
       ...ITEM,
@@ -139,8 +152,12 @@ it("shows the server total and renders pagination for the rest", async () => {
     await screen.findByText(t("resumesPage.external.total", { count: 101 })),
   ).toBeInTheDocument();
   // 101 条 / 每页 20 → 6 页；控件存在即说明用户能翻到其余 81 条。
-  expect(document.querySelector(".external-resume-pagination")).not.toBeNull();
-  expect(screen.getByText(t("resumesPage.external.total", { count: 101 }))).toBeInTheDocument();
+  const pagination = document.querySelector(".external-resume-pagination");
+  expect(pagination).not.toBeNull();
+  // 没有筛选时总数只写在这一处（筛选条不再重复一遍同样的数字）。
+  expect(
+    within(pagination as HTMLElement).getByText(t("resumesPage.external.total", { count: 101 })),
+  ).toBeInTheDocument();
 });
 
 it("clears filters after upload and tells the user why the list changed", async () => {

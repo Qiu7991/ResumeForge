@@ -149,3 +149,26 @@ def test_extract_detail_keeps_the_generic_path_when_platform_unknown():
     page = _Page(text="普通页面正文", html="<p>普通页面正文</p>", url="https://example.com/job/1")
     result = asyncio.run(extract_detail(page))
     assert result.platform == ""
+
+
+def test_boss_company_is_kept_when_position_detail_supplies_the_description():
+    page = _Page(
+        text="平台工程师",
+        url="https://www.zhipin.com/job_detail/example.html",
+        html="""
+        <div class="job-detail">
+          <h1 class="job-title">平台工程师</h1>
+          <h2>岗位职责</h2>
+          <p>负责平台服务的设计、开发和上线，持续优化稳定性并完善服务监控和自动化交付流程。</p>
+          <h2>任职要求</h2>
+          <p>熟悉 Python 和数据库应用开发，能够独立分析复杂问题，并有跨团队推动业务落地的经验。</p>
+        </div>
+        <div class="business-info-box">
+          <ul><li class="company-name"><span>公司名称</span>广州示例科技有限公司</li></ul>
+        </div>
+        """,
+    )
+    result = asyncio.run(extract_detail(page))
+    assert result.evidence["description"] == "职位详情容器"
+    assert result.fields["company"] == "广州示例科技有限公司"
+    assert result.evidence["company"] == "工商信息"

@@ -29,7 +29,7 @@
 
 <p align="center"><b>简体中文</b> · <a href="README.md">English</a></p>
 
-当前版本：`2.4.0` · [Release 页面](https://github.com/magicapple123/ResumeForge/releases) · [完整使用指南](docs/user-guide.md) · [架构设计](docs/architecture.md)
+当前版本：`2.5.0` · [Release 页面](https://github.com/magicapple123/ResumeForge/releases) · [完整使用指南](docs/user-guide.md) · [架构设计](docs/architecture.md)
 
 <p>
 <a href="#-交流与反馈"><b>QQ 群：<code>922830167</code></b></a>
@@ -100,7 +100,7 @@ macOS 请显式指定端口避免与旧版冲突：`./scripts/macos/start.sh --b
 | --- | --- |
 | [📋 岗位管理](https://magicapple123.github.io/ResumeForge-official/docs.html#jobs-manual) | 粘贴招聘信息自动解析成草稿；**一次粘贴多份会拆分并逐条确认**；技能标签与来源自动标注。筛选区还有「**只看缺公司/缺薪资/无链接**」，把抓坏的可疑行列出来并显示条数；勾选后走现有批量删除，误删可在回收站恢复 |
 | [🗂 备选岗位](https://magicapple123.github.io/ResumeForge-official/docs.html#jobs-pool) | 还没核对的招聘信息先存这里，之后一键导入正式岗位（助手也能代导） |
-| [🤖 AI 求职](https://magicapple123.github.io/ResumeForge-official/docs.html#ai-jobs) | 自研岗位采集工作台（本 Fork 独有）：填关键词 + 城市 / 经验 / 学历 / 规模 / 薪资区间 / 行业后逐个关键词滚动翻页采集（BOSS 搜索页忽略 URL 的 page 参数，只能靠滚动加载）；采到的岗位先落**备选区**而不直接进岗位广场，自动补抓详情页完整 JD 再逐条语义评分；按分数排序、设分数线把高分低分分开，勾选后导入——只有勾选的才变成正式岗位。采集与投递**共用同一个投递专用浏览器**（同一端口与登录态），所以两者互斥：一边在跑时另一边会提示等待，避免两个任务同时驱动同一个页面互相踩 |
+| [🤖 智能找岗](https://magicapple123.github.io/ResumeForge-official/docs.html#ai-jobs) | 自研岗位采集工作台（本 Fork 独有）：填关键词 + 城市 / 经验 / 学历 / 规模 / 薪资区间 / 行业后逐个关键词滚动翻页采集（BOSS 搜索页忽略 URL 的 page 参数，只能靠滚动加载）；采到的岗位先落**备选区**而不直接进岗位广场，自动补抓详情页完整 JD 再逐条语义评分；按分数排序、设分数线把高分低分分开，勾选后导入——只有勾选的才变成正式岗位。采集与投递**共用同一个投递专用浏览器**（同一端口与登录态），所以两者互斥：一边在跑时另一边会提示等待，避免两个任务同时驱动同一个页面互相踩 |
 | [📥 拖拽导入](https://magicapple123.github.io/ResumeForge-official/docs.html#jobs-drag) | 岗位识别、附件、照片、数据集备份等都能从资源管理器直接拖进来；拖到窗口任意位置时按扩展名分流：`.zip` 导入数据集、`.csv` 导入岗位表、`.json` 新建手写简历 |
 | [🖱 批量设置状态](https://magicapple123.github.io/ResumeForge-official/docs.html#jobs-batch) | 岗位广场条目上右键「批量选择」进入多选后，可用批量工具栏对勾选岗位**批量设置状态**或批量删除 |
 | [💡 岗位需求解读](https://magicapple123.github.io/ResumeForge-official/docs.html#match-reading) | 依据招聘原文生成结构化需求总结、原文证据与通用准备建议 |
@@ -194,14 +194,14 @@ macOS 请显式指定端口避免与旧版冲突：`./scripts/macos/start.sh --b
 
 **推荐使用发行版**：无需克隆仓库，无需预装 Python 与 Node.js。所有安装包见 [Release 页面](https://github.com/magicapple123/ResumeForge/releases)，每个文件均附同名 `.sha256`；也可从[官网](https://magicapple123.github.io/ResumeForge-official/)直接下载，内容一致。
 
-支持 **Windows 10/11（x64）**、**macOS 14+（Apple Silicon 原生；Intel Mac 可运行应用本身，但可选的本地语义检索模型需要 Apple Silicon）** 与 **Linux（x86_64 / aarch64，glibc ≥ 2.31，即 Ubuntu 22.04+ / Debian 12+ / Fedora 38+ 一类发行版）**。
+支持 **Windows 10/11（x64）**、**macOS 14+（Apple Silicon 原生；Intel Mac 下载自己的 `x64.dmg`——自 2.5.0 起恢复发布——但可选的本地语义检索模型仍需 Apple Silicon）** 与 **Linux（x86_64 / aarch64，glibc ≥ 2.31，即 Ubuntu 22.04+ / Debian 12+ / Fedora 38+ 一类发行版）**。
 
 ### 发行包选择
 
 | 发行包 | 形态 | 适用场景 |
 | --- | --- | --- |
 | `ResumeForge-Setup-<版本>.exe` | Windows 安装版：双击安装，自动建快捷方式 | 大多数 Windows 用户 |
-| `ResumeForge-<版本>-x64.dmg` / `-arm64.dmg` | macOS 安装版：把「简历通」拖进「应用程序」 | 大多数 macOS 用户 |
+| `ResumeForge-<版本>-x64.dmg` / `-arm64.dmg` | macOS 安装版：把「简历通」拖进「应用程序」（Intel 与 Apple Silicon 各一份原生构建，自 2.5.0 起两份都随 Release 发布） | 大多数 macOS 用户 |
 | `ResumeForge-<版本>-windows.zip` / `-macos.zip` / `-linux.zip` | 便携包：解压即用，不写入系统目录 | 无需安装，便于 U 盘携带或迁移 |
 | `ResumeForge-<版本>-x86_64.AppImage` / `-arm64.AppImage` | Linux 单文件便携应用：赋予可执行位后双击运行，不装系统包 | 大多数 Linux 用户 |
 | `ResumeForge-<版本>-all.zip` | 三个平台的便携包合集 | 需在 Windows、macOS 与 Linux 各部署一份 |
@@ -229,7 +229,7 @@ macOS 请显式指定端口避免与旧版冲突：`./scripts/macos/start.sh --b
 发行包：https://github.com/magicapple123/ResumeForge/releases/latest
 
 请按步骤执行，每一步完成后告诉我结果：
-1. 确认操作系统与架构（Windows 10/11 x64；macOS 14+ 的 Apple Silicon 或 Intel；Intel Mac 可运行应用，但可选的本地语义检索模型不可用），据此选择发行包：
+1. 确认操作系统与架构（Windows 10/11 x64；macOS 14+ 的 Apple Silicon 或 Intel——Intel Mac 下载 `x64.dmg`；应用可运行，但可选的本地语义检索模型不可用），据此选择发行包：
    Windows → ResumeForge-Setup-<版本>.exe（安装版）或 ResumeForge-<版本>-windows.zip（便携包）
    macOS → ResumeForge-<版本>-x64.dmg / -arm64.dmg（安装版）或 ResumeForge-<版本>-macos.zip（便携包）
 2. 下载该文件，并用同页提供的 .sha256 校验；不一致立即停止并告诉我。
@@ -384,7 +384,7 @@ Windows 安装版打开 **设置 → 更新与帮助 → 检查更新** 即可�
 <details>
 <summary><b>支持哪些操作系统？</b></summary>
 
-官方提供 Windows 10/11、**macOS 14+** 与 Linux 的启动器（`start.cmd` / `start.command` / `start.sh`）和安装包（Windows 安装版、macOS dmg、Linux AppImage）。**macOS 13 及更早版本不再获得官方支持**：本版本为可选的本地语义检索运行时把地板抬到 macOS 14（更老系统可能仍能启动，但不再测试、也不提供支持）。Intel Mac 可运行应用并使用**远程**语义检索，不能用本地模型。Linux 按 **x86_64 / aarch64、glibc ≥ 2.31**（Ubuntu 22.04+ / Debian 12+ / Fedora 38+ 一类）验收，更老的发行版与其它架构未经验证。没装 Python / Node 也能用：首次启动会准备便携运行时。
+官方提供 Windows 10/11、**macOS 14+** 与 Linux 的启动器（`start.cmd` / `start.command` / `start.sh`）和安装包（Windows 安装版、macOS dmg、Linux AppImage）。**macOS 13 及更早版本不再获得官方支持**：本版本为可选的本地语义检索运行时把地板抬到 macOS 14（更老系统可能仍能启动，但不再测试、也不提供支持）。Intel Mac 有原生 `x64.dmg`（自 2.5.0 起恢复发布），可运行应用并使用**远程**语义检索，不能用本地模型。Linux 按 **x86_64 / aarch64、glibc ≥ 2.31**（Ubuntu 22.04+ / Debian 12+ / Fedora 38+ 一类）验收，更老的发行版与其它架构未经验证。没装 Python / Node 也能用：首次启动会准备便携运行时。
 
 </details>
 
