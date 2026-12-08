@@ -117,6 +117,7 @@ const applyQueue = {
   "applyQueue.bucket.greeting": "Greetings to add or review ({count})",
   "applyQueue.bucket.failed": "Failed ({count})",
   "applyQueue.bucket.done": "Sent ({count})",
+  "applyQueue.bucket.skipped": "Closed / skipped ({count})",
   "applyQueue.delivery.greetingMissing": "Add greeting",
   "applyQueue.delivery.greetingReview": "Review greeting",
   "applyQueue.delivery.ready": "Ready to apply",
@@ -127,6 +128,7 @@ const applyQueue = {
   "applyQueue.action.copyGreeting": "Copy greeting",
   "applyQueue.action.openSource": "Open original posting",
   "applyQueue.action.requeue": "Mark as unsent and return to queue",
+  "applyQueue.action.requeueRetry": "Return to queue for retry",
   "applyQueue.confirm.requeueTitle": "Return to queue",
   "applyQueue.confirm.requeueBody":
     "The item will return to Pending and any corresponding successful attempt will be marked failed",
@@ -156,6 +158,11 @@ const applyQueue = {
   "applyQueue.filter.selectAll": "Select all in queue",
   "applyQueue.filter.clearSelection": "Clear selection",
   "applyQueue.confirm.removeSelectedTitle": "Remove the selected Jobs from the queue?",
+  "applyQueue.action.removeClosed": "Clear closed ({count})",
+  "applyQueue.confirm.removeClosedTitle": "Remove closed jobs?",
+  "applyQueue.confirm.removeClosedBody":
+    "Remove {count} jobs from this queue. Jobs and application history will be kept.",
+  "applyQueue.toast.removedClosed": "Removed {count} closed jobs",
   "applyQueue.action.removeSelected": "Remove selected",
   "applyQueue.action.start": "Start applying",
 

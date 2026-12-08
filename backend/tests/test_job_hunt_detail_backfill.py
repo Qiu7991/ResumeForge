@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """JD 补抓测试：只补空 JD、限速、单条失败不中断、详情页薪资覆盖列表页。"""
+
 from __future__ import annotations
 
+import pytest
 from app.models.job import JOB_STATUS_OPEN, Job
 from app.services.job_hunt.base import JobDetail, JobParseError
 from app.services.job_hunt.detail_backfill import backfill_details
@@ -39,7 +41,16 @@ def _job(db_session, *, title: str, url: str, description: str = "", salary: str
 
 def test_fills_empty_jd(db_session):
     job = _job(db_session, title="AI 工程师", url="u1")
-    adapter = FakeAdapter({"u1": JobDetail(title="AI 工程师", description="负责 AI 应用开发。", salary_decoded="10-15K", salary_decoded_ok=True)})
+    adapter = FakeAdapter(
+        {
+            "u1": JobDetail(
+                title="AI 工程师",
+                description="负责 AI 应用开发。",
+                salary_decoded="10-15K",
+                salary_decoded_ok=True,
+            )
+        }
+    )
 
     report = backfill_details(
         db_session, [job.id], fetch=lambda url: "u1", adapter=adapter, interval=0
@@ -52,6 +63,72 @@ def test_fills_empty_jd(db_session):
     assert job.description == "负责 AI 应用开发。"
     # 详情页薪资是明文，应覆盖列表页解码结果
     assert job.salary == "10-15K"
+
+
+def test_splits_numbered_jd_into_all_job_fields(db_session):
+    job = _job(db_session, title="切分测试", url="u-numbered")
+    description = "一、岗位职责\n1. 校验数据。"
+    requirements = "二、任职要求\n1. 熟悉测试。"
+    additional = "三、岗位福利待遇：\n1、弹性工时。\n2、提供学习资料。"
+    text = "\n".join((description, requirements, additional))
+    adapter = FakeAdapter({job.source_url: JobDetail(description=text)})
+
+    report = backfill_details(
+        db_session, [job.id], fetch=lambda url: url, adapter=adapter, interval=0
+    )
+
+    assert report.filled == 1
+    assert report.errors == []
+    db_session.refresh(job)
+    assert (job.description, job.requirements, job.additional_info) == (
+        description,
+        requirements,
+        additional,
+    )
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_missing_sections_clear_existing_fields_only_on_overwrite(db_session, overwrite):
+    job = _job(db_session, title="切分测试", url="u-missing")
+    job.requirements = "已有要求"
+    job.additional_info = "已有福利"
+    db_session.commit()
+    adapter = FakeAdapter({job.source_url: JobDetail(description="校验数据。")})
+
+    report = backfill_details(
+        db_session,
+        [job.id],
+        fetch=lambda url: url,
+        adapter=adapter,
+        interval=0,
+        overwrite=overwrite,
+    )
+
+    assert report.filled == 1
+    db_session.refresh(job)
+    assert job.description == "校验数据。"
+    assert job.requirements == ("" if overwrite else "已有要求")
+    assert job.additional_info == ("" if overwrite else "已有福利")
+
+
+def test_keeps_requirements_already_parsed_by_adapter(db_session):
+    job = _job(db_session, title="切分测试", url="u-parsed")
+    job.additional_info = "已有福利"
+    db_session.commit()
+    detail = JobDetail(
+        description="岗位职责：校验数据。福利待遇：弹性工时。", requirements="熟悉测试。"
+    )
+    adapter = FakeAdapter({job.source_url: detail})
+
+    report = backfill_details(
+        db_session, [job.id], fetch=lambda url: url, adapter=adapter, interval=0, overwrite=True
+    )
+
+    assert report.filled == 1
+    db_session.refresh(job)
+    assert job.description == detail.description
+    assert job.requirements == detail.requirements
+    assert job.additional_info == "已有福利"
 
 
 def test_skips_jobs_that_already_have_jd(db_session):

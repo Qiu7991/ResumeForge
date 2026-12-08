@@ -18,6 +18,7 @@ BOSS 会在页面文本上做两类混淆，两者都会直接污染采集结果
 
 本模块只做**纯文本处理**（无网络、无浏览器、无数据库），因此可以逐条离线测。
 """
+
 from __future__ import annotations
 
 import re
@@ -65,9 +66,7 @@ _LOWERCASE_WATERMARK_PATTERN = re.compile(
 
 # ``直聘``：两侧都是汉字，或位于文本/行开头且后接汉字（既有用例「直聘岗位职责」→
 # 「岗位职责」要求开头也删）。单独一个「直聘」在正常中文里不成词，误删风险低。
-_WATERMARK_PATTERN = re.compile(
-    r"(?:(?<=[\u4e00-\u9fff])|^)直聘(?=[\u4e00-\u9fff])", re.M
-)
+_WATERMARK_PATTERN = re.compile(r"(?:(?<=[\u4e00-\u9fff])|^)直聘(?=[\u4e00-\u9fff])", re.M)
 
 # ``BOSS直聘`` 的判别分两种形态，都要覆盖（实测真实库里两种都有）：
 #
@@ -81,9 +80,7 @@ _WATERMARK_PATTERN = re.compile(
 # 两段不能合并成一个 lookbehind：Python 的 re 不支持变长 lookbehind
 # （`(?<=^|[\s...])` 会直接编译报错）。所以 B 形态用「吃掉一个前缀字符再放回」的
 # 捕获组写法，替换时把前缀原样拼回去。
-_BOSS_ZHIPIN_MID_PATTERN = re.compile(
-    r"(?:来自)?(?<=[\u4e00-\u9fff])BOSS直聘(?=[\u4e00-\u9fff])"
-)
+_BOSS_ZHIPIN_MID_PATTERN = re.compile(r"(?:来自)?(?<=[\u4e00-\u9fff])BOSS直聘(?=[\u4e00-\u9fff])")
 _BOSS_ZHIPIN_LEAD_PATTERN = re.compile(
     # 前缀：空白、markdown 强调符、编号（1. / 1、/ 1．）、列表符、中英文标点与括号。
     # 前缀一律原样放回，只删水印。
@@ -103,7 +100,9 @@ _SALARY_RANGE = r"\d+(?:\.\d+)?\s*[-~–—至]\s*\d+(?:\.\d+)?"
 _SALARY_SINGLE = r"\d+(?:\.\d+)?"
 _SALARY_UNIT = r"(?:[Kk]|元\s*/\s*[天月时周]|元/天|元/月|元/时|万)"
 _SALARY_MONTHS = r"(?:\s*[·・]\s*\d+\s*薪)?"
-_SALARY_BODY = rf"(?:{_SALARY_RANGE}\s*{_SALARY_UNIT}|{_SALARY_SINGLE}\s*{_SALARY_UNIT}|面议){_SALARY_MONTHS}"
+_SALARY_BODY = (
+    rf"(?:{_SALARY_RANGE}\s*{_SALARY_UNIT}|{_SALARY_SINGLE}\s*{_SALARY_UNIT}|面议){_SALARY_MONTHS}"
+)
 _SALARY_ONLY = re.compile(rf"^{_SALARY_BODY}$")
 _SALARY_SUFFIX = re.compile(rf"\s*({_SALARY_BODY})\s*$")
 
@@ -136,6 +135,10 @@ _ADDITIONAL_HEADINGS = (
     "其他说明",
     "福利待遇",
     "薪酬福利",
+    "岗位福利",
+    "职位福利",
+    "员工福利",
+    "公司福利",
     "公司介绍",
     "公司简介",
     "团队介绍",
@@ -225,10 +228,13 @@ class JobSections:
 def split_job_sections(value: object) -> tuple[str, str]:
     """把 JD 全文按小标题切成 ``(职位描述, 任职要求)`` 两段。
 
-    两段的旧口径保留给只需要这两项的调用方；三段（含「其他招聘信息」）走
-    :func:`split_job_fields`，本函数是它的薄包装。
+    「其他招聘信息」接在最后一个非空段后面。需要单独取第三段时用 :func:`split_job_fields`。
     """
     sections = split_job_fields(value)
+    if sections.additional:
+        if sections.requirements:
+            return sections.description, f"{sections.requirements}\n{sections.additional}"
+        return f"{sections.description}\n{sections.additional}".strip(), ""
     return sections.description, sections.requirements
 
 
@@ -284,39 +290,36 @@ def split_job_fields(value: object) -> JobSections:
     )
 
 
-# 小标题的**前边界**：行首、句末标点。这是"像标题"与"正文里恰好出现的词"的分界。
-_SECTION_BOUNDARIES = "。；;！!？?.\n\r"
-# 前边界只有空白/开括号（弱边界）时，标题后面要紧跟这些才算"长得像标题"。
-_HEADING_TAIL_CHARS = "：:"
+_CHINESE_ORDINAL = "一二三四五六七八九十"
+_HEADING_PREFIX = re.compile(
+    # 句号可以开启小标题，序号内的点要随序号一起保留。
+    rf"(?:^|(?<=[\n。；;！!？?])|(?<=\.)(?<![{_CHINESE_ORDINAL}\d]\.))"
+    r"[^\S\n]*"
+    rf"(?:[{_CHINESE_ORDINAL}]+(?:[、.．]|[^\S\n])+|\d+[、.．]|[（(][{_CHINESE_ORDINAL}\d]+[）)])?"
+    rf"[^\S\n]*[{re.escape(_HEADING_OPENERS)}]*[^\S\n]*"
+    r"(?:岗位|职位|工作|公司|团队|员工|基本|核心|其他)?[^\S\n]*\Z"
+)
+_HEADING_TAIL_CHARS = tuple("：:】〕」》）)＞>")
 
 
-def _looks_like_heading(text: str, index: int, heading: str) -> bool:
-    """这个位置是**小标题的开头**，还是正文里恰好出现的标题词？
-
-    实测反例（真实采集数据，字节跳动 · 后端开发实习生电商安全 TikTok Shop）：
-    ``为符合岗位要求的同学提供…`` 里的「岗位要求」是要求类标题词，却夹在句子中间。
-    旧实现只看"关键词出现在哪"，于是从那里切：描述被截成
-    ``岗位职责：日常实习：面向全体在校生，为符合`` 一句半，而真正的「任职要求」连同
-    整篇正文一起进了要求段——两个字段都读不成话。
-
-    规则：小标题必须**另起一段**——前面是行首或句末标点；前边界只有空白/开括号这种
-    弱边界时，后面还得紧跟冒号，用来排掉「…符合岗位要求 我们希望你…」这类正文。
-    """
-    cursor = index
-    while cursor > 0 and (text[cursor - 1].isspace() or text[cursor - 1] in _HEADING_OPENERS):
-        cursor -= 1
-    if cursor == 0 or text[cursor - 1] in _SECTION_BOUNDARIES:
+def _looks_like_heading(text: str, index: int, heading: str, start: int) -> bool:
+    """保留独立段落里的原有标题形态，编号和修饰语则需要更明确的标题尾部。"""
+    end = index + len(heading)
+    if text.startswith(_HEADING_TAIL_CHARS, end):
         return True
-    after = text[index + len(heading) : index + len(heading) + 1]
-    return after in _HEADING_TAIL_CHARS
+    if not text[start:index].strip().strip(_HEADING_OPENERS).strip():
+        return True
+    line_end = text.find("\n", end)
+    tail = text[end : None if line_end == -1 else line_end]
+    return all(char.isspace() or unicodedata.category(char).startswith("P") for char in tail)
 
 
 def _heading_cuts(text: str) -> list[tuple[int, str]]:
     """按位置从早到晚列出**像标题**的小标题切点：``(位置, 段名)``。
 
     段名是 ``description`` / ``requirements`` / ``additional``。每种标题串只认它**第一个
-    像标题**的出现——同一串在别处再出现（多半是正文里的用词）不再重复切。位置相同或更靠前的
-    候选取最早的那一个，避免「任职资格要求」这类嵌套标题切出两个紧挨的切点。
+    像标题**的出现——同一串在别处再出现（多半是正文里的用词）不再重复切。按完整标题的起点
+    去重，避免「岗位福利待遇」同时命中「岗位福利」和「福利待遇」时切成两段。
     """
     cuts: list[tuple[int, str]] = []
     for kind, headings in (
@@ -328,8 +331,11 @@ def _heading_cuts(text: str) -> list[tuple[int, str]]:
             start = 0
             while (index := text.find(heading, start)) >= 0:
                 start = index + 1
-                if _looks_like_heading(text, index, heading):
-                    cuts.append((_widen_to_heading_start(text, index), kind))
+                heading_start = _widen_to_heading_start(text, index)
+                if heading_start is not None and _looks_like_heading(
+                    text, index, heading, heading_start
+                ):
+                    cuts.append((heading_start, kind))
                     break
     cuts.sort()
     deduped: list[tuple[int, str]] = []
@@ -345,15 +351,11 @@ def _has_description_heading(text: str) -> bool:
     return any(text.find(heading) >= 0 for heading in _DESCRIPTION_HEADINGS)
 
 
-def _widen_to_heading_start(text: str, index: int) -> int:
-    """把切分点往前挪到"标题真正开始的地方"。
-
-    标题常写作 ``【任职要求】`` / ``〔任职要求〕``，而关键字命中位置是 ``任``——直接在关键字处
-    切，要求段就会以孤零零的 ``】`` 开头、描述段末尾也多一个 ``【``。往前吞掉紧邻的括号与空白。
-    """
-    while index > 0 and (text[index - 1].isspace() or text[index - 1] in _HEADING_OPENERS):
-        index -= 1
-    return index
+def _widen_to_heading_start(text: str, index: int) -> int | None:
+    """找到完整标题的起点，连同编号、开括号和修饰语一起切分。"""
+    line_start = text.rfind("\n", 0, index) + 1
+    prefix = _HEADING_PREFIX.search(text, line_start, index)
+    return prefix.start() if prefix is not None else None
 
 
 __all__ = [

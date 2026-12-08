@@ -3,16 +3,18 @@ import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listQueue, requeueQueueItem } from "../../api/apply";
+import { listQueue, removeQueueItem, requeueQueueItem } from "../../api/apply";
 import { t, type MessageKey } from "../../i18n";
 import type { ApplyQueueItem } from "../../types";
 import { copyText } from "../../utils/clipboard";
+import { formatDateTime } from "../../utils/format";
 import { ContextMenuHost } from "../context-menu/ContextMenuHost";
 import ApplyQueuePanel from "./ApplyQueuePanel";
 
 vi.mock("../../api/apply", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/apply")>()),
   listQueue: vi.fn(),
+  removeQueueItem: vi.fn(),
   requeueQueueItem: vi.fn(),
 }));
 vi.mock("../../utils/clipboard", () => ({ copyText: vi.fn() }));
@@ -51,6 +53,12 @@ const ready = item(5, "Ready example", {
   greeting_confirmed: true,
 });
 const skipped = item(6, "Skipped example", { status: "skipped" });
+const closed = item(7, "Closed example", {
+  status: "skipped",
+  last_apply_status: "skipped",
+  last_apply_at: "2026-09-17T10:00:00",
+  last_failure_category: "job_closed",
+});
 const mixed = [sent, missing, skipped, failed, draft, ready];
 
 function result(items: ApplyQueueItem[]) {
@@ -151,6 +159,84 @@ describe("ApplyQueuePanel queue experience", () => {
       await screen.findByRole("button", { name: t("applyQueue.delivery.greetingMissing") }),
     ).toBeInTheDocument();
     expect(listQueue).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows closed jobs once in the status cell and excludes them from selection", async () => {
+    renderPanel([closed, ready]);
+    const row = within(await screen.findByRole("row", { name: /Closed example/ }));
+    expect(row.getAllByText(t("applyQueue.applyResult.failure.jobClosed"))).toHaveLength(1);
+    expect(row.queryByText(t("applyQueue.applyResult.skipped"))).not.toBeInTheDocument();
+    expect(row.getByText(formatDateTime(closed.last_apply_at!))).toBeInTheDocument();
+    expect(row.getByRole("checkbox")).toBeDisabled();
+    expect(
+      screen.getByText(t("applyQueue.startBar.count", { selected: 0, eligible: 1 })),
+    ).toBeInTheDocument();
+
+    const bucket = screen.getByRole("button", {
+      name: t("applyQueue.bucket.skipped", { count: 1 }),
+    });
+    fireEvent.click(bucket);
+    expect(bucket).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText(ready.job_title)).not.toBeInTheDocument();
+    expect(screen.getByText(closed.job_title)).toBeInTheDocument();
+  });
+
+  it("confirms removal of closed jobs only and refreshes the queue", async () => {
+    const secondClosed = { ...closed, id: 8, job_id: 8, job_title: "Another closed example" };
+    vi.mocked(removeQueueItem).mockResolvedValue(undefined);
+    const onChanged = vi.fn();
+    renderPanel([closed, secondClosed, skipped, ready], onChanged);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: t("applyQueue.action.removeClosed", { count: 2 }),
+      }),
+    );
+    expect(removeQueueItem).not.toHaveBeenCalled();
+    const confirm = within(
+      await screen.findByRole("tooltip", {
+        name: /./,
+      }),
+    );
+    expect(
+      confirm.getByText(t("applyQueue.confirm.removeClosedBody", { count: 2 })),
+    ).toBeInTheDocument();
+    vi.mocked(listQueue).mockResolvedValue(result([skipped, ready]));
+    fireEvent.click(confirm.getByRole("button", { name: t("applyQueue.action.remove") }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(removeQueueItem).toHaveBeenCalledTimes(2);
+    expect(removeQueueItem).toHaveBeenCalledWith(closed.id);
+    expect(removeQueueItem).toHaveBeenCalledWith(secondClosed.id);
+    expect(listQueue).toHaveBeenCalledTimes(2);
+  });
+
+  it("hides the skipped bucket and cleanup action when no rows are skipped", async () => {
+    renderPanel([ready]);
+    await screen.findByText(ready.job_title);
+    expect(
+      screen.queryByRole("button", {
+        name: t("applyQueue.bucket.skipped", { count: 0 }),
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: t("applyQueue.action.removeClosed", { count: 0 }),
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("requeues a closed row directly from its retry action", async () => {
+    vi.mocked(requeueQueueItem).mockResolvedValue({ ...closed, status: "pending" });
+    renderPanel([closed]);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: t("applyQueue.table.moreActionsAria", { job: closed.job_title }),
+      }),
+    );
+    const menu = within(await screen.findByRole("menu"));
+    fireEvent.click(menu.getByText(t("applyQueue.action.requeueRetry")));
+    await waitFor(() => expect(requeueQueueItem).toHaveBeenCalledExactlyOnceWith(closed.id));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("shows the collection score, copies a greeting and links to the original posting", async () => {

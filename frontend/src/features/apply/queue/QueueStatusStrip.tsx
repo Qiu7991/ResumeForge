@@ -18,11 +18,13 @@ export function QueueStatusStrip({ items, statusFilter, greetingOnly, onChange }
   let greetings = 0;
   let failed = 0;
   let done = 0;
+  let skipped = 0;
   for (const item of items) {
     if (item.status === "pending") pending += 1;
     if (needsQueueGreeting(item)) greetings += 1;
     if (item.status === "failed") failed += 1;
     if (item.status === "done") done += 1;
+    if (item.status === "skipped") skipped += 1;
   }
 
   const buckets: {
@@ -37,6 +39,8 @@ export function QueueStatusStrip({ items, statusFilter, greetingOnly, onChange }
     { label: "applyQueue.bucket.failed", count: failed, status: "failed" },
     { label: "applyQueue.bucket.done", count: done, status: "done" },
   ];
+  if (skipped > 0)
+    buckets.push({ label: "applyQueue.bucket.skipped", count: skipped, status: "skipped" });
 
   return (
     <div

@@ -272,10 +272,6 @@ _EXEMPTIONS: dict[str, Exemption] = {
         "合并上游 2.4.0 后 517 行（二开 492 / 上游 496）：上游外部简历记录与二开投递结果字段合并所致",
         _FORK_BACKSTOP,
     ),
-    "backend/app/services/apply/task_apply.py": Exemption(
-        "合并上游 2.4.0 后 543 行（二开 406 / 上游 499）：上游外部简历投递与二开招呼语闸门/状态分支合并所致",
-        _FORK_BACKSTOP,
-    ),
     "backend/app/services/browser/browser_manager.py": Exemption(
         "合并上游 2.4.0 后 520 行（二开 499 / 上游 498）：上游登录保活与二开专用实例分支合并所致",
         _FORK_BACKSTOP,

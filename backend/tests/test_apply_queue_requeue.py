@@ -3,9 +3,11 @@ from datetime import timedelta
 
 import pytest
 from app.models.apply import (
+    FAILURE_JOB_CLOSED,
     FAILURE_UNCONFIRMED,
     ITEM_STATUS_FAILED,
     ITEM_STATUS_RUNNING,
+    ITEM_STATUS_SKIPPED,
     ITEM_STATUS_SUCCESS,
     QUEUE_STATUS_DONE,
     QUEUE_STATUS_FAILED,
@@ -16,7 +18,7 @@ from app.models.apply import (
     ApplyTask,
     ApplyTaskItem,
 )
-from app.models.job import JOB_STATUS_APPLIED, JOB_STATUS_OPEN, Job
+from app.models.job import JOB_STATUS_APPLIED, JOB_STATUS_CLOSED, JOB_STATUS_OPEN, Job
 from app.models.material import CandidateJob
 from app.models.profile import utcnow
 from app.models.resume import ResumeRecord
@@ -115,7 +117,9 @@ def test_requeue_preserves_progress(db_session, progress):
     item, _, _, record, track = _queue_with_success(db_session, track_status=track_status)
     if progress == "confirmed_event":
         db_session.add(
-            ApplicationTrackEvent(track_id=track.id, to_status=STATUS_INTERVIEW, user_confirmed=True)
+            ApplicationTrackEvent(
+                track_id=track.id, to_status=STATUS_INTERVIEW, user_confirmed=True
+            )
         )
     if progress == "manual_track":
         track.source = SOURCE_MANUAL
@@ -130,6 +134,30 @@ def test_requeue_preserves_progress(db_session, progress):
 
 def test_missing_queue_item_returns_404(client):
     assert client.post("/api/apply/queue/999999/requeue").status_code == 404
+
+
+def test_requeue_closed_job_reopens_it_and_preserves_history(db_session, client):
+    item, job, task, record, track = _queue_with_success(db_session, status=QUEUE_STATUS_SKIPPED)
+    job.status = JOB_STATUS_CLOSED
+    job.updated_at = utcnow() - timedelta(days=1)
+    record.status = ITEM_STATUS_SKIPPED
+    record.failure_category = FAILURE_JOB_CLOSED
+    task.succeeded = 0
+    task.skipped = 1
+    db_session.commit()
+    before = job.updated_at
+
+    response = client.post(f"/api/apply/queue/{item.id}/requeue")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == QUEUE_STATUS_PENDING
+    db_session.expire_all()
+    assert job.status == JOB_STATUS_OPEN
+    assert job.updated_at > before
+    assert record.status == ITEM_STATUS_SKIPPED
+    assert record.failure_category == FAILURE_JOB_CLOSED
+    assert task.skipped == 1
+    assert track.deleted_at is None
 
 
 def test_success_after_requeue_restores_original_track(db_session):
@@ -178,7 +206,9 @@ def test_source_and_latest_active_score_in_queue_outlets(db_session, client):
             CandidateJob(imported_job_id=job.id, score_total=20, scored_at=now - timedelta(days=1)),
             CandidateJob(imported_job_id=job.id, score_total=None, scored_at=now),
             CandidateJob(imported_job_id=job.id, score_total=10, scored_at=now, deleted_at=now),
-            ApplyTaskItem(job_id=job.id, task_id=task.id, status=ITEM_STATUS_RUNNING, started_at=now),
+            ApplyTaskItem(
+                job_id=job.id, task_id=task.id, status=ITEM_STATUS_RUNNING, started_at=now
+            ),
         ]
     )
     db_session.commit()

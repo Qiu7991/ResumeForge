@@ -25,6 +25,7 @@ interface Options {
   setSelectedIds: Dispatch<SetStateAction<number[]>>;
   /** 来源不支持自动投递的待投条目（批量清理入口用）。 */
   unsupportedPending: ApplyQueueItem[];
+  closedSkipped?: ApplyQueueItem[];
   message: MessageApi;
   /** 队列内容变化后刷新列表与页面概览。 */
   refresh: () => void;
@@ -36,6 +37,7 @@ export function useApplyQueueOperations({
   selectedIds,
   setSelectedIds,
   unsupportedPending,
+  closedSkipped = [],
   message,
   refresh,
   onStarted,
@@ -103,6 +105,11 @@ export function useApplyQueueOperations({
   const removeUnsupported = () => {
     const ids = unsupportedPending.map((item) => item.id);
     void removeMany(ids, t("applyQueue.toast.removedUnsupported", { count: ids.length }));
+  };
+
+  const removeClosed = () => {
+    const ids = closedSkipped.map((item) => item.id);
+    return removeMany(ids, t("applyQueue.toast.removedClosed", { count: ids.length }));
   };
 
   /**
@@ -222,6 +229,7 @@ export function useApplyQueueOperations({
     removeMany,
     removeSelected,
     removeUnsupported,
+    removeClosed,
     runPreflight,
     openPreflight,
     fixRemove,

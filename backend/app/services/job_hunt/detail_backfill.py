@@ -17,6 +17,7 @@
 4. **失败不清零**：抓不到就保留空 JD 并在返回里如实报告，不假装成功。
 5. **不碰浏览器生命周期**：复用已有的 CDP 客户端；拿不到页面就整批跳过。
 """
+
 from __future__ import annotations
 
 import logging
@@ -81,6 +82,7 @@ def backfill_details(
     ``company_only=True`` 时只补公司工商全名：只处理"公司名还不是全名、也不是匿名占位"
     的岗位，**绝不覆盖已有 JD**；详情页公司名触发 ``should_replace_company`` 才计成功。
     """
+    from ..sites.boss_text import split_job_fields
     from .base import JobParseError
 
     report = DetailBackfillReport()
@@ -112,17 +114,22 @@ def backfill_details(
             if company_only:
                 if should_replace_company(job.company or "", detail.company):
                     job.company = detail.company[:128]
-                    sync_company_name_by_url(
-                        db, source_url=job.source_url, company=job.company
-                    )
+                    sync_company_name_by_url(db, source_url=job.source_url, company=job.company)
                     db.flush()
                     report.filled += 1
                 else:
                     report.errors.append(f"岗位 {job_id} 详情页没有更完整的公司全名")
             elif detail.description:
-                job.description = detail.description
                 if detail.requirements:
+                    job.description = detail.description
                     job.requirements = detail.requirements
+                else:
+                    sections = split_job_fields(detail.description)
+                    job.description = sections.description or detail.description
+                    if sections.requirements or overwrite:
+                        job.requirements = sections.requirements
+                    if sections.additional or overwrite:
+                        job.additional_info = sections.additional
                 # 详情页的薪资是明文，比列表页解码更可信（列表页靠字体映射推测）。
                 if detail.salary_decoded and detail.salary_decoded_ok:
                     job.salary = detail.salary_decoded[:64]
@@ -131,9 +138,7 @@ def backfill_details(
                 # 公司名升级：列表短名/截断串 → 详情工商全称，并联动同 URL 的候选。
                 if should_replace_company(job.company, detail.company):
                     job.company = detail.company[:128]
-                    sync_company_name_by_url(
-                        db, source_url=job.source_url, company=job.company
-                    )
+                    sync_company_name_by_url(db, source_url=job.source_url, company=job.company)
                 db.flush()
                 report.filled += 1
             else:

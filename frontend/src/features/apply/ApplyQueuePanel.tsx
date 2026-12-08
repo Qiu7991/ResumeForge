@@ -129,6 +129,9 @@ export default function ApplyQueuePanel({
     () => pendingItems.filter((item) => item.apply_supported === false),
     [pendingItems],
   );
+  const closedSkipped = items.filter(
+    (item) => item.status === "skipped" && item.last_failure_category === "job_closed",
+  );
 
   // 筛选只影响表格显示：准入告警、开始投递的可用性判断仍看全量 items。
   const filteredItems = useMemo(
@@ -177,6 +180,7 @@ export default function ApplyQueuePanel({
     requeue,
     removeSelected,
     removeUnsupported,
+    removeClosed,
     openPreflight,
     fixRemove,
     chosenJobIds,
@@ -187,6 +191,7 @@ export default function ApplyQueuePanel({
     selectedIds,
     setSelectedIds,
     unsupportedPending,
+    closedSkipped,
     message,
     refresh,
     onStarted,
@@ -229,11 +234,17 @@ export default function ApplyQueuePanel({
       ? [
           {
             key: "requeue",
-            label: t("applyQueue.action.requeue"),
+            label: t(
+              record.status === "done"
+                ? "applyQueue.action.requeue"
+                : "applyQueue.action.requeueRetry",
+            ),
             icon: <UndoOutlined />,
-            confirm: t("applyQueue.confirm.requeueTitle"),
-            confirmBody: t("applyQueue.confirm.requeueBody"),
-            confirmOkText: t("applyQueue.confirm.requeueAction"),
+            ...(record.status === "done" && {
+              confirm: t("applyQueue.confirm.requeueTitle"),
+              confirmBody: t("applyQueue.confirm.requeueBody"),
+              confirmOkText: t("applyQueue.confirm.requeueAction"),
+            }),
             onClick: () => requeue(record),
           },
         ]
@@ -312,6 +323,7 @@ export default function ApplyQueuePanel({
         selectedCount={selectedIds.length}
         selectableCount={selectableIds.length}
         unsupportedCount={unsupportedPending.length}
+        closedCount={closedSkipped.length}
         busy={busy}
         batchRemoving={batchRemoving}
         loading={loading}
@@ -319,6 +331,7 @@ export default function ApplyQueuePanel({
         onClearSelection={() => setSelectedIds([])}
         onRemoveSelected={() => void removeSelected()}
         onRemoveUnsupported={removeUnsupported}
+        onRemoveClosed={removeClosed}
         onPreflight={openPreflight}
         preflightLoading={preflightLoading}
         onReload={() => void reload()}
