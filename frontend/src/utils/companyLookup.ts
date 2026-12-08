@@ -139,7 +139,7 @@ export function riskbirdSearchUrlWithCity(
 }
 
 /**
- * 这个岗位是否需要补全公司全名：BOSS 详情页的短名/匿名占位之外，其他来源不猜。
+ * 这个岗位是否需要补全公司全名：详情页的短名/匿名占位之外，其他来源不猜。
  *
  * 有描述的岗位也会因为「公司是短名」被选中——「补齐详情」现在同时补空 JD 与短名公司。
  */
@@ -149,5 +149,13 @@ export function needsCompanyFullName(
 ): boolean {
   const name = (company ?? "").trim();
   if (!name || isFullCompanyName(name) || isAnonymousCompanyName(name)) return false;
-  return (sourceUrl ?? "").includes("zhipin.com/job_detail/");
+  try {
+    const url = new URL(sourceUrl ?? "");
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.pathname.includes("/job_detail/")
+    );
+  } catch {
+    return false;
+  }
 }

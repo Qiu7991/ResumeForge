@@ -373,7 +373,7 @@ rf_expect_equal "$(rf_runtime_dir_candidates "$rf_cand_root" "$rf_test_tmp/cand-
     "1" "双层目录不存在时不额外列候选"
 
 printf '\n== 服务地址跟随端口（不能提前固化）==\n'
-RF_BACKEND_PORT=${RF_BACKEND_PORT:-8005}
+RF_BACKEND_PORT=${RF_BACKEND_PORT:-8013}
 RF_FRONTEND_PORT=${RF_FRONTEND_PORT:-5173}
 rf_saved_backend_port=$RF_BACKEND_PORT
 rf_saved_frontend_port=$RF_FRONTEND_PORT
@@ -402,7 +402,7 @@ set +e
 
 # 默认值必须在**解析之前**断言：rf_parse_arguments 只会改动它收到的参数，
 # 不会在无参调用时把默认值写回去（那是文件加载时的事）。
-rf_expect_equal "$RF_BACKEND_PORT" "8005" "默认后端端口是 8005（与其它平台一致）"
+rf_expect_equal "$RF_BACKEND_PORT" "8013" "默认后端端口是 8013（与其它平台一致）"
 rf_expect_equal "$RF_FRONTEND_PORT" "5173" "默认前端端口是 5173（与其它平台一致）"
 rf_expect_equal "$RF_OPEN_BROWSER" "1" "默认会尝试打开浏览器"
 rf_expect_equal "$RF_FRONTEND_MODE" "auto" "默认前端模式是 auto"
@@ -429,11 +429,11 @@ rf_parse_arguments --backend-port 8010 --frontend-port 5180 --no-browser
 rf_expect_equal "$RF_BACKEND_PORT" "8010" "--backend-port 生效"
 rf_expect_equal "$RF_FRONTEND_PORT" "5180" "--frontend-port 生效"
 rf_expect_equal "$RF_OPEN_BROWSER" "0" "--no-browser 生效"
-RF_BACKEND_PORT=8005
+RF_BACKEND_PORT=8013
 RF_FRONTEND_PORT=5173
 RF_OPEN_BROWSER=1
 rf_parse_arguments
-rf_expect_equal "$RF_BACKEND_PORT" "8005" "无参调用不改端口（默认值来自文件加载，不是解析）"
+rf_expect_equal "$RF_BACKEND_PORT" "8013" "无参调用不改端口（默认值来自文件加载，不是解析）"
 rf_expect_equal "$RF_OPEN_BROWSER" "1" "无参调用不改浏览器开关"
 
 dist_fixture="$rf_test_tmp/dist-fixture"

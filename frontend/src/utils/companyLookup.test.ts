@@ -116,6 +116,11 @@ describe("needsCompanyFullName", () => {
     expect(needsCompanyFullName("示例科技", bossDetail)).toBe(true);
   });
 
+  it("非法 URL 与非详情路径不补", () => {
+    expect(needsCompanyFullName("示例科技", "not a URL")).toBe(false);
+    expect(needsCompanyFullName("示例科技", "https://example.com/job/1")).toBe(false);
+  });
+
   it("非 BOSS 链接、已是全名或匿名占位都不补", () => {
     expect(needsCompanyFullName("示例科技", "https://example.com/job/1")).toBe(false);
     expect(needsCompanyFullName("示例科技有限公司", bossDetail)).toBe(false);

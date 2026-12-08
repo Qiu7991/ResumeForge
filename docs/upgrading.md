@@ -131,7 +131,7 @@ pnpm install --frozen-lockfile
 
 依赖安装完成后，Windows 用户可在项目根目录双击 `start.cmd`、macOS 用户双击 `start.command`，Linux 用户在项目根目录执行 `bash start.sh`（先 `chmod +x start.sh` 也可以 `./start.sh`），它会启动前后端并自动打开页面。需要关闭服务时双击 `stop.cmd` / `stop.command`，或执行 `bash stop.sh`。停止时优先按启动记录（PID、命令行与启动时刻签名三者对得上才动手）；**没有启动记录时**（实例被别的窗口/脚本直接拉起、记录被清理等）会按「监听端口 + 启动命令特征 + 健康检查自报 ResumeForge」识别当前实例再停，所以不会再出现「双击 stop 没反应、端口仍被占」的情况；身份对不上的进程一律不碰。
 
-一键启动器默认使用后端端口 8005，页面地址就是它（发布包自带 `frontend/dist`，由后端同源提供，运行期不需要 Node）；只有显式以 dev 模式启动（`--frontend-mode dev`，Windows 为 `-FrontendMode dev`）时才需要前端端口 5173。若端口冲突，Windows 用 `-BackendPort`（`start.cmd -BackendPort 8010`，参数用空格分隔），macOS 用 `--backend-port`（`bash scripts/macos/start.sh --backend-port 8010`），Linux 用 `bash start.sh --backend-port 8010`。手动启动示例中的后端端口 8000 是开发默认值，与一键启动器互不冲突。
+一键启动器默认使用后端端口 8013，页面地址就是它（发布包自带 `frontend/dist`，由后端同源提供，运行期不需要 Node）；只有显式以 dev 模式启动（`--frontend-mode dev`，Windows 为 `-FrontendMode dev`）时才需要前端端口 5173。若端口冲突，Windows 用 `-BackendPort`（`start.cmd -BackendPort 8010`，参数用空格分隔），macOS 用 `--backend-port`（`bash scripts/macos/start.sh --backend-port 8010`），Linux 用 `bash start.sh --backend-port 8010`。手动启动示例中的后端端口 8000 是开发默认值，与一键启动器互不冲突。
 
 **Windows 启动器发现静态产物版本落后时会先自动重建。** 决定「后端同源提供页面」之前，它读 `frontend/package.json`、`backend/app/config.py` 与 `frontend/dist/version.json`：三者版本一致就直接用现有产物、不重复构建；`version.json` 缺失、损坏或版本落后时先跑一次 `pnpm run build`（只在 `node_modules` 缺失时才先 `pnpm install --frozen-lockfile`），构建成功且新标记与源码版本一致才继续启动。**这一步会临时需要 Node.js**，虽然发布包平时运行期不需要它。两个源码版本不相等、或构建失败时会明确报错并停下，不会用旧产物继续启动——那会让页头一直显示过期版本。macOS / Linux 启动器目前仍只看 `frontend/dist` 是否存在，不会自动重建；版本不一致时请手动在 `frontend` 目录执行 `pnpm run build`。
 

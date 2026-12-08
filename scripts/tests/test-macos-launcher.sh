@@ -196,7 +196,7 @@ printf '\n== 服务地址跟随端口（不能提前固化）==\n'
 # 现场教训：CI 上传 --backend-port 8123，uvicorn 确实监听 8123，但探针一直敲 8005
 # ——因为 URL 是在参数解析之前拼好存进变量的。这里直接验证"改了端口，地址就变"。
 # 端口变量定义在 start.sh 里（不在被 source 的 common.sh），守卫里要先补上默认值。
-RF_BACKEND_PORT=${RF_BACKEND_PORT:-8005}
+RF_BACKEND_PORT=${RF_BACKEND_PORT:-8013}
 RF_FRONTEND_PORT=${RF_FRONTEND_PORT:-5173}
 rf_saved_backend_port=$RF_BACKEND_PORT
 rf_saved_frontend_port=$RF_FRONTEND_PORT

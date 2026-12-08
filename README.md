@@ -285,7 +285,7 @@ Work through the steps below and report the result of each one:
 2. Download it and verify it against the matching .sha256 from the same page; stop and tell me if they differ.
 3. Install it in the default location, or unpack the portable archive to a sensible directory (tell me the path).
 4. Start it: the installer from the Start menu / Applications; the portable build via start.cmd (Windows), start.command (macOS) or `bash start.sh` (Linux).
-5. Confirm that http://127.0.0.1:8005 loads in the browser, then report the install path, version and checksum result.
+5. Confirm that http://127.0.0.1:8013 loads in the browser, then report the install path, version and checksum result.
 
 Note: the packages are unsigned. On Windows the installer trips SmartScreen on first launch — click More info → Run anyway; on macOS, if it says it cannot verify the developer, right-click the app in Applications and choose Open. Do not disable security software or change system security settings for this.
 ```
@@ -305,7 +305,7 @@ Note: the packages are unsigned. On Windows the installer trips SmartScreen on f
 **Portable archives and source checkouts** create the virtual environment and install dependencies on first run, then open the back-end address in your browser (a release build already contains the compiled front end in `frontend/dist`, served same-origin, so Node is not needed at runtime):
 
 ```text
-http://127.0.0.1:8005
+http://127.0.0.1:8013
 ```
 
 After that, use the start / stop scripts; **Exit** in the page header stops both processes.

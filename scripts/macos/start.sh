@@ -35,7 +35,7 @@ RF_RUNTIME_DIR="$RF_PROJECT_ROOT/runtime"
 RF_STATE_HOME="${RF_STATE_DIR:-$HOME/Library/Application Support/ResumeForge}"
 
 # 端口与 Windows 侧保持一致，文档里的示例才能通用。
-RF_BACKEND_PORT=8005
+RF_BACKEND_PORT=8013
 RF_FRONTEND_PORT=5173
 RF_OPEN_BROWSER=1
 # 前端模式：auto / dev / production（语义见文件头注释）。
@@ -65,7 +65,7 @@ rf_usage() {
 用法：start.command [选项]
 
 选项：
-  --backend-port PORT    后端端口（默认 8005）
+  --backend-port PORT    后端端口（默认 8013）
   --frontend-port PORT   前端端口（默认 5173，仅 dev 模式用到）
   --frontend-mode MODE   auto（默认：有 frontend/dist 走后端同源，没有退回 dev）/
                          dev（强制 Vite）/ production（必须有 dist，缺失报错）
