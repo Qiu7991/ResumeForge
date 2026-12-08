@@ -49,7 +49,7 @@ from ._queue import (
     unsupported_site_message,  # noqa: F401 - 历史导出
     update_queue_item,
 )
-from ._queue_revert import requeue_queue_item
+from ._queue_revert import mark_job_closed, mark_queue_skipped, requeue_queue_item
 from ._records import (
     daily_success_count,
     delete_record,
@@ -145,8 +145,10 @@ __all__ = [
     "record_batch_page",
     "list_records",
     "list_sites",
+    "mark_job_closed",
     "mark_queue_done",
     "mark_queue_failed",
+    "mark_queue_skipped",
     "open_browser_at",
     "open_browser_url",
     "refresh_browser",

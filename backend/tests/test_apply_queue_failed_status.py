@@ -10,6 +10,9 @@
 同公司本批已投），用户不用管；`failed` 是"投了但没成"，值得他重试。
 """
 
+from datetime import timedelta
+
+import pytest
 from app.models.apply import (
     QUEUE_STATUS_DONE,
     QUEUE_STATUS_FAILED,
@@ -17,8 +20,9 @@ from app.models.apply import (
     QUEUE_STATUS_SKIPPED,
     ApplyQueueItem,
 )
-from app.models.job import Job
-from app.services.apply.apply_service import mark_queue_failed
+from app.models.job import JOB_STATUS_APPLIED, JOB_STATUS_CLOSED, JOB_STATUS_OPEN, Job
+from app.models.profile import utcnow
+from app.services.apply.apply_service import mark_job_closed, mark_queue_failed, mark_queue_skipped
 
 
 def _queue_item(db_session, *, status: str = QUEUE_STATUS_PENDING):
@@ -86,3 +90,63 @@ def test_failed_item_is_excluded_from_the_next_batch(db_session):
 
     assert QUEUE_STATUS_FAILED in QUEUE_STATUSES
     assert QUEUE_STATUS_FAILED != QUEUE_STATUS_PENDING
+
+
+@pytest.mark.parametrize(
+    ("initial", "expected"),
+    [
+        (QUEUE_STATUS_PENDING, QUEUE_STATUS_SKIPPED),
+        (QUEUE_STATUS_DONE, QUEUE_STATUS_DONE),
+        (QUEUE_STATUS_FAILED, QUEUE_STATUS_FAILED),
+        (QUEUE_STATUS_SKIPPED, QUEUE_STATUS_SKIPPED),
+    ],
+)
+def test_mark_queue_skipped_only_updates_pending(db_session, initial, expected):
+    item = _queue_item(db_session, status=initial)
+    item.updated_at = utcnow() - timedelta(days=1)
+    db_session.commit()
+    before = item.updated_at
+
+    mark_queue_skipped(db_session, item.job_id)
+    db_session.commit()
+
+    db_session.refresh(item)
+    assert item.status == expected
+    assert (item.updated_at > before) == (initial != expected)
+
+
+@pytest.mark.parametrize(
+    ("initial", "expected"),
+    [
+        (JOB_STATUS_OPEN, JOB_STATUS_CLOSED),
+        ("", JOB_STATUS_CLOSED),
+        (JOB_STATUS_APPLIED, JOB_STATUS_APPLIED),
+        (JOB_STATUS_CLOSED, JOB_STATUS_CLOSED),
+    ],
+)
+def test_mark_job_closed_only_updates_open_jobs(db_session, initial, expected):
+    item = _queue_item(db_session)
+    job = db_session.get(Job, item.job_id)
+    job.status = initial
+    job.updated_at = utcnow() - timedelta(days=1)
+    db_session.commit()
+    before = job.updated_at
+
+    mark_job_closed(db_session, job.id)
+    db_session.commit()
+
+    db_session.refresh(job)
+    assert job.status == expected
+    assert (job.updated_at > before) == (initial != expected)
+
+
+@pytest.mark.parametrize("job_id", [None, 999999])
+def test_closed_writebacks_ignore_missing_jobs(db_session, job_id):
+    item = _queue_item(db_session)
+
+    mark_queue_skipped(db_session, job_id)
+    mark_job_closed(db_session, job_id)
+    db_session.commit()
+
+    assert item.status == QUEUE_STATUS_PENDING
+    assert db_session.get(Job, item.job_id).status == JOB_STATUS_OPEN

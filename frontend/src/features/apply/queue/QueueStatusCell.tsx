@@ -60,6 +60,7 @@ export function QueueStatusCell({ item, onEditGreeting }: Props) {
   const previousFailure = item.status === "pending" && item.last_apply_status === "failed";
   const time = item.last_apply_at ? formatDateTime(item.last_apply_at) : "";
   const category = item.last_failure_category || "";
+  const closed = item.status === "skipped" && category === "job_closed";
   const failureKey = category ? failureCategoryKey(category) : undefined;
   const reason = failureKey ? t(failureKey) : category;
   const lastFailure = [t("applyQueue.delivery.previousFailure"), time, reason]
@@ -68,7 +69,9 @@ export function QueueStatusCell({ item, onEditGreeting }: Props) {
 
   return (
     <div className="apply-queue-delivery-status">
-      <Tag color={status.color}>{t(status.key)}</Tag>
+      <Tag color={status.color}>
+        {t(closed ? "applyQueue.applyResult.failure.jobClosed" : status.key)}
+      </Tag>
       {previousFailure && (
         <Tooltip title={lastFailure}>
           <Typography.Text
@@ -86,7 +89,7 @@ export function QueueStatusCell({ item, onEditGreeting }: Props) {
           {time}
         </Typography.Text>
       )}
-      {(item.status === "failed" || item.status === "skipped") && reason && (
+      {(item.status === "failed" || item.status === "skipped") && !closed && reason && (
         <Tooltip title={reason}>
           <Typography.Text
             className="apply-queue-delivery-meta"

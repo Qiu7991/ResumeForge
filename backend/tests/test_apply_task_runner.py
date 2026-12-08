@@ -4,11 +4,20 @@
 （拆分说明：pause/stop/熔断/异常隔离与 ``_set_status`` 终态守卫在
 test_apply_task_runner_stop.py。fakes 与 helpers 留在本文件供其复用。）
 """
+
 import threading
 import time
 
-from app.models.apply import FAILURE_JOB_CLOSED, ApplyTask, ApplyTaskItem
-from app.models.job import JOB_STATUS_APPLIED, Job
+from app.models.apply import (
+    FAILURE_GREETING_MISSING,
+    FAILURE_JOB_CLOSED,
+    QUEUE_STATUS_PENDING,
+    QUEUE_STATUS_SKIPPED,
+    ApplyQueueItem,
+    ApplyTask,
+    ApplyTaskItem,
+)
+from app.models.job import JOB_STATUS_APPLIED, JOB_STATUS_CLOSED, JOB_STATUS_OPEN, Job
 from app.models.resume import ResumeRecord
 from app.models.tracker import SOURCE_APPLY, STATUS_APPLIED, ApplicationTrack
 from app.schemas.apply import ApplyConfigIn
@@ -153,7 +162,9 @@ def _setup_task(
     ``companies`` 用来指定各条目的公司名（默认每条一家不同公司）。「同公司只投一个岗位」
     这类用例必须能**精确控制哪两条撞在同一家公司**，否则测不出来。
     """
-    task = ApplyTask(kind="apply", status="pending", total=count, config=_config(**config_overrides).model_dump())
+    task = ApplyTask(
+        kind="apply", status="pending", total=count, config=_config(**config_overrides).model_dump()
+    )
     db_session.add(task)
     db_session.flush()
     for index in range(count):
@@ -165,6 +176,7 @@ def _setup_task(
         )
         db_session.add(job)
         db_session.flush()
+        db_session.add(ApplyQueueItem(job_id=job.id))
         resume = None
         if with_resume:
             resume = ResumeRecord(
@@ -397,9 +409,7 @@ def test_same_company_switch_off_sends_every_job(db_session):
 
 def test_same_company_matching_ignores_spacing_and_case(db_session):
     """公司名带空格、大小写不同，仍是同一家——不归一化就等于开关形同虚设。"""
-    task = _setup_task(
-        db_session, 2, companies=[" 核桃编程 ", "核桃编程"], skip_same_company=True
-    )
+    task = _setup_task(db_session, 2, companies=[" 核桃编程 ", "核桃编程"], skip_same_company=True)
     adapter = FakeAdapter()
     runner = _runner(adapter)
 
@@ -425,9 +435,7 @@ def test_items_without_a_company_are_never_skipped(db_session):
 def test_a_failed_first_job_still_claims_the_company(db_session):
     """**失败也算"投过"。** 失败可能发生在确认环节——招呼语其实已经发出去了。这时再给同一家
     公司发第二条，恰是这个开关要避免的事。方向始终是"宁可少发一条，不可重发一家"。"""
-    task = _setup_task(
-        db_session, 2, companies=["核桃编程", "核桃编程"], skip_same_company=True
-    )
+    task = _setup_task(db_session, 2, companies=["核桃编程", "核桃编程"], skip_same_company=True)
     adapter = FakeAdapter(fail_categories=["network_timeout"])
     runner = _runner(adapter)
 
@@ -461,5 +469,27 @@ def test_a_closed_job_is_a_soft_skip_and_never_trips_the_breaker(db_session):
     items = db_session.query(ApplyTaskItem).filter_by(task_id=task.id).all()
     assert all(item.failure_category == FAILURE_JOB_CLOSED for item in items)
     assert all(item.failure_reason == FAILURE_JOB_CLOSED for item in items)
+    assert all(job.status == JOB_STATUS_CLOSED for job in db_session.query(Job))
+    assert all(row.status == QUEUE_STATUS_SKIPPED for row in db_session.query(ApplyQueueItem))
     stored = db_session.get(ApplyTask, task.id)
     assert (stored.failed, stored.skipped, stored.status) == (0, 3, "completed")
+
+
+def test_missing_greeting_keeps_the_job_open_and_in_the_pending_queue(db_session):
+    task = _setup_task(db_session, require_greeting_review=True)
+    adapter = FakeAdapter()
+    runner = _runner(adapter)
+
+    runner.start(task.id)
+    _wait(runner)
+    _wait_db(db_session, lambda: _task_status(db_session, task.id), "completed", "task status")
+
+    db_session.expire_all()
+    record = db_session.query(ApplyTaskItem).filter_by(task_id=task.id).one()
+    assert record.status == "skipped"
+    assert record.failure_category == FAILURE_GREETING_MISSING
+    assert db_session.get(Job, record.job_id).status == JOB_STATUS_OPEN
+    assert db_session.query(ApplyQueueItem).filter_by(job_id=record.job_id).one().status == (
+        QUEUE_STATUS_PENDING
+    )
+    assert adapter.calls == 0

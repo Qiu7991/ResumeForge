@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Return a queue item to pending after manual verification."""
+"""Record closed jobs and return queue items to pending after manual verification."""
 
 from sqlalchemy.orm import Session
 
@@ -9,11 +9,12 @@ from ...models.apply import (
     ITEM_STATUS_SUCCESS,
     QUEUE_STATUS_DONE,
     QUEUE_STATUS_PENDING,
+    QUEUE_STATUS_SKIPPED,
     ApplyQueueItem,
     ApplyTask,
     ApplyTaskItem,
 )
-from ...models.job import JOB_STATUS_APPLIED, JOB_STATUS_OPEN, Job
+from ...models.job import JOB_STATUS_APPLIED, JOB_STATUS_CLOSED, JOB_STATUS_OPEN, Job
 from ...models.profile import utcnow
 from ...models.tracker import (
     SOURCE_APPLY,
@@ -26,6 +27,22 @@ from .. import trash
 from ._base import ApplyNotFound
 from ._queue import _queue_out
 from ._queue_resolve import _last_apply_results
+
+
+def mark_queue_skipped(db: Session, job_id: int | None) -> None:
+    if job_id is None:
+        return
+    db.query(ApplyQueueItem).filter(
+        ApplyQueueItem.job_id == job_id, ApplyQueueItem.status == QUEUE_STATUS_PENDING
+    ).update({ApplyQueueItem.status: QUEUE_STATUS_SKIPPED, ApplyQueueItem.updated_at: utcnow()})
+
+
+def mark_job_closed(db: Session, job_id: int | None) -> None:
+    if job_id is None:
+        return
+    db.query(Job).filter(Job.id == job_id, Job.status.in_((JOB_STATUS_OPEN, ""))).update(
+        {Job.status: JOB_STATUS_CLOSED, Job.updated_at: utcnow()}
+    )
 
 
 def _correct_success(db: Session, job_id: int, reason: str) -> None:
@@ -103,6 +120,13 @@ def requeue_queue_item(db: Session, item_id: int, *, reason: str = "") -> ApplyQ
                 job.status = JOB_STATUS_OPEN
                 job.updated_at = utcnow()
             _trash_unadvanced_tracks(db, job_id)
+        elif (
+            old_status == QUEUE_STATUS_SKIPPED
+            and job is not None
+            and job.status == JOB_STATUS_CLOSED
+        ):
+            job.status = JOB_STATUS_OPEN
+            job.updated_at = utcnow()
         db.commit()
         db.refresh(item)
     last_apply = _last_apply_results(db, [job_id]).get(job_id) if job_id is not None else None

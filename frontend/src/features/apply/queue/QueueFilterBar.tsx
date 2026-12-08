@@ -50,6 +50,7 @@ export function QueueFilterBar({
   selectedCount,
   selectableCount,
   unsupportedCount,
+  closedCount,
   busy,
   batchRemoving,
   loading,
@@ -57,6 +58,7 @@ export function QueueFilterBar({
   onClearSelection,
   onRemoveSelected,
   onRemoveUnsupported,
+  onRemoveClosed,
   onPreflight,
   preflightLoading,
   onReload,
@@ -85,6 +87,7 @@ export function QueueFilterBar({
   selectableCount: number;
   /** 待投条目里来源不支持的条数（0 = 不显示清理 chip）。 */
   unsupportedCount: number;
+  closedCount: number;
   busy: boolean;
   batchRemoving: boolean;
   loading: boolean;
@@ -93,6 +96,7 @@ export function QueueFilterBar({
   onRemoveSelected: () => void;
   /** #14I 把来源不支持的待投条目一次移出。 */
   onRemoveUnsupported: () => void;
+  onRemoveClosed: () => Promise<void>;
   /** #14A 打开体检抽屉（并跑一次检查）。 */
   onPreflight: () => void;
   preflightLoading: boolean;
@@ -267,10 +271,7 @@ export function QueueFilterBar({
                   onChange={onOverwriteGreetingsChange}
                   aria-label={t("applyQueue.action.batchGreetingOverwrite")}
                 />
-                <Typography.Text
-                  type="secondary"
-                  style={{ fontSize: 12, whiteSpace: "nowrap" }}
-                >
+                <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
                   {t("applyQueue.action.batchGreetingOverwrite")}
                 </Typography.Text>
               </Space>
@@ -319,6 +320,20 @@ export function QueueFilterBar({
             busy={busy}
             onRemove={onRemoveUnsupported}
           />
+          {closedCount > 0 && (
+            <Popconfirm
+              title={t("applyQueue.confirm.removeClosedTitle")}
+              description={t("applyQueue.confirm.removeClosedBody", { count: closedCount })}
+              okText={t("applyQueue.action.remove")}
+              cancelText={t("common.action.cancel")}
+              okButtonProps={{ danger: true }}
+              onConfirm={onRemoveClosed}
+            >
+              <Button disabled={busy || batchRemoving || undefined}>
+                {t("applyQueue.action.removeClosed", { count: closedCount })}
+              </Button>
+            </Popconfirm>
+          )}
           {guide}
         </Space>
       </div>
