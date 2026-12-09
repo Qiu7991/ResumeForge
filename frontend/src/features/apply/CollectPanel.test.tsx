@@ -176,45 +176,70 @@ describe("CollectPanel 采集来源", () => {
   // 仓库的 CJK 棘轮（`i18n/cjkRatchet.test.ts`）把「测试里新增的中文 ByText 断言」也算作
   // 待迁移存量，只许减少不许增加；而这里的文案都已经在语言包里，用 `t()` 取来断言才是
   // 正解（顺便让中英两种语言下断言都成立）。
-  it("切到「我的感兴趣」后关键词与城市输入框消失，出现限量输入", async () => {
+  it("shows search fields for a saved interest config and starts a search", async () => {
+    apiMocks.getCollectConfig.mockResolvedValue({
+      ...CONFIG,
+      source: "interest",
+      interest_scan_limit: 27,
+      salary_min: 19,
+      defaults: { ...CONFIG, salary_min: null },
+    });
     renderPanel();
-    await screen.findByPlaceholderText(translate("zh-CN", "applyCollect.placeholder.city"));
-
-    fireEvent.click(screen.getByText(translate("zh-CN", "applyCollect.source.interest")));
-
-    await waitFor(() =>
-      expect(
-        screen.queryByPlaceholderText(translate("zh-CN", "applyCollect.placeholder.city")),
-      ).not.toBeInTheDocument(),
+    expect(await screen.findByPlaceholderText(t("applyCollect.placeholder.city"))).toHaveValue(
+      "北京",
     );
-    // 个人列表没有这些维度：关键词也一并隐藏，并给出说明与限量输入。
+    expect(screen.getByRole("combobox", { name: t("applyCollect.field.keywords") })).toBeVisible();
+    expect(screen.queryByText(t("applyCollect.source.interest"))).not.toBeInTheDocument();
     expect(
-      screen.queryByPlaceholderText(translate("zh-CN", "applyCollect.placeholder.keywords")),
-    ).toBeNull();
-    expect(
-      screen.getByLabelText(translate("zh-CN", "applyCollect.field.interestScanLimit")),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByLabelText(translate("zh-CN", "applyCollect.field.interestMaxPages")),
-    ).toBeInTheDocument();
+      screen.queryByLabelText(t("applyCollect.field.interestScanLimit")),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(t("applyCollect.action.start")) }),
+    );
+    await waitFor(() => expect(apiMocks.createCollectTask).toHaveBeenCalledOnce());
+    expect(apiMocks.updateCollectConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: "search",
+        city: "北京",
+        interest_scan_limit: 27,
+        salary_min: null,
+      }),
+    );
   });
 
-  it("interest 模式点开始不触发「请填写关键词」警告，且提交 source=interest", async () => {
+  it("restores old history as search and does not overwrite favorites scan options", async () => {
+    const savedAt = new Date(2026, 0, 1).toISOString();
+    const savedCity = "Shanghai";
+    localStorage.setItem(
+      HISTORY_KEY,
+      JSON.stringify([
+        {
+          savedAt,
+          config: { ...CONFIG, source: "interest", city: savedCity, interest_scan_limit: 5 },
+        },
+      ]),
+    );
+    apiMocks.getCollectConfig.mockResolvedValue({ ...CONFIG, interest_scan_limit: 31 });
     renderPanel();
-    await screen.findByPlaceholderText(translate("zh-CN", "applyCollect.placeholder.city"));
-    fireEvent.click(screen.getByText(translate("zh-CN", "applyCollect.source.interest")));
-    await waitFor(() =>
-      expect(
-        screen.queryByPlaceholderText(translate("zh-CN", "applyCollect.placeholder.city")),
-      ).not.toBeInTheDocument(),
+    const city = await screen.findByPlaceholderText(t("applyCollect.placeholder.city"));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: t("applyUi.collect.historyLabel") }));
+    fireEvent.click(
+      await screen.findByText(
+        (content, element) =>
+          content.includes(savedCity) && !!element?.closest(".ant-select-item-option"),
+      ),
     );
+    expect(city).toHaveValue(savedCity);
 
-    fireEvent.click(await screen.findByRole("button", { name: /开始采集/ }));
-
-    await waitFor(() => expect(apiMocks.createCollectTask).toHaveBeenCalled());
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(t("applyCollect.action.save")) }),
+    );
+    await waitFor(() => expect(apiMocks.updateCollectConfig).toHaveBeenCalledOnce());
     expect(apiMocks.updateCollectConfig).toHaveBeenCalledWith(
-      expect.objectContaining({ source: "interest" }),
+      expect.objectContaining({ source: "search", city: savedCity, interest_scan_limit: 31 }),
     );
+    expect(apiMocks.createCollectTask).not.toHaveBeenCalled();
   });
 
   it("默认（关键词搜索）提交 source=search——回归守门", async () => {
@@ -323,23 +348,17 @@ describe("CollectPanel 采集进行中与翻页账目", () => {
     );
   }
 
-  it.each([true, false])(
-    "reports skipped Trash jobs with favorites scan = %s",
-    async (interest) => {
-      renderWithTask({
-        ...runningTask,
-        status: "completed",
-        config: interest
-          ? { interest_scanned: 8, interest_previously_collected: 3, skipped_trashed: 2 }
-          : { skipped_trashed: 2 },
-      });
+  it("reports skipped Trash jobs for keyword collection", async () => {
+    renderWithTask({
+      ...runningTask,
+      status: "completed",
+      config: { skipped_trashed: 2 },
+    });
 
-      const title = interest
-        ? t("applyCollect.outcome.interest.scanWithTrashed", { scanned: 8, known: 3, trashed: 2 })
-        : t("applyCollect.outcome.trashed", { count: 2 });
-      expect(await screen.findByText(title)).toBeInTheDocument();
-    },
-  );
+    expect(
+      await screen.findByText(t("applyCollect.outcome.trashed", { count: 2 })),
+    ).toBeInTheDocument();
+  });
 
   it("站点从某页起重复推送时，账目区显示「提前停止翻页」说明", async () => {
     renderWithTask({

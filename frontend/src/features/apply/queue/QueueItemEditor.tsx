@@ -54,15 +54,18 @@ interface EditorValues {
   image_ids?: number[];
 }
 
-export function QueueItemEditor({
-  item,
-  onClose,
-  onSaved,
-}: {
+interface EditorProps {
   item: ApplyQueueItem;
   onClose: () => void;
   onSaved: () => void;
-}) {
+}
+
+export function QueueItemEditor(props: EditorProps) {
+  const { id, job_id: jobId } = props.item;
+  return <QueueItemEditorForm key={`${id}:${jobId ?? ""}`} {...props} />;
+}
+
+function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
   const { message } = App.useApp();
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后弹窗停在旧文案。
   useLocale();
@@ -77,10 +80,30 @@ export function QueueItemEditor({
   const generating = greetingRequest.loading;
   const [saving, setSaving] = useState(false);
   // 岗位 JD：写招呼语时要能对照职位描述，否则只能凭标题猜「贵司岗位 JD」写了什么。
-  // 展开时才拉取（`/jobs/{id}` 带完整正文），拉过一次就缓存，收起再开不重复请求。
-  const [jdOpen, setJdOpen] = useState(false);
-  const [jdLoading, setJdLoading] = useState(false);
-  const [jd, setJd] = useState<{ description: string; requirements: string } | null>(null);
+  const jobId = item.job_id;
+  const [jdOpen, setJdOpen] = useState(jobId != null);
+  const {
+    data: jd,
+    loading: jdLoading,
+    error: jdError,
+    reload: reloadJd,
+  } = useApi(
+    async () => {
+      if (jobId == null) return;
+      try {
+        const job = await getJob(jobId);
+        return { description: job.description || "", requirements: job.requirements || "" };
+      } catch (error) {
+        if (error instanceof Error) throw error;
+        throw Object.assign(new Error(t("applyQueue.editor.jdFailed")), { cause: error });
+      }
+    },
+    [jobId],
+    { enabled: jobId != null, refreshOnRequest: false },
+  );
+  useEffect(() => {
+    if (jdError) message.error(jdError);
+  }, [jdError, message]);
   // 这条招呼语第 3 句讲哪个项目：有全项目简历时，自动挑未必合心意（例如总是挑到 AIGC），
   // 这里给一个显式选择。只影响这次生成，不写回简历。
   const watchedResumeRef = Form.useWatch("resume_ref", form) as string | undefined;
@@ -90,22 +113,9 @@ export function QueueItemEditor({
   // 表达视角：同样只影响这次生成、不写回简历。默认 undefined = 交给后端按 JD 判断。
   const [angle, setAngle] = useState<string | undefined>(undefined);
 
-  const loadJd = async (jobId: number) => {
-    setJdLoading(true);
-    try {
-      const job = await getJob(jobId);
-      setJd({ description: job.description || "", requirements: job.requirements || "" });
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : t("applyQueue.editor.jdFailed"));
-    } finally {
-      setJdLoading(false);
-    }
-  };
-
   const toggleJd = () => {
-    const next = !jdOpen;
-    setJdOpen(next);
-    if (next && jd === null && !jdLoading && item.job_id != null) void loadJd(item.job_id);
+    setJdOpen(!jdOpen);
+    if (!jdOpen && jdError && !jdLoading) void reloadJd();
   };
 
   useEffect(() => {
@@ -359,6 +369,7 @@ export function QueueItemEditor({
           style={{ paddingInline: 0 }}
           onClick={toggleJd}
           disabled={item.job_id == null}
+          aria-expanded={jdOpen}
         >
           {jdOpen ? t("applyQueue.editor.hideJd") : t("applyQueue.editor.viewJd")}
         </Button>
@@ -378,7 +389,7 @@ export function QueueItemEditor({
                   {t("applyQueue.editor.jdLoading")}
                 </Typography.Text>
               </Space>
-            ) : jd === null ? null : !jd.description.trim() && !jd.requirements.trim() ? (
+            ) : !jd ? null : !jd.description.trim() && !jd.requirements.trim() ? (
               <Typography.Text type="secondary">{t("applyQueue.editor.jdEmpty")}</Typography.Text>
             ) : (
               <Space orientation="vertical" size={6} style={{ width: "100%" }}>

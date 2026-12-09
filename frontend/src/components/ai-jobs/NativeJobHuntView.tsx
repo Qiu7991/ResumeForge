@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Alert, Button, Card, Space, Typography } from "antd";
+import { Alert, Button, Card, Segmented, Space, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { startBrowser } from "../../api/apply";
@@ -10,11 +10,13 @@ import { usePersistentNumber } from "../../hooks/usePersistentNumber";
 import { usePersistentValue } from "../../hooks/usePersistentValue";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
+import type { CollectSource } from "../../types";
 import type { JobHuntStatus } from "../../types/jobHunt";
 import BlocklistCard from "./BlocklistCard";
 import CollectProgressPanel from "./CollectProgressPanel";
 import HuntFilterForm, { DEFAULT_FILTERS, DEFAULT_KEYWORDS } from "./HuntFilterForm";
 import HuntSourceRow from "./HuntSourceRow";
+import InterestCollectPanel from "./InterestCollectPanel";
 import KeywordHistoryPopover from "./KeywordHistoryPopover";
 import {
   HUNT_STORAGE_KEYS,
@@ -34,6 +36,7 @@ import {
   normalizeRecentKeywordCollections,
 } from "./keywordHistory";
 import { splitKeywords } from "./splitKeywords";
+import { useInterestCollectTask } from "./useInterestCollectTask";
 
 const { Text } = Typography;
 
@@ -109,6 +112,9 @@ export default function NativeJobHuntView({ status }: Props) {
   const [pendingCount, setPendingCount] = useState(0);
   const [refreshTick, setRefreshTick] = useState(0);
   const refreshResults = useCallback(() => setRefreshTick((tick) => tick + 1), []);
+  const [mode, setMode] = useState<CollectSource | null>(null);
+  const interestMode = mode === "interest";
+  const interestCollection = useInterestCollectTask(mode !== null, refreshResults);
   const { scoreTask, watchScoreTask } = useCandidates(undefined, {
     fetchList: false,
     onScoreFinished: refreshResults,
@@ -154,8 +160,9 @@ export default function NativeJobHuntView({ status }: Props) {
     updateKeywordPool(cleaned.filter((word) => !selected.has(word)));
   };
   const tooManyKeywords = keywords.length > COLLECT_KEYWORD_LIMIT;
+  const searchBlocked = tooManyKeywords || interestCollection.active;
   const onCollect = async (prepare?: () => Promise<unknown>) => {
-    if (tooManyKeywords) return;
+    if (searchBlocked) return;
     updateKeywordPool(keywords);
     if (keywords.length) {
       setRecentKeywordCollections(
@@ -220,7 +227,7 @@ export default function NativeJobHuntView({ status }: Props) {
     <Button
       type="primary"
       loading={starting}
-      disabled={tooManyKeywords || undefined}
+      disabled={searchBlocked || undefined}
       onClick={() => void onCollect()}
     >
       {t("aiJobs.native.collect")}
@@ -244,7 +251,21 @@ export default function NativeJobHuntView({ status }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {error && (
+      <Segmented<CollectSource>
+        aria-label={t("applyCollect.field.source")}
+        style={{ alignSelf: "flex-start" }}
+        value={mode ?? "search"}
+        onChange={setMode}
+        disabled={starting || startingBrowser || interestCollection.starting || undefined}
+        options={[
+          { label: t("applyCollect.source.search"), value: "search" },
+          { label: t("applyCollect.source.interestSync"), value: "interest" },
+        ]}
+      />
+      {interestMode && (
+        <InterestCollectPanel collection={interestCollection} disabled={collecting} />
+      )}
+      {!interestMode && error && (
         <Alert
           type="error"
           showIcon
@@ -255,7 +276,7 @@ export default function NativeJobHuntView({ status }: Props) {
               size="small"
               onClick={() => void onStartBrowser()}
               loading={startingBrowser}
-              disabled={tooManyKeywords || undefined}
+              disabled={searchBlocked || undefined}
             >
               {t("aiJobs.native.startBrowser")}
             </Button>
@@ -264,6 +285,7 @@ export default function NativeJobHuntView({ status }: Props) {
       )}
       <Card
         size="small"
+        style={interestMode ? { display: "none" } : undefined}
         title={t("aiJobs.hunt.filtersTitle")}
         extra={
           <Button
@@ -382,9 +404,9 @@ export default function NativeJobHuntView({ status }: Props) {
         }
       >
         <CollectResultPanel
-          taskId={null}
-          disabled={collecting}
-          currentRunIds={task?.candidate_ids ?? []}
+          taskId={interestMode ? (interestCollection.task?.id ?? null) : null}
+          disabled={collecting || interestCollection.active}
+          currentRunIds={interestMode ? undefined : (task?.candidate_ids ?? [])}
           scoreThreshold={threshold}
           onScoreThresholdChange={setThreshold}
           showDirectQueue={false}

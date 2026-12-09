@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
+import type { ApplyTaskDetail } from "../../types";
 import type { CollectTaskSnapshot, JobHuntStatus } from "../../types/jobHunt";
 import { HUNT_STORAGE_KEYS } from "./huntFilterStorage";
 import NativeJobHuntView from "./NativeJobHuntView";
@@ -15,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   control: vi.fn(),
   listCandidateJobs: vi.fn(),
   getCandidateScoreTask: vi.fn(),
+  getCollectConfig: vi.fn(),
+  getCurrentTask: vi.fn(),
+  getCollectTaskDetail: vi.fn(),
 }));
 
 vi.mock("../../hooks/useCollectTask", () => ({
@@ -31,6 +35,15 @@ vi.mock("../../api/candidateJob", async (original) => ({
   listCandidateJobs: mocks.listCandidateJobs,
   getCandidateScoreTask: mocks.getCandidateScoreTask,
 }));
+
+vi.mock("../../api/apply", async (original) => ({
+  ...(await original<typeof import("../../api/apply")>()),
+  getCollectConfig: mocks.getCollectConfig,
+  getCurrentTask: mocks.getCurrentTask,
+  getCollectTaskDetail: mocks.getCollectTaskDetail,
+}));
+
+vi.mock("../../features/apply/BrowserStatusBar", () => ({ default: () => null }));
 
 const status: JobHuntStatus = {
   backend: "native",
@@ -119,6 +132,46 @@ it("refreshes once when the observed scoring task is already finished", async ()
   render(page());
   await waitFor(() => expect(mocks.listCandidateJobs).toHaveBeenCalledTimes(2));
   expect(mocks.getCandidateScoreTask).toHaveBeenCalledOnce();
+});
+
+it("refreshes the shared candidate list after favorites sync and preserves keyword settings", async () => {
+  window.localStorage.setItem(HUNT_STORAGE_KEYS.keywords, JSON.stringify(["Platform Engineer"]));
+  const favorites: ApplyTaskDetail = {
+    id: 19,
+    kind: "collect",
+    status: "completed",
+    total: 6,
+    processed: 6,
+    succeeded: 6,
+    failed: 0,
+    skipped: 0,
+    current_step: "",
+    stop_reason: "done",
+    config: { source: "interest" },
+    message: "",
+    started_at: null,
+    finished_at: null,
+    created_at: "",
+    items: [],
+  };
+  mocks.getCollectConfig.mockResolvedValue({});
+  mocks.getCurrentTask.mockResolvedValue({ ...favorites, status: "running" });
+  mocks.getCollectTaskDetail.mockResolvedValue(favorites);
+  render(page());
+  await waitFor(() => expect(mocks.listCandidateJobs).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByRole("radio", { name: t("applyCollect.source.interestSync") }));
+  expect(screen.queryByRole("combobox", { name: t("aiJobs.hunt.keywordsLabel") })).toBeNull();
+  await waitFor(() => expect(mocks.listCandidateJobs).toHaveBeenCalledTimes(2));
+  expect(mocks.getCollectTaskDetail).toHaveBeenCalledWith(19);
+  expect(mocks.start).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("radio", { name: t("applyCollect.source.search") }));
+  expect(screen.getByRole("combobox", { name: t("aiJobs.hunt.keywordsLabel") })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: t("aiJobs.native.collect") }));
+  expect(mocks.start).toHaveBeenCalledWith(
+    expect.objectContaining({ keyword_list: ["Platform Engineer"] }),
+  );
 });
 
 it("splits pasted keywords and remembers a newly added word for selection after removal", async () => {

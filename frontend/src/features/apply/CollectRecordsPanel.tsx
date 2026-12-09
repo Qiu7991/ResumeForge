@@ -18,6 +18,8 @@ import PageSkeleton from "../../components/common/PageSkeleton";
 import { TASK_STATUS_META, type ApplyTask } from "../../types";
 import { formatDateTime } from "../../utils/format";
 import CollectResultPanel from "./CollectResultPanel";
+import CollectOutcomeAlerts from "./collect/CollectOutcomeAlerts";
+import { interestCollectionOutcome, isInterestCollectTask } from "./collect/collectTaskSummary";
 import { t } from "../../i18n";
 import { TASK_STATUS_LABEL_KEYS } from "../../i18n/enum/apply";
 import { useLocale } from "../../i18n/i18nContext";
@@ -35,6 +37,7 @@ interface Props {
    * "有一次采集刚结束"，比拼一堆 state 简单，也不会漏掉刷新。
    */
   refreshKey?: string | number;
+  interestOnly?: boolean;
 }
 
 /**
@@ -51,6 +54,7 @@ function isBackfillTask(task: ApplyTask): boolean {
 
 /** 把批次 config 里的关键词/城市读成一行可读文字；补详情批次没有"采集条件"可显示。 */
 function conditionText(task: ApplyTask): string {
+  if (isInterestCollectTask(task)) return t("applyCollect.source.interest");
   if (isBackfillTask(task)) return "";
   const keywords = Array.isArray(task.config?.keywords)
     ? (task.config.keywords as unknown[]).filter((item): item is string => typeof item === "string")
@@ -89,8 +93,16 @@ function resultText(task: ApplyTask): string {
     return parts.join(t("applyUi.collectRecords.resultSeparator"));
   }
   const parts = [t("applyUi.collectRecords.resultSaved", { count: task.succeeded ?? 0 })];
-  if (task.skipped)
-    parts.push(t("applyUi.collectRecords.resultDuplicate", { count: task.skipped }));
+  if (task.skipped) {
+    parts.push(
+      t(
+        isInterestCollectTask(task)
+          ? "applyUi.collectRecords.resultSkipped"
+          : "applyUi.collectRecords.resultDuplicate",
+        { count: task.skipped },
+      ),
+    );
+  }
   // 筛选掉的条数也要出现在摘要行里：只写"已暂存 N 个"，用户会以为采到的全都在这儿了。
   const filtered = Number(task.config?.filtered_out) || 0;
   if (filtered) parts.push(t("applyUi.collectRecords.resultFiltered", { count: filtered }));
@@ -98,7 +110,11 @@ function resultText(task: ApplyTask): string {
   return parts.join(t("applyUi.collectRecords.resultSeparator"));
 }
 
-export default function CollectRecordsPanel({ disabled = false, refreshKey = 0 }: Props) {
+export default function CollectRecordsPanel({
+  disabled = false,
+  refreshKey = 0,
+  interestOnly = false,
+}: Props) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后摘要行停在旧文案。
   useLocale();
   const [page, setPage] = useState(1);
@@ -108,62 +124,76 @@ export default function CollectRecordsPanel({ disabled = false, refreshKey = 0 }
     [page, refreshKey],
   );
 
-  const records = data?.items ?? [];
+  const records = (data?.items ?? []).filter(
+    (record) => !interestOnly || isInterestCollectTask(record),
+  );
   const recordTotal = data?.total ?? 0;
 
   if (error) return <Alert type="error" showIcon title={error} />;
   if (loading && !data) return <PageSkeleton rows={5} card={false} />;
 
-  if (records.length === 0) {
+  if (recordTotal === 0 && !interestOnly) {
     return <EmptyState description={t("applyUi.collectRecords.empty")} />;
   }
 
   return (
     <>
-      <Collapse
-        className="apply-collect-records"
-        items={records.map((record) => {
-          const meta = TASK_STATUS_META[record.status];
-          // 未登记的状态码（后端新增）回退原码，与旧行为一致。
-          const statusKey = TASK_STATUS_LABEL_KEYS[record.status];
-          const condition = conditionText(record);
-          return {
-            key: String(record.id),
-            label: (
-              <Space size={8} wrap>
-                <HistoryOutlined />
-                <Typography.Text strong>
-                  {formatDateTime(record.finished_at || record.created_at)}
-                </Typography.Text>
-                <Tag color={meta?.color}>{statusKey ? t(statusKey) : record.status}</Tag>
-                {condition && <Typography.Text type="secondary">{condition}</Typography.Text>}
-                <Typography.Text>{resultText(record)}</Typography.Text>
-              </Space>
-            ),
-            children: (
-              <Space orientation="vertical" size={8} style={{ width: "100%" }}>
-                {record.message && <Alert type="info" showIcon title={record.message} />}
-                <CollectResultPanel taskId={record.id} disabled={disabled} />
-                {/* 批次完成后给下一步入口（RF-Q1）：候选岗位的终点是岗位广场，不给入口
+      {records.length === 0 && interestOnly && (
+        <EmptyState inline description={t("applyCollect.interestRecords.emptyPage")} />
+      )}
+      {records.length > 0 && (
+        <Collapse
+          className="apply-collect-records"
+          items={records.map((record) => {
+            const meta = TASK_STATUS_META[record.status];
+            // 未登记的状态码（后端新增）回退原码，与旧行为一致。
+            const statusKey = TASK_STATUS_LABEL_KEYS[record.status];
+            const condition = conditionText(record);
+            return {
+              key: String(record.id),
+              label: (
+                <Space size={8} wrap>
+                  <HistoryOutlined />
+                  <Typography.Text strong>
+                    {formatDateTime(record.finished_at || record.created_at)}
+                  </Typography.Text>
+                  <Tag color={meta?.color}>{statusKey ? t(statusKey) : record.status}</Tag>
+                  {condition && <Typography.Text type="secondary">{condition}</Typography.Text>}
+                  <Typography.Text>{resultText(record)}</Typography.Text>
+                </Space>
+              ),
+              children: (
+                <Space orientation="vertical" size={8} style={{ width: "100%" }}>
+                  {record.message && <Alert type="info" showIcon title={record.message} />}
+                  {isInterestCollectTask(record) && (
+                    <CollectOutcomeAlerts
+                      unmapped={[]}
+                      siteFiltered={null}
+                      {...interestCollectionOutcome(record)}
+                    />
+                  )}
+                  {!interestOnly && <CollectResultPanel taskId={record.id} disabled={disabled} />}
+                  {/* 批次完成后给下一步入口（RF-Q1）：候选岗位的终点是岗位广场，不给入口
                     用户不知道"采完/导完然后呢"。投递批次的对应入口在 ApplyProgressPanel
                     （「去求职进度跟进」→ /tracker），那是另一条链路的终点。 */}
-                {!isActiveTaskStatus(record.status) && (
-                  <Space size={4} wrap align="center">
-                    <Typography.Text type="secondary">
-                      {t("applyUi.collectRecords.nextStep")}
-                    </Typography.Text>
-                    <Link to="/jobs">
-                      <Button type="link" size="small" style={{ padding: 0 }}>
-                        {t("applyUi.collectRecords.viewJobs")}
-                      </Button>
-                    </Link>
-                  </Space>
-                )}
-              </Space>
-            ),
-          };
-        })}
-      />
+                  {!interestOnly && !isActiveTaskStatus(record.status) && (
+                    <Space size={4} wrap align="center">
+                      <Typography.Text type="secondary">
+                        {t("applyUi.collectRecords.nextStep")}
+                      </Typography.Text>
+                      <Link to="/jobs">
+                        <Button type="link" size="small" style={{ padding: 0 }}>
+                          {t("applyUi.collectRecords.viewJobs")}
+                        </Button>
+                      </Link>
+                    </Space>
+                  )}
+                </Space>
+              ),
+            };
+          })}
+        />
+      )}
       <div style={{ textAlign: "right", marginTop: 12 }}>
         <Pagination
           current={page}
@@ -172,7 +202,11 @@ export default function CollectRecordsPanel({ disabled = false, refreshKey = 0 }
           onChange={setPage}
           hideOnSinglePage
           showSizeChanger={false}
-          showTotal={(count) => t("applyUi.collectRecords.paginationTotal", { count })}
+          showTotal={
+            interestOnly
+              ? undefined
+              : (count) => t("applyUi.collectRecords.paginationTotal", { count })
+          }
         />
       </div>
     </>

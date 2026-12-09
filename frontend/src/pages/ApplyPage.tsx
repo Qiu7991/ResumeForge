@@ -35,6 +35,7 @@ import { formatErrorGuidance } from "../api/errorGuidance";
 import type { ApplyTask } from "../types";
 import { t } from "../i18n";
 import { useLocale } from "../i18n/i18nContext";
+import { isInterestCollectTask } from "../features/apply/collect/collectTaskSummary";
 import { applyDeepLink } from "./applyDeepLink";
 import "../features/apply/applyInformationHierarchy.css";
 
@@ -118,6 +119,8 @@ export default function ApplyPage() {
 
   const status = detail?.status ?? task?.status;
   const running = status ? isActiveTaskStatus(status) : false;
+  const interestTask = isInterestCollectTask(detail ?? task);
+  const showCollectTask = task?.kind === "collect" && !interestTask;
   const collectRefreshKey =
     task?.kind === "collect"
       ? `${task.id}-${detail?.status ?? task.status}-${detail?.finished_at ?? ""}`
@@ -209,14 +212,14 @@ export default function ApplyPage() {
           onStop={() => void control("stop")}
         />
       )}
-      {!detail && task && !notFound && (
+      {!detail && task && !interestTask && !notFound && (
         <Typography.Paragraph type="secondary">
           {t("pagesMisc.applyPage.progress.loading")}
         </Typography.Paragraph>
       )}
       {/* 任务记录已经不存在（被清理 / 后端重启）时如实说明并给「重试」——否则这里会
         永远停在「正在读取任务进度…」，看起来像卡死。 */}
-      {!detail && task && notFound && (
+      {!detail && task && !interestTask && notFound && (
         <Space orientation="vertical" size={4} style={{ marginBottom: 8 }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {t("pagesMisc.applyPage.progress.notFound")}
@@ -255,9 +258,9 @@ export default function ApplyPage() {
               <CollectPanel
                 disabled={running}
                 onStarted={adoptTask}
-                collectTask={task?.kind === "collect" ? detail : null}
+                collectTask={showCollectTask ? detail : null}
                 progress={
-                  detail && task?.kind === "collect" ? (
+                  detail && showCollectTask ? (
                     <ApplyProgressPanel
                       task={detail}
                       busy={busy}

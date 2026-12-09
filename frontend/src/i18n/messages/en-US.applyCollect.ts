@@ -10,11 +10,12 @@ const applyCollect = {
   "applyCollect.field.source": "Source",
   "applyCollect.source.search": "Keyword search",
   "applyCollect.source.interest": "My interests",
-  "applyCollect.hint.interest":
-    '"My interests" is your personal Job list on BOSS; no keywords or city needed. Jobs are staged together with their full descriptions.',
+  "applyCollect.source.interestSync": "My interests (BOSS sync)",
+  "applyCollect.interestRecords.title": "Sync history",
+  "applyCollect.interestRecords.emptyPage": "No favorites sync records on this page",
   "applyCollect.field.interestScanLimit": "Newest N favorites only",
   "applyCollect.hint.interestScanLimit":
-    "Counts from newest favorites down (skipped items still count). 0 = check all. Avoids scanning hundreds of old favorites for a few new jobs.",
+    "Starts with the newest favorites and counts skipped jobs. Set to 0 to use the page limit.",
   "applyCollect.field.interestMaxPages": "Interest pages limit",
   "applyCollect.hint.interestMaxPages": "15 Jobs per page; 10 pages ≈ 150 Jobs.",
   "applyCollect.group.search": "Search conditions",

@@ -4,7 +4,31 @@
  *
  * 这些函数不碰网络、不碰状态——「后端记的账」与「界面怎么摆出来」之间的唯一转换层。
  */
-import type { ApplyTaskDetail } from "../../../types";
+import type { ApplyTask, ApplyTaskDetail } from "../../../types";
+
+export function isInterestCollectTask(task: ApplyTask | null | undefined): boolean {
+  const config = task?.config;
+  return (
+    task?.kind === "collect" &&
+    config?.source === "interest" &&
+    ![config.backfill_job_ids, config.backfill_candidate_ids].some(
+      (ids) => Array.isArray(ids) && ids.length > 0,
+    )
+  );
+}
+
+export function interestCollectionOutcome(task: ApplyTask) {
+  const readCount = (key: string) => {
+    const count = task.config?.[key];
+    return typeof count === "number" ? count : 0;
+  };
+  return {
+    interestInvalid: readCount("interest_invalid"),
+    interestPreviouslyCollected: readCount("interest_previously_collected"),
+    interestScanned: readCount("interest_scanned"),
+    skippedTrashed: readCount("skipped_trashed"),
+  };
+}
 
 export function unmappedConditions(task: ApplyTaskDetail | null): string[] {
   const raw = task?.config?.unmapped_conditions;

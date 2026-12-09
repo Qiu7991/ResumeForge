@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * 采集条件的表单区块：采集来源/关键词/城市/单批上限/站点筛选/间隔与抖动/保存站点原文。
+ * 关键词采集表单：关键词/城市/单批上限/站点筛选/间隔与抖动/保存站点原文。
  *
  * 受控组件：form 实例由 CollectPanel 持有（保存/开始都要 validateFields），这里只负责
  * 渲染 Form.Item；`Form.Item` 经 Form context 注册到同一个 form，零独立状态。
- *
- * 采集来源（2026-11-09）：`search` = 关键词搜索（原有）；`interest` = BOSS「我的感兴趣」
- * 个人列表——个人列表没有关键词/城市/站点筛选这些维度，选它时对应字段隐藏、
- * 后端同样忽略，只保留单批上限与限速项。
  *
  * 2026-10-09 起不再有「采集后筛选」（期望薪资/经验/学历/岗位类型）——条件过滤全权
  * 交给下面的站点侧筛选（用户决定：采回来再筛的层用不上，连同依赖它的「校招」档一起
@@ -21,17 +17,7 @@
  * - 底部操作条带一句摘要（预计条数 / 间隔 / 时长），不再把按钮悬在一片空白里。
  */
 import { PlayCircleOutlined, SaveOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Form,
-  Input,
-  InputNumber,
-  Segmented,
-  Select,
-  Typography,
-} from "antd";
+import { Button, Checkbox, Form, Input, InputNumber, Select, Typography } from "antd";
 import type { FormInstance } from "antd";
 import { useState, type ReactNode } from "react";
 import type { CollectConfig } from "../../../types";
@@ -69,9 +55,6 @@ export default function CollectConfigForm({
 }: Props) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后这一块不重渲染。
   useLocale();
-  // 采集来源（工作通二开）：关键词搜索或 BOSS「我的感兴趣」。
-  const source = Form.useWatch("source", form) ?? "search";
-  const interestMode = source === "interest";
   // 底部摘要只读三个数：条数、间隔、抖动。`Form.useWatch` 让它们随输入即时变化，
   // 不用另立一套受控 state（表单仍是唯一数据源）。
   const limit = Form.useWatch("per_task_limit", form);
@@ -104,58 +87,20 @@ export default function CollectConfigForm({
             </Typography.Text>
           </div>
         </div>
-        <Form.Item name="source" initialValue="search" label={t("applyCollect.field.source")}>
-          <Segmented
-            options={[
-              { label: t("applyCollect.source.search"), value: "search" },
-              { label: t("applyCollect.source.interest"), value: "interest" },
-            ]}
-          />
-        </Form.Item>
-        {interestMode && (
-          <Alert
-            type="info"
-            showIcon
-            title={t("applyCollect.hint.interest")}
-            style={{ marginBottom: 12 }}
-          />
-        )}
         <div className="apply-collect-search-grid">
           <div className="apply-collect-search-row">
-            {!interestMode && (
-              <Form.Item
-                name="keywords"
-                label={t("applyCollect.field.keywords")}
-                extra={t("applyCollect.hint.keywords")}
-                className="apply-collect-keywords"
-              >
-                <Select
-                  mode="tags"
-                  placeholder={t("applyCollect.placeholder.keywords")}
-                  open={false}
-                />
-              </Form.Item>
-            )}
-            {interestMode && (
-              <Form.Item
-                name="interest_scan_limit"
-                initialValue={0}
-                label={t("applyCollect.field.interestScanLimit")}
-                extra={t("applyCollect.hint.interestScanLimit")}
-              >
-                <InputNumber min={0} max={500} style={{ width: 170 }} />
-              </Form.Item>
-            )}
-            {interestMode && (
-              <Form.Item
-                name="interest_max_pages"
-                initialValue={10}
-                label={t("applyCollect.field.interestMaxPages")}
-                extra={t("applyCollect.hint.interestMaxPages")}
-              >
-                <InputNumber min={1} max={20} style={{ width: 140 }} />
-              </Form.Item>
-            )}
+            <Form.Item
+              name="keywords"
+              label={t("applyCollect.field.keywords")}
+              extra={t("applyCollect.hint.keywords")}
+              className="apply-collect-keywords"
+            >
+              <Select
+                mode="tags"
+                placeholder={t("applyCollect.placeholder.keywords")}
+                open={false}
+              />
+            </Form.Item>
             <Form.Item
               className="apply-collect-limit"
               name="per_task_limit"
@@ -169,28 +114,23 @@ export default function CollectConfigForm({
               />
             </Form.Item>
           </div>
-          {!interestMode && (
-            <div className="apply-collect-search-row">
-              <Form.Item
-                className="apply-collect-city"
-                name="city"
-                label={t("applyCollect.field.city")}
-              >
-                <Input placeholder={t("applyCollect.placeholder.city")} />
-              </Form.Item>
-              <div className="apply-collect-field apply-collect-history-cell">
-                <span className="apply-collect-field-label">{t("applyCollect.field.history")}</span>
-                {history}
-              </div>
+          <div className="apply-collect-search-row">
+            <Form.Item
+              className="apply-collect-city"
+              name="city"
+              label={t("applyCollect.field.city")}
+            >
+              <Input placeholder={t("applyCollect.placeholder.city")} />
+            </Form.Item>
+            <div className="apply-collect-field apply-collect-history-cell">
+              <span className="apply-collect-field-label">{t("applyCollect.field.history")}</span>
+              {history}
             </div>
-          )}
+          </div>
         </div>
       </section>
 
-      {/* 站点侧筛选：招聘网站自己的筛选栏。它现在承担**全部**条件过滤——网站在搜索
-          时就把不符合的岗位筛掉了，比采回来再筛更准也更省。个人「感兴趣」列表没有
-          这个维度，interest 模式下整块隐藏。 */}
-      {!interestMode && <CollectSiteFilters disabled={disabled} getFilters={getFilters} />}
+      <CollectSiteFilters disabled={disabled} getFilters={getFilters} />
 
       <section className="apply-collect-group">
         <div className="apply-collect-group-head">
@@ -274,14 +214,19 @@ export default function CollectConfigForm({
               })
             : null}
         </Typography.Text>
-        <Button icon={<SaveOutlined />} loading={saving} onClick={onSave}>
+        <Button
+          icon={<SaveOutlined />}
+          loading={saving}
+          disabled={starting || undefined}
+          onClick={onSave}
+        >
           {t("applyCollect.action.save")}
         </Button>
         <Button
           type="primary"
           icon={<PlayCircleOutlined />}
           loading={starting}
-          disabled={disabled || undefined}
+          disabled={disabled || saving || undefined}
           onClick={onStart}
         >
           {t("applyCollect.action.start")}

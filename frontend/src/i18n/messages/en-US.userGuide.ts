@@ -133,7 +133,7 @@ const userGuide = {
     "Anything you have not checked yet can be parked with “Candidate Jobs” (pasted text and screenshots both work), then brought in with one click via “Import as Job”, or left to the assistant to import for you.",
   "userGuide.workflow.step1.point6.lead": "Auto collect",
   "userGuide.workflow.step1.point6.text":
-    "In “Apply desk → Auto collect” set the keywords and city, then click “Start collecting”; several keywords are searched one by one and de-duplicated across them, and saved conditions land in “Saved filters” for one-click reuse. Collection runs in the background: switching page does not interrupt it, the Apply desk still shows progress when you come back, and a notification arrives when it finishes.",
+    "In “Apply desk → Auto collect”, set the keywords and city, then click “Start collecting”. Saved conditions are available for one-click reuse. To sync BOSS favorites, select My interests in Smart Job Hunt, start the dedicated browser, sign in, and then start collecting.",
   "userGuide.workflow.step1.point7.lead": "City codes",
   "userGuide.workflow.step1.point7.text":
     "The city name is converted to that site's own city code; when it cannot be recognized you get a clear error instead of a silent search in a different city.",
@@ -145,7 +145,7 @@ const userGuide = {
     "Collected Jobs **do not go straight to the Job board**: you tick the ones to keep and click “Import selected jobs” (their source is marked “Job collection”); anything unticked stays in Candidate Jobs. In Smart Job Hunt, set the experience limit (1 year by default) and filter for jobs that fit.",
   "userGuide.workflow.step1.point10.lead": "Collection history",
   "userGuide.workflow.step1.point10.text":
-    "Every collection leaves one entry in “Collection history”; expand it to see which conditions that run used and what it found.",
+    "Expand a run in Collection history to review its conditions and results. In Smart Job Hunt, open Sync history to see what was skipped.",
   "userGuide.workflow.step1.point11.lead": "It says when nothing was found",
   "userGuide.workflow.step1.point11.text":
     "A genuine empty search (keywords too narrow) is reported as such; bad parameters, a changed page structure, a logged-out browser or a CAPTCHA fail explicitly with diagnostics — “nothing scraped” is never dressed up as “0 found”.",
@@ -163,7 +163,7 @@ const userGuide = {
     "There is also a 0–100 reference score with five sub-scores; it only helps you sense the distance, **takes no part in apply admission**, and comes with a disclaimer.",
   "userGuide.workflow.step1.point16.lead": "Join the apply queue",
   "userGuide.workflow.step1.point16.text":
-    "Click “Add to apply desk” on the Job detail to queue it; **only Jobs whose source is a job site can be applied to automatically** — for a hand-entered Job with no site application URL the button is grayed out and the detail explains why (add that Job's URL on the site and it works). The top of the queue page lays out the whole flow (where Jobs come from, what to check, when anything is really sent); click a Job name for details, and you can reorder, edit the greeting and choose which materials to use.",
+    "Click “Add to apply desk” on the Job detail to queue it. **Only Jobs from a job site can be applied to automatically.** For a hand-entered Job, add its application URL to enable the button. In the queue, you can reorder Jobs, edit greetings and choose materials. When you edit an item, its job description and requirements open by default.",
   "userGuide.workflow.step1.point17.lead": "Admission rules",
   "userGuide.workflow.step1.point17.text":
     "Jobs with “insufficient evidence / needs confirmation” need your confirmation item by item before they can join the queue; a Job with a “real gap” shows as “Do not apply” with the reason.",

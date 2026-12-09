@@ -9,11 +9,11 @@ const applyCollect = {
   "applyCollect.field.source": "采集来源",
   "applyCollect.source.search": "关键词搜索",
   "applyCollect.source.interest": "我的感兴趣",
-  "applyCollect.hint.interest":
-    "BOSS「感兴趣」是你的个人岗位列表，不需要关键词和城市条件；岗位会连同完整 JD 存进暂存区。",
+  "applyCollect.source.interestSync": "我的感兴趣（BOSS 收藏同步）",
+  "applyCollect.interestRecords.title": "同步记录",
+  "applyCollect.interestRecords.emptyPage": "本页暂无收藏同步记录",
   "applyCollect.field.interestScanLimit": "只看最新 N 个收藏",
-  "applyCollect.hint.interestScanLimit":
-    "从最新收藏往下数这 N 个（跳过的那几个也占位置）；0 = 看全部。避免为了几条新岗位翻完几百个旧收藏。",
+  "applyCollect.hint.interestScanLimit": "从最新收藏开始，跳过的也计入。填 0 则按翻页上限查看。",
   "applyCollect.field.interestMaxPages": "感兴趣翻页上限（页）",
   "applyCollect.hint.interestMaxPages": "每页固定 15 条；10 页约 150 条。",
   "applyCollect.group.search": "搜索条件",
@@ -52,8 +52,7 @@ const applyCollect = {
   "applyCollect.outcome.interest.invalid": "已跳过 {count} 条失效岗位",
   "applyCollect.outcome.interest.scan":
     "本轮查看了 {scanned} 个收藏岗位，其中 {known} 个之前已经采集过（不再重复入库）",
-  "applyCollect.outcome.interest.scanHint":
-    "「之前采集过」指更早的采集批次已经把它们放进暂存区了——去「采集记录」里勾选导入即可，不用重采。想少看一些就把「只看前 N 个收藏」调小。",
+  "applyCollect.outcome.interest.scanHint": "调小「只看最新 N 个收藏」可减少查看的收藏。",
   "applyCollect.outcome.interest.scanWithTrashed":
     "本轮查看了 {scanned} 个收藏岗位，已跳过 {known} 个已采集岗位和 {trashed} 个回收站岗位",
   "applyCollect.outcome.trashed": "已自动跳过回收站中的 {count} 个岗位",

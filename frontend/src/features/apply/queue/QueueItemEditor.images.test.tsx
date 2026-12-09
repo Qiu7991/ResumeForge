@@ -29,6 +29,10 @@ vi.mock("../../../api/apply", () => ({
   previewGreeting: apiMocks.previewGreeting,
 }));
 
+vi.mock("../../../api/jobs", () => ({
+  getJob: vi.fn().mockResolvedValue({ description: "", requirements: "" }),
+}));
+
 vi.mock("../../../api/applyExtras", () => ({
   getApplyGreetingImage: apiMocks.getApplyGreetingImage,
   uploadGreetingImage: apiMocks.uploadGreetingImage,

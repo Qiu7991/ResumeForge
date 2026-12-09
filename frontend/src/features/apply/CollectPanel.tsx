@@ -11,12 +11,13 @@ import { Alert, App, Button, Form, Popover, Select, Typography } from "antd";
 import PageSkeleton from "../../components/common/PageSkeleton";
 import { RowActions } from "../../components/common/RowActions";
 import { useEffect, useState, type ReactNode } from "react";
-import { createCollectTask, getCollectConfig, updateCollectConfig } from "../../api/apply";
+import { createCollectTask, getCollectConfig } from "../../api/apply";
 import { useApi } from "../../hooks/useApi";
 import type { ApplyTask, ApplyTaskDetail, CollectConfig, CollectConfigOut } from "../../types";
 import CollectResultPanel from "./CollectResultPanel";
 import CollectConfigForm from "./collect/CollectConfigForm";
 import CollectOutcomeAlerts from "./collect/CollectOutcomeAlerts";
+import { saveCollectConfig } from "./collect/saveCollectConfig";
 import {
   CONFIG_HISTORY_KEY,
   CONFIG_HISTORY_MAX,
@@ -54,7 +55,7 @@ export default function CollectPanel({ disabled, onStarted, collectTask, progres
   const [historyValue, setHistoryValue] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (data) form.setFieldsValue(data);
+    if (data) form.setFieldsValue({ ...data, source: "search" });
   }, [data, form]);
 
   /** 把当前表单整份快照存入历史（去重 + 上限 20）。 */
@@ -73,10 +74,11 @@ export default function CollectPanel({ disabled, onStarted, collectTask, progres
 
   const save = async () => {
     const values = await form.validateFields();
+    const config = { ...values, source: "search" } as const;
     setSaving(true);
     try {
-      await updateCollectConfig(values);
-      pushHistory(values as CollectConfig);
+      await saveCollectConfig(config);
+      pushHistory(config);
       message.success(t("applyUi.collect.saved"));
     } catch (err) {
       message.error(err instanceof Error ? err.message : t("applyUi.collect.saveFailed"));
@@ -89,7 +91,7 @@ export default function CollectPanel({ disabled, onStarted, collectTask, progres
   const applyHistory = (savedAt: string) => {
     const snapshot = history.find((entry) => entry.savedAt === savedAt);
     if (snapshot) {
-      form.setFieldsValue(snapshot.config);
+      form.setFieldsValue({ ...snapshot.config, source: "search" });
       setHistoryValue(savedAt);
     }
   };
@@ -103,15 +105,13 @@ export default function CollectPanel({ disabled, onStarted, collectTask, progres
   const start = async () => {
     // 开始前先保存，避免"改了条件但用的是旧值"这种静默落差。
     const values = await form.validateFields();
-    // 「我的感兴趣」来源没有关键词/城市维度，必须跳过这条校验——否则选了它就永远开不了。
-    const source = values.source ?? "search";
-    if (source !== "interest" && !values.keywords?.length && !values.city?.trim()) {
+    if (!values.keywords?.length && !values.city?.trim()) {
       message.warning(t("applyUi.collect.needKeywords"));
       return;
     }
     setStarting(true);
     try {
-      await updateCollectConfig(values);
+      await saveCollectConfig({ ...values, source: "search" });
       const task = await createCollectTask(saveSamples);
       message.success(
         saveSamples ? t("applyUi.collect.startedWithSamples") : t("applyUi.collect.started"),
@@ -207,21 +207,6 @@ export default function CollectPanel({ disabled, onStarted, collectTask, progres
         paginationStoppedAt={
           typeof collectTask?.config?.pagination_stopped_at === "number"
             ? (collectTask.config.pagination_stopped_at as number)
-            : 0
-        }
-        interestInvalid={
-          typeof collectTask?.config?.interest_invalid === "number"
-            ? (collectTask.config.interest_invalid as number)
-            : 0
-        }
-        interestPreviouslyCollected={
-          typeof collectTask?.config?.interest_previously_collected === "number"
-            ? (collectTask.config.interest_previously_collected as number)
-            : 0
-        }
-        interestScanned={
-          typeof collectTask?.config?.interest_scanned === "number"
-            ? (collectTask.config.interest_scanned as number)
             : 0
         }
         skippedTrashed={

@@ -15,7 +15,7 @@
  * so this file carries no product copy of its own.
  */
 import { App as AntdApp } from "antd";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../../i18n";
 import type { ApplyGreetingImage, ApplyQueueItem } from "../../../types";
@@ -25,6 +25,7 @@ const apiMocks = vi.hoisted(() => ({
   updateQueueItem: vi.fn(),
   previewGreeting: vi.fn(),
   getApplyGreetingImage: vi.fn(),
+  getJob: vi.fn(),
   getResume: vi.fn(),
 }));
 
@@ -42,6 +43,7 @@ vi.mock("../../../api/applyExtras", () => ({
 }));
 
 vi.mock("../../../api/resumes", () => ({ getResume: apiMocks.getResume }));
+vi.mock("../../../api/jobs", () => ({ getJob: apiMocks.getJob }));
 
 vi.mock("../../../hooks/useResumeRefSelect", () => ({
   useResumeRefSelect: () => ({
@@ -92,10 +94,14 @@ function item(overrides: Partial<ApplyQueueItem> = {}): ApplyQueueItem {
 }
 
 function renderEditor(overrides: Partial<ApplyQueueItem> = {}) {
-  render(
+  return render(editor(overrides));
+}
+
+function editor(overrides: Partial<ApplyQueueItem>) {
+  return (
     <AntdApp>
       <QueueItemEditor item={item(overrides)} onSaved={vi.fn()} onClose={vi.fn()} />
-    </AntdApp>,
+    </AntdApp>
   );
 }
 
@@ -128,6 +134,7 @@ describe("QueueItemEditor greeting request", () => {
     vi.clearAllMocks();
     apiMocks.getApplyGreetingImage.mockResolvedValue(IMAGES);
     apiMocks.getResume.mockResolvedValue(null);
+    apiMocks.getJob.mockResolvedValue({ description: "", requirements: "" });
     apiMocks.updateQueueItem.mockResolvedValue(item());
     apiMocks.previewGreeting.mockResolvedValue({ greeting: GENERATED, source: "generated" });
   });
@@ -184,5 +191,75 @@ describe("QueueItemEditor greeting request", () => {
 
     await waitFor(() => expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(1));
     expect(payloadOf(0).previous_greeting).toBeUndefined();
+  });
+});
+
+describe("QueueItemEditor job description", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    apiMocks.getApplyGreetingImage.mockResolvedValue(IMAGES);
+    apiMocks.getJob.mockResolvedValue({
+      description: "Build the platform",
+      requirements: "Know SQL",
+    });
+  });
+
+  afterEach(cleanup);
+
+  it("loads both sections on open, caches while collapsed, and fetches on reopening", async () => {
+    const result = renderEditor();
+    const collapse = screen.getByRole("button", { name: t("applyQueue.editor.hideJd") });
+    expect(collapse).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("Build the platform")).toBeInTheDocument();
+    expect(screen.getByText("Know SQL")).toBeInTheDocument();
+    expect(apiMocks.getJob).toHaveBeenCalledExactlyOnceWith(11);
+
+    fireEvent.click(collapse);
+    expect(screen.queryByText("Build the platform")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.editor.viewJd") }));
+    expect(screen.getByText("Build the platform")).toBeInTheDocument();
+    expect(apiMocks.getJob).toHaveBeenCalledOnce();
+
+    result.unmount();
+    renderEditor();
+    expect(await screen.findByText("Build the platform")).toBeInTheDocument();
+    expect(apiMocks.getJob).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads the next item and ignores a previous item's response arriving late", async () => {
+    let resolveFirst!: (job: { description: string }) => void;
+    apiMocks.getJob.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const result = renderEditor();
+    expect(screen.getByText(t("applyQueue.editor.jdLoading"))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.editor.hideJd") }));
+
+    result.rerender(editor({ id: 2, job_id: 22 }));
+    expect(await screen.findByText("Build the platform")).toBeInTheDocument();
+    expect(apiMocks.getJob.mock.calls).toEqual([[11], [22]]);
+    await act(async () => resolveFirst({ description: "Old role" }));
+    expect(screen.queryByText("Old role")).toBeNull();
+    expect(screen.getByText("Build the platform")).toBeInTheDocument();
+  });
+
+  it("keeps the missing-job hint and never requests a JD without a job ID", () => {
+    renderEditor({ job_id: null });
+    expect(screen.getByRole("button", { name: t("applyQueue.editor.viewJd") })).toBeDisabled();
+    expect(screen.getByText(t("applyQueue.editor.jdNoJob"))).toBeInTheDocument();
+    expect(apiMocks.getJob).not.toHaveBeenCalled();
+  });
+
+  it("reports the load failure and retries when expanded again", async () => {
+    apiMocks.getJob.mockRejectedValueOnce("unavailable");
+    renderEditor();
+    expect(await screen.findByText(t("applyQueue.editor.jdFailed"))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.editor.hideJd") }));
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.editor.viewJd") }));
+    expect(await screen.findByText("Build the platform")).toBeInTheDocument();
+    expect(apiMocks.getJob).toHaveBeenCalledTimes(2);
   });
 });

@@ -10,6 +10,7 @@ import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "../../i18n";
 import type { ApplyTask } from "../../types";
 import { formatDateTime } from "../../utils/format";
 import CollectRecordsPanel from "./CollectRecordsPanel";
@@ -48,11 +49,11 @@ function task(overrides: Partial<ApplyTask> = {}): ApplyTask {
   };
 }
 
-function renderPanel() {
+function renderPanel(interestOnly = false) {
   return render(
     <AntdApp>
       <MemoryRouter>
-        <CollectRecordsPanel />
+        <CollectRecordsPanel interestOnly={interestOnly} />
       </MemoryRouter>
     </AntdApp>,
   );
@@ -224,5 +225,47 @@ describe("CollectRecordsPanel", () => {
     // 展开区已渲染（message 提示只在展开区里），但跳转入口不该出现。
     await screen.findByText("采集完成：已暂存 3 个岗位。");
     expect(screen.queryByRole("link", { name: "查看候选岗位" })).not.toBeInTheDocument();
+  });
+
+  it("keeps favorites history reachable past an empty page and shows the skip breakdown", async () => {
+    apiMocks.listApplyTasksPage
+      .mockResolvedValueOnce(
+        pageOf(
+          [task(), task({ id: 2, config: { source: "interest", backfill_candidate_ids: [18] } })],
+          21,
+        ),
+      )
+      .mockResolvedValueOnce(
+        pageOf(
+          [
+            task({
+              id: 3,
+              config: {
+                source: "interest",
+                interest_scanned: 10,
+                interest_previously_collected: 4,
+                interest_invalid: 1,
+                skipped_trashed: 3,
+              },
+            }),
+          ],
+          21,
+        ),
+      );
+    renderPanel(true);
+
+    expect(await screen.findByText(t("applyCollect.interestRecords.emptyPage"))).toBeVisible();
+    expect(screen.queryByText(t("applyCollect.source.interest"))).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("listitem", { name: "2" })).getByText("2"));
+    fireEvent.click(await screen.findByText(t("applyCollect.source.interest")));
+    expect(apiMocks.listApplyTasksPage).toHaveBeenLastCalledWith("collect", 2, 20);
+    expect(
+      await screen.findByText(
+        t("applyCollect.outcome.interest.scanWithTrashed", { scanned: 10, known: 4, trashed: 3 }),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(t("applyCollect.outcome.interest.invalid", { count: 1 })),
+    ).toBeInTheDocument();
   });
 });
