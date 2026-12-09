@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { SendOutlined, UploadOutlined } from "@ant-design/icons";
 import { Button, Input, InputNumber, Popconfirm, Space, Tooltip } from "antd";
+import type { ReactNode } from "react";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { CandidateJob } from "../../../types";
@@ -24,6 +25,7 @@ interface Props {
   onKeywordChange: (value: string) => void;
   scoreThreshold?: number;
   onScoreThresholdChange?: (next: number) => void;
+  experienceControls?: ReactNode;
 }
 
 export default function CollectResultActionBar({
@@ -43,6 +45,7 @@ export default function CollectResultActionBar({
   onKeywordChange,
   scoreThreshold,
   onScoreThresholdChange,
+  experienceControls,
 }: Props) {
   useLocale();
   const count = selectedIds.length;
@@ -177,6 +180,7 @@ export default function CollectResultActionBar({
             />
           </label>
         )}
+        {experienceControls}
       </div>
     </div>
   );

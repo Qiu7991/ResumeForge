@@ -9,6 +9,7 @@ import {
   startCandidateScore,
   type CandidateJobSort,
 } from "../../api/candidateJob";
+import { getExperiencePreference, saveExperiencePreference } from "../../api/jobHunt";
 import { restoreTrashItems } from "../../api/trash";
 import EmptyState from "../../components/common/EmptyState";
 import PageSkeleton from "../../components/common/PageSkeleton";
@@ -17,10 +18,13 @@ import { useToast } from "../../hooks/useToast";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import type { CandidateJob, CandidateJobImportResult } from "../../types";
+import type { MaxAcceptableYears } from "../../types/jobHunt";
+import { matchesExperienceFilter, type ExperienceFilter } from "../jobs/candidate/jdExperience";
 import { UNDO_MAX_IDS } from "../trash/trashType";
 import CollectImportedPanel from "./CollectImportedPanel";
 import CandidateInspectDrawer from "./collect/CandidateInspectDrawer";
 import CollectCandidateTable from "./collect/CollectCandidateTable";
+import CollectExperienceControls from "./collect/CollectExperienceControls";
 import CollectImportFeedback, { type ImportReview } from "./collect/CollectImportFeedback";
 import CollectResultActionBar from "./collect/CollectResultActionBar";
 import CollectResultHeader from "./collect/CollectResultHeader";
@@ -65,6 +69,13 @@ export default function CollectResultPanel({
   const [view, setView] = useState<"pending" | "imported">("pending");
   const [onlyCurrentTask, setOnlyCurrentTask] = useState(false);
   const [keyword, setKeyword] = useState("");
+  const [experienceFilter, setExperienceFilter] = useState<ExperienceFilter>("all");
+  const [savingExperience, setSavingExperience] = useState(false);
+  const experiencePreference = useApi(getExperiencePreference, [], {
+    enabled: scoreThreshold !== undefined,
+    refreshOnRequest: false,
+  });
+  const experienceLimit = experiencePreference.data?.max_acceptable_years;
   const [inspectId, setInspectId] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -109,6 +120,7 @@ export default function CollectResultPanel({
     (row) =>
       (collectTaskId === undefined || row.collect_task_id === collectTaskId) &&
       (!currentRun || currentRun.has(row.id)) &&
+      matchesExperienceFilter(experienceFilter, row.jd_experience, experienceLimit) &&
       (!query ||
         [row.title, row.company, row.location].some((value) =>
           value?.toLowerCase().includes(query),
@@ -123,6 +135,18 @@ export default function CollectResultPanel({
   const aboveIds = new Set(above.map((row) => row.id));
   const below = candidates.filter((row) => !aboveIds.has(row.id));
   const busy = disabled || importing || deleting;
+
+  const updateExperience = async (limit: MaxAcceptableYears) => {
+    if (savingExperience || experienceLimit === limit) return;
+    setSavingExperience(true);
+    try {
+      experiencePreference.setData(await saveExperiencePreference({ max_acceptable_years: limit }));
+    } catch {
+      message.error(t("aiJobs.experience.saveFailed"));
+    } finally {
+      setSavingExperience(false);
+    }
+  };
 
   const doImport = async (ids: number[], queue = false) => {
     if (!ids.length) return;
@@ -254,6 +278,7 @@ export default function CollectResultPanel({
   const renderTable = (rows: CandidateJob[]) => (
     <CollectCandidateTable
       rows={rows}
+      experienceLimit={experienceLimit}
       selectedIds={selection}
       onSelect={setSelectedIds}
       sort={sort}
@@ -280,7 +305,12 @@ export default function CollectResultPanel({
           }}
         />
         {view === "imported" ? (
-          <CollectImportedPanel taskId={taskId} disabled={disabled} refreshKey={refreshKey} />
+          <CollectImportedPanel
+            taskId={taskId}
+            disabled={disabled}
+            refreshKey={refreshKey}
+            experienceLimit={experienceLimit}
+          />
         ) : (
           <>
             {error && <Alert type="error" showIcon title={error} />}
@@ -315,6 +345,24 @@ export default function CollectResultPanel({
                 }}
                 scoreThreshold={scoreThreshold}
                 onScoreThresholdChange={onScoreThresholdChange}
+                experienceControls={
+                  scoreThreshold !== undefined && (
+                    <CollectExperienceControls
+                      limit={experienceLimit}
+                      pending={experiencePreference.loading || savingExperience}
+                      loadFailed={!!experiencePreference.error}
+                      disabled={busy}
+                      filter={experienceFilter}
+                      onRetry={() => void experiencePreference.reload()}
+                      onSave={(limit) => void updateExperience(limit)}
+                      onFilter={(filter) => {
+                        setExperienceFilter(filter);
+                        setSelectedIds([]);
+                        setInspectId(null);
+                      }}
+                    />
+                  )
+                }
               />
             )}
             {loading && candidates.length === 0 ? (
@@ -322,11 +370,13 @@ export default function CollectResultPanel({
             ) : candidates.length === 0 ? (
               <EmptyState
                 description={t(
-                  query
-                    ? "collectResult.emptySearch"
-                    : onlyCurrentTask
-                      ? "collectResult.emptyCurrentTask"
-                      : "collectResult.empty",
+                  experienceFilter !== "all"
+                    ? "aiJobs.experience.noMatches"
+                    : query
+                      ? "collectResult.emptySearch"
+                      : onlyCurrentTask
+                        ? "collectResult.emptyCurrentTask"
+                        : "collectResult.empty",
                 )}
               />
             ) : scoreThreshold === undefined ? (
@@ -370,6 +420,7 @@ export default function CollectResultPanel({
             </Typography.Text>
             <CandidateInspectDrawer
               candidateId={inspectId}
+              experienceLimit={experienceLimit}
               refreshKey={refreshKey}
               disabled={busy}
               scoreRunning={startingScore || scoreRunning}

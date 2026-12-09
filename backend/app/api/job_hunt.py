@@ -15,11 +15,15 @@ from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..services.job_hunt.cursor_store import clear_cursor, load_cursor, save_cursor
+from ..services.job_hunt.experience_preference import (
+    read_max_acceptable_years,
+    save_max_acceptable_years,
+)
 from ..services.job_hunt.registry import get_registry
 from ..services.job_hunt.runner import HuntCriteria, JobHuntRunner, cdp_fetcher, hash_criteria
 from ..services.job_hunt.sites.boss_font import salary_for_display
@@ -336,6 +340,23 @@ def write_blocklist(config: BlocklistConfig, db: Session = Depends(get_db)) -> B
     )
     write_blocklist_raw(db, payload)
     db.commit()
+    return config
+
+
+class ExperiencePreference(BaseModel):
+    max_acceptable_years: StrictInt | None = Field(ge=0, le=3)
+
+
+@router.get("/experience-preference")
+def read_experience_preference(db: Session = Depends(get_db)) -> ExperiencePreference:
+    return ExperiencePreference(max_acceptable_years=read_max_acceptable_years(db))
+
+
+@router.put("/experience-preference")
+def write_experience_preference(
+    config: ExperiencePreference, db: Session = Depends(get_db)
+) -> ExperiencePreference:
+    save_max_acceptable_years(db, config.max_acceptable_years)
     return config
 
 

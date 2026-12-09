@@ -18,6 +18,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ...models.material import CandidateJob
+from ...schemas.material import JdExperience
+from .experience_requirement import extract_jd_experience
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,12 @@ def candidate_has_jd(candidate: Any) -> bool:
     与 :func:`candidate_jd` 同源：直接判拼接结果非空，避免"判定说有、拼出来是空"。
     """
     return bool(candidate_jd(candidate))
+
+
+def candidate_jd_experience(candidate: CandidateJob) -> JdExperience:
+    return extract_jd_experience(
+        candidate.requirements or "", candidate.description or "", candidate.raw_text or ""
+    )
 
 
 def migrate_candidate_score(db: Session, candidate: CandidateJob, job_id: int) -> None:

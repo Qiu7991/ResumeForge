@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """资料箱与备选岗位 Schema。"""
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, TypeAlias
 
@@ -293,6 +294,14 @@ class CandidateJobUpdate(BaseModel):
         return text
 
 
+@dataclass(frozen=True)
+class JdExperience:
+    min_years: int | None = None
+    is_preferred: bool = False
+    accepts_fresh: bool = False
+    raw_snippet: str = ""
+
+
 class CandidateJobOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -334,6 +343,7 @@ class CandidateJobOut(BaseModel):
     scored_at: datetime | None = None
     # 评分失败原因（"缺 JD" / "还没有配置大模型" / 解析失败…）；空串 = 无错。
     score_error: str = ""
+    jd_experience: JdExperience = Field(default_factory=JdExperience)
     created_at: datetime
     updated_at: datetime
 

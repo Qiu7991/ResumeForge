@@ -64,6 +64,32 @@ def test_get_score_returns_not_scored(client, db_session):
     assert resp.json()["ok"] is False
 
 
+def test_scoring_reads_job_requirements_and_keeps_previous_scores_cached(client, db_session, monkeypatch):
+    from app.services.job_hunt import scoring_service
+    from app.services.job_hunt.scoring import parse_semantic_score
+
+    prompts = []
+
+    async def fake_model(prompt):
+        prompts.append(prompt)
+        return parse_semantic_score(_MODEL_JSON), "fake"
+
+    monkeypatch.setattr(scoring_service, "resolve_resume_text", lambda *a, **kw: (None, "", "简历"))
+    monkeypatch.setattr(scoring_service, "call_scoring_model", fake_model)
+    job = _job(db_session, description="", requirements="3-5年开发经验")
+    url = f"/api/job-hunt/jobs/{job.id}/score"
+    first = client.post(url).json()
+    assert first["total"] == 55
+    assert first["caps"] == ["experience_gap_hard"]
+    assert "JD 必备至少 3 年" in prompts[0]
+    assert client.put("/api/job-hunt/experience-preference", json={"max_acceptable_years": 2}).is_success
+    assert client.post(url).json()["total"] == 55
+    assert len(prompts) == 1
+    rerun = client.post(url, params={"force": "true"}).json()
+    assert rerun["total"] == 65
+    assert rerun["caps"] == ["experience_stretch"]
+
+
 def test_score_job_persists_and_hits_cache(client, db_session, monkeypatch):
     calls = {"count": 0}
 

@@ -15,9 +15,12 @@ import { t } from "../../../i18n";
 import { candidateJobSourceLabelKey } from "../../../i18n/enum/jobs";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { CandidateJobDetail } from "../../../types";
+import type { MaxAcceptableYears } from "../../../types/jobHunt";
+import JdExperienceBadge from "./JdExperienceBadge";
 
 interface Props {
   candidate: CandidateJobDetail | null;
+  experienceLimit?: MaxAcceptableYears;
   onEdit: (candidate: CandidateJobDetail) => void;
   /** 交给父级：关抽屉 + 打开正式岗位表单（预填这条候选）。 */
   onImport: (candidate: CandidateJobDetail) => void;
@@ -36,7 +39,12 @@ function bodyItems(candidate: CandidateJobDetail) {
     .map(([label, body]) => ({ key: label, label, children: body }));
 }
 
-export default function CandidateJobDetailView({ candidate, onEdit, onImport }: Props) {
+export default function CandidateJobDetailView({
+  candidate,
+  experienceLimit,
+  onEdit,
+  onImport,
+}: Props) {
   useLocale();
   const { message } = App.useApp();
   const [openingIndex, setOpeningIndex] = useState<number | null>(null);
@@ -82,8 +90,9 @@ export default function CandidateJobDetailView({ candidate, onEdit, onImport }: 
       key: "source",
       label: t("jobs.candidate.detail.source"),
       children: (
-        <Space>
+        <Space wrap>
           <Tag>{sourceLabel}</Tag>
+          <JdExperienceBadge experience={candidate.jd_experience} limit={experienceLimit} />
           <Tag color={candidate.status === "imported" ? "green" : "orange"}>
             {candidate.status === "imported"
               ? t("jobs.candidate.detail.status-imported", { id: candidate.imported_job_id ?? "" })

@@ -19,6 +19,7 @@ from app.services.job.job_match_context import profile_text, resume_prompt_text
 from app.services.job.job_match_evidence import validate_evidence
 from app.services.job.profile_prompt import compact_profile_for_prompt
 from app.services.job_hunt import scoring_service
+from app.services.job_hunt.scoring import SemanticScore
 from app.services.match_scoring import _estimate_years
 
 _JD = {"title": "嵌入式开发", "company": "示例单位", "description": "调试固件和传感器"}
@@ -154,7 +155,7 @@ async def test_score_texts_prioritizes_evidence_before_budgeting(
             assert prompt.index(profile.projects[-1].name) < prompt.index(profile.projects[0].name)
             assert profile.skills[-1].name in prompt
             assert "reference_file_name" not in prompt
-        return None, "example-model"
+        return SemanticScore(ok=True), "example-model"
 
     monkeypatch.setattr(scoring_service, "call_scoring_model", check_prompt)
     await scoring_service.score_texts(

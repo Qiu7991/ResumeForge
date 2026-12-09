@@ -35,6 +35,8 @@ const CAP_LABEL_KEY: Record<string, Parameters<typeof t>[0]> = {
   technical_required: "aiJobs.score.capTechnicalRequired",
   sales_acquisition_core: "aiJobs.score.capSalesAcquisition",
   weak_core_transfer: "aiJobs.score.capWeakCoreTransfer",
+  experience_stretch: "aiJobs.score.cap.experience_stretch",
+  experience_gap_hard: "aiJobs.score.cap.experience_gap_hard",
 };
 
 const SKILL_STATUS_KEY: Record<string, Parameters<typeof t>[0]> = {

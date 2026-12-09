@@ -39,7 +39,8 @@ from ...database import SessionLocal
 from ...models.material import CandidateJob
 from ...models.profile import utcnow
 from ...models.setting import AppSetting
-from .candidate_scoring import candidate_has_jd, candidate_jd
+from ...schemas.material import JdExperience
+from .candidate_scoring import candidate_has_jd, candidate_jd, candidate_jd_experience
 from .scoring import SemanticScore
 from .scoring_service import ScoringUnavailable, score_texts
 
@@ -197,7 +198,8 @@ class CandidateScoreRunner:
         cancelled = False
 
         def score_in_thread(
-            candidate_id: int, title: str, jd_text: str, city: str, salary: str, company: str
+            candidate_id: int, title: str, jd_text: str, city: str, salary: str, company: str,
+            jd_experience: JdExperience,
         ) -> tuple[int, SemanticScore | None, str, str]:
             """工作线程：只调模型，不碰数据库。返回 (id, score, model, 错误)。"""
             if not jd_text:
@@ -212,6 +214,7 @@ class CandidateScoreRunner:
                         city=city,
                         salary=salary,
                         jd=jd_text,
+                        jd_experience=jd_experience,
                         resume_id=resume_id,
                         # 候选阶段只要一个能排序的分数：完整格式要求模型输出上万 token
                         # 的 evidence 与技能逐条比对，单条 45 秒；精简格式降到 10 秒级。
@@ -228,7 +231,7 @@ class CandidateScoreRunner:
 
         try:
             # 先把要评的候选一次性读出来（主线程），后面工作线程只用值不用 Session。
-            plan: list[tuple[int, str, str, str, str, str]] = []
+            plan: list[tuple[int, str, str, str, str, str, JdExperience]] = []
             for candidate_id in candidate_ids:
                 row = session.get(CandidateJob, candidate_id)
                 if row is None:
@@ -242,15 +245,13 @@ class CandidateScoreRunner:
                         row.location or "",
                         row.salary or "",
                         row.company or "",
+                        candidate_jd_experience(row),
                     )
                 )
 
             fatal_error = ""
             with ThreadPoolExecutor(max_workers=_SCORE_CONCURRENCY) as pool:
-                futures = [
-                    pool.submit(score_in_thread, cid, title, jd, city, salary, company)
-                    for cid, title, jd, city, salary, company in plan
-                ]
+                futures = [pool.submit(score_in_thread, *item) for item in plan]
                 self._update(
                     session, task_id, message=f"正在评分（{len(futures)} 条）…", requested=len(futures)
                 )
@@ -349,6 +350,7 @@ class CandidateScoreRunner:
                     city=candidate.location,
                     salary=candidate.salary,
                     jd=candidate_jd(candidate),
+                    jd_experience=candidate_jd_experience(candidate),
                     resume_id=resume_id,
                     # 候选阶段只要一个能排序的分数：完整格式要求模型输出上万 token 的
                     # evidence 与技能逐条比对，单条 45 秒；精简格式降到 10 秒级。

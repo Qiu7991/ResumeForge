@@ -20,7 +20,9 @@ import { useApi } from "../../hooks/useApi";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import type { CandidateJob } from "../../types";
+import type { MaxAcceptableYears } from "../../types/jobHunt";
 import { formatDateTime } from "../../utils/format";
+import JdExperienceBadge from "../jobs/candidate/JdExperienceBadge";
 
 interface Props {
   /** 当前采集批次 id；批次切换时清空上一批的勾选（不做筛选）。 */
@@ -29,9 +31,15 @@ interface Props {
   disabled?: boolean;
   /** 同一批次状态或完成时间变化时重新拉取。 */
   refreshKey?: string | number;
+  experienceLimit?: MaxAcceptableYears;
 }
 
-export default function CollectImportedPanel({ taskId, disabled = false, refreshKey = 0 }: Props) {
+export default function CollectImportedPanel({
+  taskId,
+  disabled = false,
+  refreshKey = 0,
+  experienceLimit,
+}: Props) {
   // 本组件用模块级 t()：订阅语言变化，切语言后整块重渲染。
   useLocale();
   const { message } = App.useApp();
@@ -76,9 +84,12 @@ export default function CollectImportedPanel({ taskId, disabled = false, refresh
       render: (value: string, row) => (
         <Space orientation="vertical" size={0}>
           <Typography.Text strong>{value || t("collectResult.row.unknownTitle")}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {row.company || t("collectResult.row.unknownCompany")}
-          </Typography.Text>
+          <Space size={4} wrap>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {row.company || t("collectResult.row.unknownCompany")}
+            </Typography.Text>
+            <JdExperienceBadge experience={row.jd_experience} limit={experienceLimit} />
+          </Space>
         </Space>
       ),
     },

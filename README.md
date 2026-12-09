@@ -49,6 +49,8 @@ Version: `2.6.0` · [Releases](https://github.com/magicapple123/ResumeForge/rele
 深度二开的求职通（JobForge），当前默认分支即为完整二开版
 [`feat/jobforge`](https://github.com/Qiu7991/ResumeForge/tree/feat/jobforge)。**
 
+In Smart Job Hunt, set your **Experience limit** (1 year by default), then use **Experience filter** to narrow collected jobs before importing them. New scores are capped at 65 or 55 when a required minimum exceeds your limit by 1 or 2+ years. Preferred experience and jobs open to new graduates are exempt.
+
 ```bash
 git clone -b feat/jobforge https://github.com/Qiu7991/ResumeForge.git JobForge
 cd JobForge

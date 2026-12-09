@@ -21,6 +21,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...schemas.material import JdExperience
+from .experience_requirement import DEFAULT_MAX_ACCEPTABLE_YEARS, extract_jd_experience
+
 logger = logging.getLogger(__name__)
 
 # 五个维度的满分上限。模型必须按此给分，程序统一求和。
@@ -41,11 +44,17 @@ COMPONENT_LABELS: dict[str, str] = {
     "practical_fit": "实际条件",
 }
 
+_EXPERIENCE_STRETCH = "experience_stretch"
+_EXPERIENCE_GAP = "experience_gap_hard"
+_EXPERIENCE_CAPS = {_EXPERIENCE_STRETCH, _EXPERIENCE_GAP}
+
 # 封顶规则：命中后总分不得超过该值。
 CAP_CEILINGS: dict[str, int] = {
     "technical_required": 55,
     "sales_acquisition_core": 65,
     "weak_core_transfer": 70,
+    _EXPERIENCE_STRETCH: 65,
+    _EXPERIENCE_GAP: 55,
 }
 
 # 模型偶尔把维度名写成别名（实测有模型简写），解析前归一。
@@ -162,6 +171,62 @@ def _clamp(value: Any, lower: int, upper: int) -> int:
     return max(lower, min(upper, number))
 
 
+@dataclass(frozen=True)
+class ExperienceFit:
+    requirement: JdExperience
+    max_acceptable_years: int | None
+
+    @property
+    def cap(self) -> str | None:
+        years = self.requirement.min_years
+        limit = self.max_acceptable_years
+        if (
+            years is None or limit is None or years <= limit
+            or self.requirement.is_preferred or self.requirement.accepts_fresh
+        ):
+            return None
+        return _EXPERIENCE_STRETCH if years == limit + 1 else _EXPERIENCE_GAP
+
+    @property
+    def preference_label(self) -> str:
+        return "不限" if self.max_acceptable_years is None else f"{self.max_acceptable_years} 年"
+
+    @property
+    def summary(self) -> str:
+        requirement = self.requirement
+        if requirement.accepts_fresh:
+            return "岗位明确接受应届或经验不限，无年限封顶"
+        if requirement.min_years is None:
+            return "未识别到明确最低年限，无年限封顶"
+        if requirement.is_preferred:
+            return f"{requirement.min_years} 年经验仅优先，无年限封顶"
+        if cap := self.cap:
+            return (
+                f"JD 必备至少 {requirement.min_years} 年，超过可接受上限 "
+                f"{self.max_acceptable_years} 年（最高 {CAP_CEILINGS[cap]} 分）"
+            )
+        return f"JD 必备至少 {requirement.min_years} 年，在可接受范围内，无年限封顶"
+
+
+def _apply_score_ceiling(score: SemanticScore) -> None:
+    ceiling = min((CAP_CEILINGS[c] for c in score.caps), default=100)
+    score.total = min(score.raw_total, ceiling)
+
+
+def apply_experience_cap(score: SemanticScore, fit: ExperienceFit) -> None:
+    """The program owns experience caps, even when the model omits or misreports them."""
+    caps = [cap for cap in score.caps if cap not in _EXPERIENCE_CAPS]
+    cap = fit.cap
+    if cap:
+        caps.append(cap)
+        summary = fit.summary
+        if summary not in score.hard_gaps:
+            score.hard_gaps.append(summary)
+    if cap or caps != score.caps:
+        score.caps = caps
+        _apply_score_ceiling(score)
+
+
 def parse_semantic_score(raw: str) -> SemanticScore:
     """把模型输出解析成 :class:`SemanticScore`。
 
@@ -225,8 +290,7 @@ def parse_semantic_score(raw: str) -> SemanticScore:
     score.missing = str(normalized.get("missing") or "").strip()
 
     # 封顶：取所有命中 cap 里最严的那个。
-    ceiling = min((CAP_CEILINGS[c] for c in score.caps), default=100)
-    score.total = min(score.raw_total, ceiling)
+    _apply_score_ceiling(score)
     score.ok = True
     return score
 
@@ -278,6 +342,7 @@ def build_scoring_prompt(
     salary_min: float = 0,
     salary_max: float = 0,
     salary_ceil_ratio: float = 1.5,
+    experience_fit: ExperienceFit | None = None,
     compact: bool = False,
 ) -> str:
     """拼装评分提示词（模板在 ``prompts/job_hunt_scoring.md``）。
@@ -298,6 +363,9 @@ def build_scoring_prompt(
     if compact:
         template = _apply_compact_output_spec(template)
     salary_ceil = salary_max * max(salary_ceil_ratio, 1.0) if salary_max > 0 else 0
+    fit = experience_fit or ExperienceFit(
+        extract_jd_experience(description=jd), DEFAULT_MAX_ACCEPTABLE_YEARS
+    )
     return template.format(
         resume=resume,
         title=title,
@@ -315,6 +383,8 @@ def build_scoring_prompt(
         salary_max=int(salary_max),
         salary_ceil=int(salary_ceil),
         salary_fit=salary_fit_summary(salary, salary_min, salary_max, salary_ceil),
+        max_acceptable_years=fit.preference_label,
+        experience_fit=fit.summary,
     )
 
 

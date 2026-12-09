@@ -142,7 +142,7 @@ const userGuide = {
     "Collection conditions include “Filter by the job site's own filters”: job type / salary / experience / education / company industry / company size / funding stage — the site filters them during the search, which is more accurate than filtering afterwards. The options are read from the site itself and their source is stated: with the browser running it is the list **your account can see**.",
   "userGuide.workflow.step1.point9.lead": "Staging area first",
   "userGuide.workflow.step1.point9.text":
-    "Collected Jobs **do not go straight to the Job board**: you tick the ones to keep and click “Import selected jobs” (their source is marked “Job collection”); anything unticked stays in Candidate Jobs.",
+    "Collected Jobs **do not go straight to the Job board**: you tick the ones to keep and click “Import selected jobs” (their source is marked “Job collection”); anything unticked stays in Candidate Jobs. In Smart Job Hunt, set the experience limit (1 year by default) and filter for jobs that fit.",
   "userGuide.workflow.step1.point10.lead": "Collection history",
   "userGuide.workflow.step1.point10.text":
     "Every collection leaves one entry in “Collection history”; expand it to see which conditions that run used and what it found.",

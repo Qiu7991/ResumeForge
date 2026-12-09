@@ -148,15 +148,18 @@ def _run_list_candidate_jobs(db: Session, payload: ListCandidateJobsInput) -> Ac
 
 def _run_get_candidate_job(db: Session, payload: GetCandidateJobInput) -> ActionOutcome:
     from ...candidate_jobs import candidate_detail_text, candidate_or_none
+    from ...job_hunt.candidate_scoring import candidate_jd_experience
 
     candidate = candidate_or_none(db, payload.candidate_id)
     if candidate is None:
         raise ActionError("not_found", "备选岗位不存在或已被删除")
+    detail = CandidateJobDetailOut.model_validate(candidate)
+    detail.jd_experience = candidate_jd_experience(candidate)
     return ActionOutcome(
         summary=f"读取了备选岗位「{candidate.title or candidate.company or candidate.id}」",
         text=candidate_detail_text(candidate),
         link="/jobs",
-        data=CandidateJobDetailOut.model_validate(candidate),
+        data=detail,
     )
 
 

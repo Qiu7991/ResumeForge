@@ -8,6 +8,7 @@
 import type {
   CollectTaskResult,
   CollectTaskSnapshot,
+  ExperiencePreference,
   JobHuntBlocklist,
   JobHuntCollectRequest,
   JobHuntCollectResult,
@@ -21,6 +22,19 @@ import { request } from "./client";
 /** 开关状态 + 已注册平台清单（设置页切换项的数据源）。 */
 export function getJobHuntStatus(signal?: AbortSignal): Promise<JobHuntStatus> {
   return request<JobHuntStatus>("/job-hunt/status", { signal });
+}
+
+export function getExperiencePreference(signal?: AbortSignal): Promise<ExperiencePreference> {
+  return request("/job-hunt/experience-preference", { signal });
+}
+
+export function saveExperiencePreference(
+  preference: ExperiencePreference,
+): Promise<ExperiencePreference> {
+  return request("/job-hunt/experience-preference", {
+    method: "PUT",
+    body: JSON.stringify(preference),
+  });
 }
 
 /** 执行一次自研采集（落库 + 可选分析）。耗时较长（抓页面），超时放宽。 */

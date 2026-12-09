@@ -22,7 +22,16 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ...models.job import Job
-from .scoring import SemanticScore, build_scoring_prompt, parse_semantic_score
+from ...schemas.material import JdExperience
+from .experience_preference import read_max_acceptable_years
+from .experience_requirement import extract_jd_experience
+from .scoring import (
+    ExperienceFit,
+    SemanticScore,
+    apply_experience_cap,
+    build_scoring_prompt,
+    parse_semantic_score,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +113,7 @@ def build_prompt_for_texts(
     salary: str = "",
     jd: str = "",
     profile: Any = None,
+    experience_fit: ExperienceFit | None = None,
     compact: bool = False,
 ) -> str:
     """按统一口径拼评分提示词。
@@ -125,6 +135,7 @@ def build_prompt_for_texts(
         target_cities=profile_field(profile, "target_city") or profile_field(profile, "city"),
         salary_min=0,
         salary_max=expected_salary_k(profile),
+        experience_fit=experience_fit,
         compact=compact,
     )
 
@@ -166,6 +177,7 @@ async def score_texts(
     city: str = "",
     salary: str = "",
     jd: str = "",
+    jd_experience: JdExperience | None = None,
     resume_id: int | None = None,
     compact: bool = False,
 ) -> tuple[SemanticScore, str]:
@@ -180,6 +192,9 @@ async def score_texts(
     if not resume_text.strip() and not personal_text.strip():
         raise ScoringUnavailable("个人资料为空，无法评分")
 
+    fit = ExperienceFit(
+        jd_experience or extract_jd_experience(description=jd), read_max_acceptable_years(db)
+    )
     prompt = build_prompt_for_texts(
         resume=resume_text or personal_text,
         title=title,
@@ -188,11 +203,14 @@ async def score_texts(
         salary=salary,
         jd=jd,
         profile=profile,
+        experience_fit=fit,
         compact=compact,
     )
     # 调用模型期间不占着连接池：长连接会让并发请求排队。
     db.close()
-    return await call_scoring_model(prompt)
+    score, model = await call_scoring_model(prompt)
+    apply_experience_cap(score, fit)
+    return score, model
 
 
 def persist_semantic_for_job(

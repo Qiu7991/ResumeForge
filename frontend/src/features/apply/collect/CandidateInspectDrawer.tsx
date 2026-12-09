@@ -11,9 +11,10 @@ import { useApi } from "../../../hooks/useApi";
 import { t, type MessageKey } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { CandidateJobDetail } from "../../../types";
-import type { SkillMatch } from "../../../types/jobHunt";
+import type { MaxAcceptableYears, SkillMatch } from "../../../types/jobHunt";
 import { safeExternalUrl } from "../../../utils/externalUrl";
 import { formatDateTime } from "../../../utils/format";
+import JdExperienceBadge from "../../jobs/candidate/JdExperienceBadge";
 
 const { Text, Link, Paragraph } = Typography;
 
@@ -21,6 +22,8 @@ const CAP_KEYS = new Map<string, MessageKey>([
   ["technical_required", "aiJobs.score.cap.technical_required"],
   ["sales_acquisition_core", "aiJobs.score.cap.sales_acquisition_core"],
   ["weak_core_transfer", "aiJobs.score.cap.weak_core_transfer"],
+  ["experience_stretch", "aiJobs.score.cap.experience_stretch"],
+  ["experience_gap_hard", "aiJobs.score.cap.experience_gap_hard"],
 ]);
 
 const SKILL_STATUS = {
@@ -179,6 +182,7 @@ function InspectScore({ detail }: { detail: CandidateJobDetail }) {
 
 interface Props {
   candidateId: number | null;
+  experienceLimit?: MaxAcceptableYears;
   refreshKey: string | number;
   disabled: boolean;
   scoreRunning: boolean;
@@ -190,6 +194,7 @@ interface Props {
 
 export default function CandidateInspectDrawer({
   candidateId,
+  experienceLimit,
   refreshKey,
   disabled,
   scoreRunning,
@@ -269,6 +274,7 @@ export default function CandidateInspectDrawer({
                 : t("collectResult.cell.manual")}
             </Text>
             <Tag>{detail.source}</Tag>
+            <JdExperienceBadge experience={detail.jd_experience} limit={experienceLimit} />
             {source && (
               <Link href={source} target="_blank" rel="noopener noreferrer">
                 {t("collectResult.action.openSource")}

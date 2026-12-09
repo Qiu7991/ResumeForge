@@ -11,6 +11,12 @@ export interface JobHuntPlatform {
   name: string;
 }
 
+export type MaxAcceptableYears = 0 | 1 | 2 | 3 | null;
+
+export interface ExperiencePreference {
+  max_acceptable_years: MaxAcceptableYears;
+}
+
 export interface JobHuntStatus {
   /**
    * 采集后端标识。2026-11-19 起自研是唯一实现，值恒为 `"native"`；
@@ -87,7 +93,7 @@ export interface SemanticScore {
   total: number;
   raw_total: number;
   components: ScoredComponent[];
-  /** 命中封顶规则（technical_required / sales_acquisition_core / weak_core_transfer）。 */
+  /** 命中封顶规则的协议键。 */
   caps: string[];
   /** JD 明确必备但未获证据支持的项。 */
   hard_gaps: string[];

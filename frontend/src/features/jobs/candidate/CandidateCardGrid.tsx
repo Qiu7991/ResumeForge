@@ -17,10 +17,13 @@ import { t } from "../../../i18n";
 import { candidateJobSourceLabelKey } from "../../../i18n/enum/jobs";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { CandidateJob } from "../../../types";
+import type { MaxAcceptableYears } from "../../../types/jobHunt";
 import { formatDateTime } from "../../../utils/format";
+import JdExperienceBadge from "./JdExperienceBadge";
 
 export function CandidateCardGrid({
   items,
+  experienceLimit,
   selectedIds,
   batchAction,
   selecting,
@@ -32,6 +35,7 @@ export function CandidateCardGrid({
   onRemove,
 }: {
   items: CandidateJob[];
+  experienceLimit?: MaxAcceptableYears;
   selectedIds: number[];
   batchAction: "import" | "delete" | null;
   /** 多选模式：勾选框只在多选模式渲染（用户反馈：平时不要勾选框）；右键菜单收起。 */
@@ -136,6 +140,7 @@ export function CandidateCardGrid({
                 </Typography.Text>
                 <Space wrap>
                   <Tag>{sourceLabel}</Tag>
+                  <JdExperienceBadge experience={candidate.jd_experience} limit={experienceLimit} />
                   {candidate.images.length > 0 && (
                     <Tag color="blue">
                       {t("jobsCandidate.card.images", { count: candidate.images.length })}

@@ -203,6 +203,13 @@ export const CANDIDATE_JOB_SOURCE_LABELS = [
 
 export type CandidateJobSource = (typeof CANDIDATE_JOB_SOURCE_LABELS)[number] | "助手录入";
 
+export interface JdExperience {
+  min_years: number | null;
+  is_preferred: boolean;
+  accepts_fresh: boolean;
+  raw_snippet: string;
+}
+
 export interface CandidateJob {
   id: number;
   title: string;
@@ -230,6 +237,7 @@ export interface CandidateJob {
    */
   description?: string;
   requirements?: string;
+  jd_experience?: JdExperience;
   /** 原始岗位链接（采集来的才有）：界面上用它显示「回原站看」。 */
   source_url: string;
   /** 产生这条候选的采集批次；为空表示不是采集来的。 */

@@ -22,6 +22,9 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models.job import Job
 from ..runtime.blocking import run_sync
+from ..services.job_hunt.experience_preference import read_max_acceptable_years
+from ..services.job_hunt.experience_requirement import extract_jd_experience
+from ..services.job_hunt.scoring import ExperienceFit, apply_experience_cap
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +32,7 @@ router = APIRouter(prefix="/api/job-hunt", tags=["job-hunt"])
 
 
 def _job_has_jd(job: Job) -> bool:
-    return bool((job.description or "").strip())
+    return bool((job.description or "").strip() or (job.requirements or "").strip())
 
 
 def _prepare_score_context(
@@ -38,7 +41,7 @@ def _prepare_score_context(
     job_id: int,
     force: bool,
     resume_id: int | None,
-) -> tuple[dict[str, Any] | None, str, str]:
+) -> dict[str, Any] | tuple[str, str, ExperienceFit]:
     """在工作线程完成同步读库并构建评分 prompt；若命中缓存直接返回缓存结果。"""
     from ..services.apply import apply_service
     from ..services.job_hunt.scoring_service import (
@@ -55,7 +58,7 @@ def _prepare_score_context(
         existing = apply_service.latest_match(db, job_id)
         cached = (existing.result or {}).get("semantic_score") if existing else None
         if cached and not force:
-            return {"job_id": job_id, "cached": True, **cached}, "", ""
+            return {"job_id": job_id, "cached": True, **cached}
 
         if not _job_has_jd(job):
             # detail 只写原因，动作段归前端 `api/errorGuidance.ts` 的 formatErrorGuidance()
@@ -80,16 +83,21 @@ def _prepare_score_context(
         if not resume_text.strip() and not profile_text.strip():
             raise HTTPException(status_code=400, detail="个人资料为空，无法评分")
 
+        fit = ExperienceFit(
+            extract_jd_experience(job.requirements or "", job.description or ""),
+            read_max_acceptable_years(db),
+        )
         prompt = build_prompt_for_texts(
             resume=resume_text or profile_text,
             title=job.title,
             company=job.company,
             city=job.location,
             salary=job.salary,
-            jd=(job.description or ""),
+            jd="\n\n".join(filter(None, (job.requirements, job.description))),
             profile=profile,
+            experience_fit=fit,
         )
-        return None, prompt, chosen_resume_title
+        return prompt, chosen_resume_title, fit
     finally:
         db.close()  # await 期间不占着连接池
 
@@ -115,15 +123,16 @@ async def score_job(
         call_scoring_model,
     )
 
-    cached_out, prompt, chosen_resume_title = await run_sync(
+    context = await run_sync(
         _prepare_score_context,
         db,
         job_id=job_id,
         force=force,
         resume_id=resume_id,
     )
-    if cached_out is not None:
-        return cached_out
+    if isinstance(context, dict):
+        return context
+    prompt, chosen_resume_title, fit = context
 
     try:
         score, model = await call_scoring_model(prompt)
@@ -133,6 +142,7 @@ async def score_job(
         logger.warning("语义评分失败 job=%s：%s", job_id, exc)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    apply_experience_cap(score, fit)
     payload = score.as_dict()
     payload["resume_id"] = resume_id
     payload["resume_title"] = chosen_resume_title

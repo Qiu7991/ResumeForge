@@ -6,7 +6,7 @@
  * **逐条**如实反馈——勾了 3 条只进去 2 条时，用户必须能看出是哪一条、为什么。
  */
 import { App as AntdApp } from "antd";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CandidateJob } from "../../types";
@@ -17,12 +17,19 @@ const apiMocks = vi.hoisted(() => ({
   listCandidateJobs: vi.fn(),
   importCandidateJobs: vi.fn(),
   bulkDeleteCandidateJobs: vi.fn(),
+  getExperiencePreference: vi.fn(),
+  saveExperiencePreference: vi.fn(),
 }));
 
 vi.mock("../../api/candidateJob", () => ({
   listCandidateJobs: apiMocks.listCandidateJobs,
   importCandidateJobs: apiMocks.importCandidateJobs,
   bulkDeleteCandidateJobs: apiMocks.bulkDeleteCandidateJobs,
+}));
+
+vi.mock("../../api/jobHunt", () => ({
+  getExperiencePreference: apiMocks.getExperiencePreference,
+  saveExperiencePreference: apiMocks.saveExperiencePreference,
 }));
 
 function candidate(overrides: Partial<CandidateJob> = {}): CandidateJob {
@@ -61,11 +68,70 @@ function renderPanel(props: Partial<React.ComponentProps<typeof CollectResultPan
 beforeEach(() => {
   apiMocks.listCandidateJobs.mockReset();
   apiMocks.importCandidateJobs.mockReset();
+  apiMocks.getExperiencePreference.mockReset().mockResolvedValue({ max_acceptable_years: 1 });
+  apiMocks.saveExperiencePreference.mockReset();
 });
 
 afterEach(cleanup);
 
 describe("CollectResultPanel", () => {
+  it("saves the experience limit and excludes hidden selections from import", async () => {
+    function scoredCandidate(id: number, years: number) {
+      return candidate({
+        id,
+        title: `Job ${id}`,
+        score_total: 85,
+        jd_experience: {
+          min_years: years,
+          is_preferred: false,
+          accepts_fresh: false,
+          raw_snippet: "",
+        },
+      });
+    }
+    apiMocks.listCandidateJobs.mockResolvedValue([
+      scoredCandidate(1, 1),
+      scoredCandidate(2, 2),
+      scoredCandidate(3, 3),
+    ]);
+    apiMocks.saveExperiencePreference.mockResolvedValue({ max_acceptable_years: 2 });
+    apiMocks.importCandidateJobs.mockResolvedValue({ imported: 0, results: [] });
+    renderPanel({ scoreThreshold: 60 });
+
+    const thirdJob = await screen.findByRole("row", { name: /Job 3/ });
+    expect(within(thirdJob).getByText(t("aiJobs.experience.yearsPlus", { years: 3 }))).toHaveClass(
+      "ant-tag-error",
+    );
+    fireEvent.click(within(thirdJob).getByRole("checkbox"));
+
+    const preference = screen.getByRole("combobox", { name: t("aiJobs.experience.preference") });
+    await waitFor(() => expect(preference).toBeEnabled());
+    fireEvent.mouseDown(preference);
+    fireEvent.click(
+      await screen.findByRole("option", { name: t("aiJobs.experience.years", { years: 2 }) }),
+    );
+    await waitFor(() =>
+      expect(apiMocks.saveExperiencePreference).toHaveBeenCalledWith({ max_acceptable_years: 2 }),
+    );
+    await waitFor(() =>
+      expect(
+        within(thirdJob).getByText(t("aiJobs.experience.yearsPlus", { years: 3 })),
+      ).toHaveClass("ant-tag-warning"),
+    );
+
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: t("aiJobs.experience.filter") }));
+    fireEvent.click(await screen.findByRole("option", { name: t("aiJobs.experience.fits") }));
+    expect(screen.queryByRole("row", { name: /Job 3/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t("collectResult.import.label") })).toBeDisabled();
+
+    const secondJob = screen.getByRole("row", { name: /Job 2/ });
+    fireEvent.click(within(secondJob).getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("button", { name: t("collectResult.import.labelWithCount", { count: 1 }) }),
+    );
+    await waitFor(() => expect(apiMocks.importCandidateJobs).toHaveBeenCalledWith([2]));
+  });
+
   /*
    * 2026-11-10 口径变更（**产品契约真的变了，不是放松断言**）：
    *

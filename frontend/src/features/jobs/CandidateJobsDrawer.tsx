@@ -13,6 +13,8 @@ import { ArrowLeftOutlined, ImportOutlined, PlusOutlined, UploadOutlined } from 
 import { App, Button, Drawer, Input, Pagination, Space, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteCandidateJob, getCandidateJob, listCandidateJobsPage } from "../../api/candidateJob";
+import { getExperiencePreference } from "../../api/jobHunt";
+import { useApi } from "../../hooks/useApi";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import type { CandidateJob, CandidateJobDetail } from "../../types";
@@ -59,6 +61,8 @@ export default function CandidateJobsDrawer({
 }: Props) {
   useLocale();
   const { message } = App.useApp();
+  const { data: experiencePreference } = useApi(getExperiencePreference, [], { enabled: open });
+  const experienceLimit = experiencePreference?.max_acceptable_years;
   const [items, setItems] = useState<CandidateJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<CandidateDrawerView>("list");
@@ -406,6 +410,7 @@ export default function CandidateJobsDrawer({
             <>
               <CandidateCardGrid
                 items={items}
+                experienceLimit={experienceLimit}
                 selectedIds={selectedIds}
                 batchAction={batchAction}
                 selecting={selecting}
@@ -439,6 +444,7 @@ export default function CandidateJobsDrawer({
         ) : (
           <CandidateJobDetailView
             candidate={detailCandidate}
+            experienceLimit={experienceLimit}
             onImport={(candidate) => void startImport(candidate)}
             onEdit={openEdit}
           />

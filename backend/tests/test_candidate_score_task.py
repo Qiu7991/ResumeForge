@@ -26,7 +26,8 @@ def _stub_scoring(monkeypatch, behaviours: dict[str, object]) -> list[str]:
     called: list[str] = []
 
     async def fake_score_texts(
-        db, *, title, company, city="", salary="", jd="", resume_id=None, compact=False
+        db, *, title, company, city="", salary="", jd="", jd_experience=None,
+        resume_id=None, compact=False,
     ):
         called.append(title)
         outcome = behaviours.get(title)

@@ -18,6 +18,7 @@ from ..models.material import CANDIDATE_JOB_IMPORTED, CandidateJob
 from ..schemas.material import CandidateJobOut
 from .apply._queue import queued_job_ids
 from .candidate_origin import is_collected_candidate
+from .job_hunt.candidate_scoring import candidate_jd_experience
 from .trash import live_only
 
 
@@ -68,6 +69,7 @@ def with_queue_flags(db: Session, rows: list[CandidateJob]) -> list[CandidateJob
         out.append(
             item.model_copy(
                 update={
+                    "jd_experience": candidate_jd_experience(row),
                     "in_apply_queue": bool(
                         row.imported_job_id and int(row.imported_job_id) in queued
                     ),

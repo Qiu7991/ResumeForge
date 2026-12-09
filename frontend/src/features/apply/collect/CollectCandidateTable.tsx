@@ -6,12 +6,15 @@ import CompanyName from "../../../components/common/CompanyName";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { CandidateJob } from "../../../types";
+import type { MaxAcceptableYears } from "../../../types/jobHunt";
 import { safeExternalUrl } from "../../../utils/externalUrl";
 import { formatDateTime } from "../../../utils/format";
 import CandidateScoreCell from "../../jobs/candidate/CandidateScoreCell";
+import JdExperienceBadge from "../../jobs/candidate/JdExperienceBadge";
 
 interface Props {
   rows: CandidateJob[];
+  experienceLimit?: MaxAcceptableYears;
   selectedIds: number[];
   onSelect: (ids: number[]) => void;
   sort: CandidateJobSort;
@@ -23,6 +26,7 @@ interface Props {
 
 export default function CollectCandidateTable({
   rows,
+  experienceLimit,
   selectedIds,
   onSelect,
   sort,
@@ -46,13 +50,16 @@ export default function CollectCandidateTable({
           >
             {value || t("collectResult.row.unknownTitle")}
           </Button>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {row.company ? (
-              <CompanyName name={row.company} location={row.location} />
-            ) : (
-              t("collectResult.row.unknownCompany")
-            )}
-          </Typography.Text>
+          <Space size={4} wrap>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {row.company ? (
+                <CompanyName name={row.company} location={row.location} />
+              ) : (
+                t("collectResult.row.unknownCompany")
+              )}
+            </Typography.Text>
+            <JdExperienceBadge experience={row.jd_experience} limit={experienceLimit} />
+          </Space>
         </Space>
       ),
     },

@@ -1,13 +1,20 @@
-# HTTP API 参考（外部简历与简历引用）
+# HTTP API 参考
 
-这篇只写**本轮新增或改过语义**的那几条协议：收藏页的简历读模型、投递台的
-`external_resume_id`、岗位匹配的文本级比对、助手与进度页的 `resume_ref`。
+这篇记录收藏页的简历读模型、投递台的 `external_resume_id`、岗位匹配的文本级比对、
+助手与进度页的 `resume_ref`，以及智能找岗的经验年限偏好。
 完整端点清单以运行中的应用为准：`GET /openapi.json`（界面在 `/docs`）由 FastAPI 从代码生成，
 比手写文档更不容易过期。
 
 读这篇之前先记住一条：**内部简历与外部简历是两张表，id 各自从 1 开始，会撞号**。
 所以凡是"指一份简历"的地方，协议里都只出现两种写法之一——两个互斥字段，或复合引用 `ref`；
 **不存在"裸数字同时指两边"的写法**。
+
+## 智能找岗经验年限
+
+- `GET /api/job-hunt/experience-preference` 读取当前数据集的 `max_acceptable_years`，默认 `1`。
+- `PUT /api/job-hunt/experience-preference` 保存同名字段并返回保存值。允许整数 `0` 到 `3` 或 `null`。`0` 表示仅接受应届或经验不限的岗位，`null` 表示不设上限。
+- `GET /api/candidate-jobs`、`GET /api/candidate-jobs/page` 和 `GET /api/candidate-jobs/{id}` 新增 `jd_experience`。字段包括 `min_years`（未知为 `null`）、`is_preferred`、`accepts_fresh`、`raw_snippet`，按 JD 实时计算。
+- 新评分的 `caps` 可包含 `experience_stretch`（上限 65 分）或 `experience_gap_hard`（上限 55 分）。已有评分继续按原缓存策略返回。
 
 ## 通用约定
 
