@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 /** 设置页「MCP 服务器」卡的语言包（中文）。与 `en-US.mcp.ts` 成对，占位符必须一致。 */
 const zhCNMcp = {
-  "mcp.title": "MCP 服务器",
+  "mcp.title": "外部 MCP 服务器",
+  "mcp.local.title": "本机 MCP 服务（供外部 AI 接入）",
+  "mcp.local.hint":
+    "仅限本机回环（127.0.0.1），只读当前数据集，不含 API 密钥。外部 AI 客户端可能将工具结果发送给其模型服务。",
+  "mcp.local.enable": "启用本机 MCP 服务",
+  "mcp.local.copyHttp": "复制 Streamable HTTP 配置",
+  "mcp.local.copyStdio": "复制 stdio 配置",
+  "mcp.local.tools": "只读工具（{count}）",
+  "mcp.local.loadFailed": "无法读取本机 MCP 设置。",
+  "mcp.local.savedFailed": "无法保存本机 MCP 设置。",
+  "mcp.local.retry": "重试",
+  "mcp.local.copied": "已复制接入配置。",
+  "mcp.local.copyFailed": "无法复制接入配置。",
   "mcp.hint":
     "启用一台服务器即代表你信任它：它的工具结果会作为资料进入助手，远程服务器也能看到你让它处理的简历内容。",
   "mcp.empty.body": "添加服务器并测试连接后，再勾选允许下发给助手的工具。",

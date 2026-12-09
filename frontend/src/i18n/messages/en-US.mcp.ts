@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Settings "MCP servers" card messages (English). Paired with `zh-CN.mcp.ts`. */
 const enUSMcp = {
-  "mcp.title": "MCP servers",
+  "mcp.title": "External MCP servers",
+  "mcp.local.title": "Local MCP service for AI clients",
+  "mcp.local.hint":
+    "Loopback only (127.0.0.1). Read-only access to the current dataset, with no API keys. Your AI client may send tool results to its model provider.",
+  "mcp.local.enable": "Enable local MCP service",
+  "mcp.local.copyHttp": "Copy Streamable HTTP config",
+  "mcp.local.copyStdio": "Copy stdio config",
+  "mcp.local.tools": "Read-only tools ({count})",
+  "mcp.local.loadFailed": "Could not load local MCP settings.",
+  "mcp.local.savedFailed": "Could not save local MCP settings.",
+  "mcp.local.retry": "Retry",
+  "mcp.local.copied": "Configuration copied.",
+  "mcp.local.copyFailed": "Could not copy the configuration.",
   "mcp.hint":
     "Enabling a server means you trust it: its tool results reach the assistant as reference material, and a remote server can see the resume content you ask about.",
   "mcp.empty.body": "Add a server, test the connection, then pick the tools the assistant may use.",

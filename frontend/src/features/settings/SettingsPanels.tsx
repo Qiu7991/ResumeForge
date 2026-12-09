@@ -62,6 +62,7 @@ import NotificationsCard from "./NotificationsCard";
 import ExperimentalFeaturesCard from "./ExperimentalFeaturesCard";
 import ReminderPopupCard from "./ReminderPopupCard";
 import DesktopLaunchAtLoginCard from "./DesktopLaunchAtLoginCard";
+import LocalMcpServerCard from "./mcp/LocalMcpServerCard";
 import ConnectionsCard from "./ConnectionsCard";
 import SystemSourcesCard from "./SystemSourcesCard";
 import BrowserDockCard from "./BrowserDockCard";
@@ -177,6 +178,7 @@ export function ConnectionsPanel() {
       <OcrEngineCard />
       {/* A/B 组：三态 + 存储方式 + 就地改 / 清除。 */}
       <ConnectionsCard />
+      <LocalMcpServerCard />
       {/* C 组：更新源 / 字体源 / RAG 资产源 / 浏览器端口，可编辑、可恢复默认。 */}
       <SystemSourcesCard />
       {/* 浏览器窗口贴靠（#22）：紧跟在「系统来源」之后——同一张卡里管着的就是这只

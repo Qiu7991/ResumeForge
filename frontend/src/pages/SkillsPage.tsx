@@ -36,6 +36,7 @@ import SkillInstallModal from "../features/skills/SkillInstallModal";
 import SkillLearningPanel from "../features/skills/SkillLearningPanel";
 import TemplateWorkbench from "../features/templates/TemplateWorkbench";
 // MCP 卡整张搬过来（同一个组件、同一份存储与 API）：设置页不再重复管理。
+import LocalMcpServerCard from "../features/settings/mcp/LocalMcpServerCard";
 import McpServersCard from "../features/settings/mcp/McpServersCard";
 import { t, type MessageKey } from "../i18n";
 import { useLocale } from "../i18n/i18nContext";
@@ -263,7 +264,10 @@ export default function SkillsPage() {
       {tab === "templates" ? (
         <TemplateWorkbench />
       ) : tab === "mcp" ? (
-        <McpServersCard />
+        <>
+          <McpServersCard />
+          <LocalMcpServerCard />
+        </>
       ) : (
         <>
           {/* I-20：说明从"两张始终展开的卡"收成**默认收起的一条**。

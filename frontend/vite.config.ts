@@ -79,6 +79,16 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
+        "^/(?:mcp(?:[/?]|$)|api/mcp-server/)": {
+          target: backendUrl,
+          bypass(req) {
+            // Keep the remote peer check before the proxy replaces it with loopback.
+            const peer = req.socket.remoteAddress;
+            if (peer !== "127.0.0.1" && peer !== "::1" && peer !== "::ffff:127.0.0.1") {
+              return false;
+            }
+          },
+        },
         "/api": {
           target: backendUrl,
           changeOrigin: true,
