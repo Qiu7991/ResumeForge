@@ -21,6 +21,7 @@ import {
   DEFAULT_KEYWORDS,
   FILTER_OPTIONS,
 } from "../../components/ai-jobs/HuntFilterForm";
+import { splitKeywords } from "./splitKeywords";
 
 /** 存储键前缀。按字段分开存，改一个字段不需要读整包（也便于手工排查）。 */
 const PREFIX = "rf.aiJobs.hunt";
@@ -34,6 +35,9 @@ export const HUNT_STORAGE_KEYS = {
   maxPages: `${PREFIX}.maxPages`,
   siteKey: `${PREFIX}.siteKey`,
   autoScore: `${PREFIX}.autoScore`,
+  keywordPool: `${PREFIX}.keywordPool`,
+  recentKeywordCollections: `${PREFIX}.recentKeywordCollections`,
+  keywordPresets: `${PREFIX}.keywordPresets`,
 };
 
 /** 翻页数上限与采集接口、表单的最大选项一致。 */
@@ -42,14 +46,7 @@ export const MAX_PAGES_LIMT = 10;
 /** 关键词：去空、去重、保序；全空则回退出厂默认（别让用户面对一个空搜索框）。 */
 export function normalizeKeywords(raw: unknown): string[] {
   if (!Array.isArray(raw)) return DEFAULT_KEYWORDS;
-  const seen = new Set<string>();
-  const cleaned: string[] = [];
-  for (const item of raw) {
-    const word = typeof item === "string" ? item.trim() : "";
-    if (!word || seen.has(word)) continue;
-    seen.add(word);
-    cleaned.push(word);
-  }
+  const cleaned = splitKeywords(raw);
   return cleaned.length ? cleaned : DEFAULT_KEYWORDS;
 }
 

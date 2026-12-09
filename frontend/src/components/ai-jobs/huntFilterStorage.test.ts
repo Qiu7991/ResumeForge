@@ -25,6 +25,14 @@ describe("normalizeKeywords", () => {
     expect(normalizeKeywords(["  AI ", "AI", "", "大模型", null, 42])).toEqual(["AI", "大模型"]);
   });
 
+  it("splits cached batches at every supported separator and preserves spaces", () => {
+    expect(
+      normalizeKeywords([
+        " AI Agent \u3001Python 自动化,Ops，QA;Research；AI Agent\r\nData\rPM\nQA",
+      ]),
+    ).toEqual(["AI Agent", "Python 自动化", "Ops", "QA", "Research", "Data", "PM"]);
+  });
+
   it("全空时回退出厂默认，而不是给一个空搜索框", () => {
     expect(normalizeKeywords([])).toEqual(DEFAULT_KEYWORDS);
     expect(normalizeKeywords(["", "  "])).toEqual(DEFAULT_KEYWORDS);

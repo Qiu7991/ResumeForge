@@ -15,6 +15,7 @@ import BlocklistCard from "./BlocklistCard";
 import CollectProgressPanel from "./CollectProgressPanel";
 import HuntFilterForm, { DEFAULT_FILTERS, DEFAULT_KEYWORDS } from "./HuntFilterForm";
 import HuntSourceRow from "./HuntSourceRow";
+import KeywordHistoryPopover from "./KeywordHistoryPopover";
 import {
   HUNT_STORAGE_KEYS,
   normalizeBoolean,
@@ -25,6 +26,14 @@ import {
   normalizeSalary,
   normalizeSiteKey,
 } from "./huntFilterStorage";
+import {
+  COLLECT_KEYWORD_LIMIT,
+  keywordCollectionKey,
+  normalizeKeywordPool,
+  normalizeKeywordPresets,
+  normalizeRecentKeywordCollections,
+} from "./keywordHistory";
+import { splitKeywords } from "./splitKeywords";
 
 const { Text } = Typography;
 
@@ -48,6 +57,21 @@ export default function NativeJobHuntView({ status }: Props) {
     HUNT_STORAGE_KEYS.keywords,
     DEFAULT_KEYWORDS,
     normalizeKeywords,
+  );
+  const [keywordPool, setKeywordPool] = usePersistentValue(
+    HUNT_STORAGE_KEYS.keywordPool,
+    [],
+    normalizeKeywordPool,
+  );
+  const [recentKeywordCollections, setRecentKeywordCollections] = usePersistentValue(
+    HUNT_STORAGE_KEYS.recentKeywordCollections,
+    [],
+    normalizeRecentKeywordCollections,
+  );
+  const [keywordPresets, setKeywordPresets] = usePersistentValue(
+    HUNT_STORAGE_KEYS.keywordPresets,
+    [],
+    normalizeKeywordPresets,
   );
   const [filters, setFilters] = usePersistentValue<Record<string, string[]>>(
     HUNT_STORAGE_KEYS.filters,
@@ -120,7 +144,28 @@ export default function NativeJobHuntView({ status }: Props) {
   }, [taskId, candidateCount, finished, refreshResults]);
 
   const [startingBrowser, setStartingBrowser] = useState(false);
-  const onCollect = async () => {
+  const updateKeywordPool = (words: string[]) => {
+    if (words.length) setKeywordPool(normalizeKeywordPool([...words, ...keywordPool]));
+  };
+  const changeKeywords = (next: string[]) => {
+    const cleaned = splitKeywords(next);
+    const selected = new Set(keywords);
+    setKeywords(cleaned);
+    updateKeywordPool(cleaned.filter((word) => !selected.has(word)));
+  };
+  const tooManyKeywords = keywords.length > COLLECT_KEYWORD_LIMIT;
+  const onCollect = async (prepare?: () => Promise<unknown>) => {
+    if (tooManyKeywords) return;
+    updateKeywordPool(keywords);
+    if (keywords.length) {
+      setRecentKeywordCollections(
+        normalizeRecentKeywordCollections([
+          { keywords, collectedAt: Date.now() },
+          ...recentKeywordCollections,
+        ]),
+      );
+    }
+    if (prepare) await prepare();
     await collectTask.start({
       site_key: siteKey,
       keywords: keywords.length === 1 ? keywords[0] : "",
@@ -138,8 +183,7 @@ export default function NativeJobHuntView({ status }: Props) {
   const onStartBrowser = async () => {
     setStartingBrowser(true);
     try {
-      await startBrowser(true);
-      await onCollect();
+      await onCollect(() => startBrowser(true));
     } catch {
       // The collection error remains available for another retry.
     } finally {
@@ -173,7 +217,12 @@ export default function NativeJobHuntView({ status }: Props) {
       </Button>
     </Space>
   ) : (
-    <Button type="primary" loading={starting} onClick={() => void onCollect()}>
+    <Button
+      type="primary"
+      loading={starting}
+      disabled={tooManyKeywords || undefined}
+      onClick={() => void onCollect()}
+    >
       {t("aiJobs.native.collect")}
     </Button>
   );
@@ -202,7 +251,12 @@ export default function NativeJobHuntView({ status }: Props) {
           title={t("aiJobs.native.collectFailed")}
           description={error}
           action={
-            <Button size="small" onClick={() => void onStartBrowser()} loading={startingBrowser}>
+            <Button
+              size="small"
+              onClick={() => void onStartBrowser()}
+              loading={startingBrowser}
+              disabled={tooManyKeywords || undefined}
+            >
               {t("aiJobs.native.startBrowser")}
             </Button>
           }
@@ -222,6 +276,13 @@ export default function NativeJobHuntView({ status }: Props) {
           </Button>
         }
       >
+        {tooManyKeywords && (
+          <Alert
+            type="warning"
+            showIcon
+            title={t("aiJobs.hunt.keywordLimit", { limit: COLLECT_KEYWORD_LIMIT })}
+          />
+        )}
         {collapsed && (
           <div className="hunt-collapsed-summary">
             <Text type="secondary">{summary}</Text>
@@ -233,7 +294,33 @@ export default function NativeJobHuntView({ status }: Props) {
             <>
               <HuntFilterForm
                 keywords={keywords}
-                onKeywordsChange={setKeywords}
+                onKeywordsChange={changeKeywords}
+                keywordPool={keywordPool}
+                keywordHistory={
+                  <KeywordHistoryPopover
+                    keywords={keywords}
+                    recent={recentKeywordCollections}
+                    presets={keywordPresets}
+                    onApply={(words, append) =>
+                      changeKeywords(append ? [...keywords, ...words] : words)
+                    }
+                    onSavePreset={(name) =>
+                      setKeywordPresets(
+                        normalizeKeywordPresets([{ name, keywords }, ...keywordPresets]),
+                      )
+                    }
+                    onDeletePreset={(name) =>
+                      setKeywordPresets(keywordPresets.filter((preset) => preset.name !== name))
+                    }
+                    onDeleteRecent={(key) =>
+                      setRecentKeywordCollections(
+                        recentKeywordCollections.filter(
+                          (collection) => keywordCollectionKey(collection.keywords) !== key,
+                        ),
+                      )
+                    }
+                  />
+                }
                 filters={filters}
                 onFiltersChange={setFilters}
                 newestFirst={newestFirst}

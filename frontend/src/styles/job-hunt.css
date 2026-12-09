@@ -27,6 +27,58 @@
   min-width: 0;
 }
 
+.hunt-keyword-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hunt-keyword-control > :first-child {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.hunt-history-popover {
+  display: grid;
+  gap: 12px;
+  inline-size: min(22rem, calc(100vw - 48px));
+  max-block-size: 60vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.hunt-history-save {
+  margin-block: 6px;
+}
+
+.hunt-history-save > :first-child {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.hunt-history-list {
+  list-style: none;
+  max-block-size: min(26vh, 12rem);
+  margin: 6px 0 0;
+  padding: 0;
+  overflow: auto;
+}
+
+.hunt-history-row {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  padding-block: 6px;
+  border-block-start: 1px solid var(--rf-border);
+}
+
+.hunt-history-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .hunt-filter-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

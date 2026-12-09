@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { App as AntdApp } from "antd";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import type { CollectTaskSnapshot, JobHuntStatus } from "../../types/jobHunt";
+import { HUNT_STORAGE_KEYS } from "./huntFilterStorage";
 import NativeJobHuntView from "./NativeJobHuntView";
 
 const mocks = vi.hoisted(() => ({
@@ -119,3 +120,110 @@ it("refreshes once when the observed scoring task is already finished", async ()
   await waitFor(() => expect(mocks.listCandidateJobs).toHaveBeenCalledTimes(2));
   expect(mocks.getCandidateScoreTask).toHaveBeenCalledOnce();
 });
+
+it("splits pasted keywords and remembers a newly added word for selection after removal", async () => {
+  window.localStorage.setItem(HUNT_STORAGE_KEYS.keywords, JSON.stringify(["Existing"]));
+  render(page());
+  const input = screen.getByRole("combobox", { name: t("aiJobs.hunt.keywordsLabel") });
+  const batch = " AI Agent\u3001QA\r\nData Ops,QA ";
+  fireEvent.paste(input, { clipboardData: { getData: () => batch } });
+  fireEvent.change(input, { target: { value: batch.replace("\r\n", " ") } });
+  expect(readStored("keywords")).toEqual(["Existing", "AI Agent", "QA", "Data Ops"]);
+  expect(readStored("keywordPool")).toEqual(["AI Agent", "QA", "Data Ops"]);
+
+  fireEvent.keyDown(input, { key: "Backspace" });
+  expect(readStored("keywords")).toEqual(["Existing", "AI Agent", "QA"]);
+  fireEvent.change(input, { target: { value: "Data Ops" } });
+  expect(await screen.findByRole("option", { name: "Data Ops" })).toBeInTheDocument();
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+  expect(readStored("keywords")).toEqual(["Existing", "AI Agent", "QA", "Data Ops"]);
+});
+
+it("records the whole set on collection and merges a repeated set in its newest order", async () => {
+  const words = ["AI Agent", "QA", "Data Ops", "Analyst"];
+  window.localStorage.setItem(HUNT_STORAGE_KEYS.keywords, JSON.stringify(words));
+  window.localStorage.setItem(
+    HUNT_STORAGE_KEYS.recentKeywordCollections,
+    JSON.stringify([
+      { keywords: ["Engineer"], collectedAt: 2 },
+      { keywords: [...words].reverse(), collectedAt: 1 },
+    ]),
+  );
+  render(page());
+  fireEvent.click(screen.getByRole("button", { name: t("aiJobs.native.collect") }));
+  expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ keyword_list: words }));
+  expect(readStored("keywordPool")).toEqual(words);
+  expect(readStored("recentKeywordCollections")).toEqual([
+    { keywords: words, collectedAt: expect.any(Number) },
+    { keywords: ["Engineer"], collectedAt: 2 },
+  ]);
+
+  await openHistory();
+  const recent = screen.getByRole("region", { name: t("aiJobs.hunt.history.recent") });
+  const first = within(recent).getAllByRole("listitem")[0];
+  expect(within(first).getByText(words.slice(0, 3).join(" · "))).toBeVisible();
+  expect(within(first).getByText(t("aiJobs.hunt.history.count", { count: 4 }))).toBeVisible();
+  expect(first.querySelector("time")).toBeVisible();
+});
+
+it("appends and replaces stored collections, saves a preset with Enter, and deletes both", async () => {
+  window.localStorage.setItem(HUNT_STORAGE_KEYS.keywords, JSON.stringify(["QA", "Research"]));
+  window.localStorage.setItem(
+    HUNT_STORAGE_KEYS.recentKeywordCollections,
+    JSON.stringify([{ keywords: ["AI Agent", "QA"], collectedAt: 10 }]),
+  );
+  window.localStorage.setItem(HUNT_STORAGE_KEYS.keywordPresets, "{invalid");
+  const view = render(page());
+  await openHistory();
+  expect(screen.getByText(t("aiJobs.hunt.history.noPresets"))).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: t("aiJobs.hunt.history.append") }));
+  expect(readStored("keywords")).toEqual(["QA", "Research", "AI Agent"]);
+
+  await openHistory();
+  const input = screen.getByRole("textbox", { name: t("aiJobs.hunt.history.name") });
+  fireEvent.change(input, { target: { value: "  Core search  " } });
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+  expect(readStored("keywordPresets")).toEqual([
+    { name: "Core search", keywords: ["QA", "Research", "AI Agent"] },
+  ]);
+  const recent = screen.getByRole("region", { name: t("aiJobs.hunt.history.recent") });
+  fireEvent.click(within(recent).getByRole("button", { name: t("aiJobs.hunt.history.replace") }));
+  expect(readStored("keywords")).toEqual(["AI Agent", "QA"]);
+
+  view.unmount();
+  render(page());
+  await openHistory();
+  const presets = screen.getByRole("region", { name: t("aiJobs.hunt.history.presets") });
+  expect(within(presets).getByText("Core search")).toBeVisible();
+  fireEvent.click(within(presets).getByRole("button", { name: t("aiJobs.hunt.history.replace") }));
+  expect(readStored("keywords")).toEqual(["QA", "Research", "AI Agent"]);
+
+  await openHistory();
+  for (const label of ["aiJobs.hunt.history.presets", "aiJobs.hunt.history.recent"] as const) {
+    const section = screen.getByRole("region", { name: t(label) });
+    fireEvent.click(within(section).getByRole("button", { name: t("aiJobs.hunt.history.delete") }));
+  }
+  expect(readStored("keywordPresets")).toEqual([]);
+  expect(readStored("recentKeywordCollections")).toEqual([]);
+});
+
+it("keeps all pasted terms visible and prevents a request beyond the collection limit", async () => {
+  const words = Array.from({ length: 21 }, (_, index) => `Keyword ${index}`);
+  window.localStorage.setItem(HUNT_STORAGE_KEYS.keywords, JSON.stringify([words.join(",")]));
+  render(page());
+  expect(screen.getByText("Keyword 20")).toBeVisible();
+  expect(screen.getByText(t("aiJobs.hunt.keywordLimit", { limit: 20 }))).toBeVisible();
+  expect(screen.getByRole("button", { name: t("aiJobs.native.collect") })).toBeDisabled();
+  expect(mocks.start).not.toHaveBeenCalled();
+  await screen.findByText(t("collectResult.empty"));
+});
+
+function readStored(key: keyof typeof HUNT_STORAGE_KEYS) {
+  return JSON.parse(window.localStorage.getItem(HUNT_STORAGE_KEYS[key]) ?? "null");
+}
+
+async function openHistory() {
+  const name = t("aiJobs.hunt.history.trigger");
+  fireEvent.click(screen.getByRole("button", { name }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name })).toBeVisible());
+}

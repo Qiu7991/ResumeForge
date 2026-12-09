@@ -22,9 +22,11 @@
  * 这套对齐投递台已有的做法（`CollectSiteFilters` + `CollectConfigForm`），全站一致。
  */
 import { Checkbox, InputNumber, Select, Tooltip, Typography } from "antd";
+import type { ReactNode } from "react";
 
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
+import { KEYWORD_SEPARATORS, splitKeywords } from "./splitKeywords";
 
 const { Text } = Typography;
 
@@ -113,6 +115,8 @@ export const DEFAULT_FILTERS: Record<string, string[]> = {
 interface Props {
   keywords: string[];
   onKeywordsChange: (next: string[]) => void;
+  keywordPool: string[];
+  keywordHistory: ReactNode;
   filters: Record<string, string[]>;
   onFiltersChange: (next: Record<string, string[]>) => void;
   newestFirst: boolean;
@@ -144,6 +148,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export default function HuntFilterForm({
   keywords,
   onKeywordsChange,
+  keywordPool,
+  keywordHistory,
   filters,
   onFiltersChange,
   newestFirst,
@@ -169,18 +175,20 @@ export default function HuntFilterForm({
   return (
     <div className="hunt-filters">
       <Field label={t("aiJobs.hunt.keywordsLabel")}>
-        <Tooltip title={t("aiJobs.hunt.keywordsHint")}>
-          <Select
-            mode="tags"
-            value={keywords}
-            onChange={(values) => onKeywordsChange(values as string[])}
-            placeholder={t("aiJobs.hunt.keywordsPlaceholder")}
-            // 自由输入：tags 模式回车即添加，不需要预设选项。
-            options={[]}
-            style={{ width: "100%" }}
-            aria-label={t("aiJobs.hunt.keywordsLabel")}
-          />
-        </Tooltip>
+        <div className="hunt-keyword-control">
+          <Tooltip title={t("aiJobs.hunt.keywordsHint")}>
+            <Select<string[]>
+              mode="tags"
+              value={keywords}
+              onChange={(values) => onKeywordsChange(splitKeywords(values))}
+              placeholder={t("aiJobs.hunt.keywordsPlaceholder")}
+              tokenSeparators={KEYWORD_SEPARATORS}
+              options={keywordPool.map((word) => ({ value: word, label: word }))}
+              aria-label={t("aiJobs.hunt.keywordsLabel")}
+            />
+          </Tooltip>
+          {keywordHistory}
+        </div>
       </Field>
 
       {/* 筛选按 2 列网格排：左边缘对齐成一条竖线，那正是"看着整齐"的来源。 */}
