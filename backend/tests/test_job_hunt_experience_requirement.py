@@ -25,6 +25,12 @@ from app.services.job_hunt.experience_requirement import extract_jd_experience
         ("工作经验：三年以上", 3),
         ("2年相关经验，另须3年研发经验", 3),
         ("三年运营经验或一年行业经验", 1),
+        ("2年以上AI应用或大模型工程经验", 2),
+        ("2年以上头部互联网或科技公司 AI 相关岗位工作经验", 2),
+        ("2-3年产品或相关经验", 2),
+        ("3年以上图像、多模态或AIGC算法相关经验", 3),
+        ("本科2年以上或大专3年以上相关经验", 2),
+        ("3年以上图像、多模态经验", 3),
         ("2025年毕业，具备2年以上工作经验", 2),
     ],
 )
@@ -52,6 +58,13 @@ def test_extracts_mandatory_threshold(text, years):
         "入职后1年积累工作经验",
         "3年经验或出色的相关作品",
         "3年经验，或有出色的相关作品",
+        "2年经验或有独立上线项目",
+        "2年经验或硕士学历",
+        "2年经验或同等作品集/开源项目",
+        "2年经验或有丰富的开源项目经验",
+        "2年以上AI应用或有独立上线项目经验",
+        "2年以上AI应用或同等开源项目经验",
+        "公司已拥有3年以上图像、多模态或AIGC算法相关经验",
         "不超过2年工作经验",
         "相关工作经验不超过2年",
         "需有1.5年相关经验",
@@ -62,13 +75,28 @@ def test_ignores_dates_durations_and_uncertain_thresholds(text):
 
 
 @pytest.mark.parametrize(
-    "text", ["3年经验优先", "3年及以上工作经验加分", "3年经验者，优先考虑", "加分项：\n3年相关经验"]
+    "text",
+    [
+        "3年经验优先",
+        "3年及以上工作经验加分",
+        "3年经验者，优先考虑",
+        "加分项：\n3年相关经验",
+        "3年以上图像、多模态或AIGC算法相关经验加分",
+    ],
 )
 def test_marks_preferred_requirement(text):
     result = extract_jd_experience(text)
     assert result.min_years == 3
     assert result.is_preferred
     assert not result.accepts_fresh
+
+
+def test_degree_options_share_the_preference_and_preserve_the_original_phrase():
+    text = "本科2年以上或大专3年以上相关经验优先"
+    result = extract_jd_experience(text)
+    assert result.min_years == 2
+    assert result.is_preferred
+    assert result.raw_snippet == text
 
 
 @pytest.mark.parametrize(
@@ -89,4 +117,7 @@ def test_source_precedence_and_preference_scope():
     assert extract_jd_experience("本科", "2年以上经验", "3年经验").min_years == 2
     assert extract_jd_experience("3年经验优先", raw_text="2年经验").min_years == 2
     assert extract_jd_experience("2年开发经验、3年管理经验优先").min_years == 2
+    shared = extract_jd_experience("2年以上产品或相关经验，接受应届")
+    assert shared.min_years == 2
+    assert shared.accepts_fresh
     assert not extract_jd_experience("3年经验，经验不限于制造业").accepts_fresh

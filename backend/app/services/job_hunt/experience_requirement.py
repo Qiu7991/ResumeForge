@@ -28,11 +28,12 @@ _FRESH = re.compile(
 _PREFERRED = re.compile(r"优先(?:考虑|录用)?|加分(?:项)?|更佳|尤佳")
 _PREFERRED_HEADING = re.compile(r"^(?:\s*[【\[])?(?:优先条件|优先项|优先考虑|加分项)\s*[\]】:：]?\s*$")
 _HEADING = re.compile(r"^(?:\s*[【\[])?(?:任职要求|岗位要求|职位要求|必备条件|工作职责|岗位职责)\s*[\]】:：]?\s*$")
-_EXPERIENCE_AFTER = re.compile(
-    r"^[^\d年,，。;；:：!?！？\n]{0,28}?(?:经验|工作经历|从业经历|工作年限|从业年限)"
-)
+_EXPERIENCE_WORD = r"(?:经验|工作经历|从业经历|工作年限|从业年限)"
+_EXPERIENCE_TERM = re.compile(_EXPERIENCE_WORD)
+_EXPERIENCE_AFTER = re.compile(rf"[^\d年,，。;；:：!?！？\n]{{0,28}}?{_EXPERIENCE_WORD}")
+_YEARS_WITH_EXPERIENCE = re.compile(_YEARS.pattern + _EXPERIENCE_AFTER.pattern)
 _EXPERIENCE_BEFORE = re.compile(
-    r"(?:经验|工作经历|从业经历|工作年限|从业年限)(?:要求)?\s*(?:[:：>=≥]\s*)?"
+    rf"{_EXPERIENCE_WORD}(?:要求)?\s*(?:[:：>=≥]\s*)?"
     r"(?:至少|不低于|满|需(?:要)?)?\s*$"
 )
 _UNRELATED_BEFORE = re.compile(
@@ -48,6 +49,54 @@ _BARE_SUFFIX = re.compile(r"^\s*(?:者)?\s*(?:优先(?:考虑|录用)?|加分(?:
 _SENTENCES = re.compile(r"[。;；!?！？\n]+")
 _CLAUSES = re.compile(r"[,，、](?!\s*或)")
 _ALTERNATIVE = re.compile(r"或者|或是|(?<![灵疑])或|二者任一")
+_INDEPENDENT_ALTERNATIVE = re.compile(
+    r"^\s*(?:有(?:独立|开源|丰富|相关|实际|同等|作品)|具备|拥有|持有|取得|完成|独立上线|同等|可凭|凭借)"
+)
+
+
+def _split_clauses(sentence: str) -> list[str]:
+    # Keep enumeration commas inside the short span between years and an experience term.
+    shared_commas = {
+        span.start() + offset
+        for span in _YEARS_WITH_EXPERIENCE.finditer(sentence)
+        for offset, char in enumerate(span[0])
+        if char == "、"
+    }
+    clauses: list[str] = []
+    start = 0
+    for separator in _CLAUSES.finditer(sentence):
+        if separator.start() not in shared_commas:
+            clauses.append(sentence[start : separator.start()])
+            start = separator.end()
+    clauses.append(sentence[start:])
+    return clauses
+
+
+def _experience_options(clause: str) -> list[str]:
+    options = _ALTERNATIVE.split(clause)
+    if len(options) == 1:
+        return options
+
+    # An experience term already attached to an earlier option marks a true alternative.
+    if any(_EXPERIENCE_TERM.search(option) for option in options[:-1]):
+        return options
+    shared_term = _EXPERIENCE_TERM.search(options[-1])
+    first_year = _YEARS.search(options[0])
+    if (
+        not shared_term
+        or not first_year
+        or any(_INDEPENDENT_ALTERNATIVE.match(option) for option in options[1:])
+    ):
+        return options
+
+    other_years = [_YEARS.search(option) for option in options[1:]]
+    if all(other_years):
+        # Degree alternatives may each specify years but share the final experience phrase.
+        suffix = options[-1][shared_term.start() :]
+        return [option + suffix for option in options[:-1]] + options[-1:]
+    if not any(other_years) and options[0][first_year.end() :].strip():
+        return [clause]
+    return options
 
 
 def _matches(clause: str, *, preferred_section: bool) -> list[JdExperience]:
@@ -86,13 +135,13 @@ def _section(text: str) -> list[JdExperience]:
         if _HEADING.fullmatch(sentence):
             preferred_section = False
             continue
-        clauses = _CLAUSES.split(sentence)
+        clauses = _split_clauses(sentence)
         # A trailing standalone preference belongs to the immediately preceding clause.
         for index in range(1, len(clauses)):
             if _PREFERRED.fullmatch(clauses[index].strip()):
                 clauses[index - 1] += f" {clauses[index]}"
         for clause in clauses:
-            options = _ALTERNATIVE.split(clause)
+            options = _experience_options(clause)
             findings = [_matches(option, preferred_section=preferred_section) for option in options]
             if len(options) == 1:
                 results.extend(findings[0])
