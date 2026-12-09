@@ -11,6 +11,8 @@ from app.models.interview_experience import InterviewExperience
 from app.models.interview_review_record import InterviewReviewRecord
 from app.models.job import Job
 from app.models.job_preference import JobPreference
+from app.models.mail_account import MailAccount, MailCredential, MailFolder
+from app.models.mail_content import MailAttachment, MailMessage, MailThread
 from app.models.material import CandidateJob
 from app.models.profile import utcnow
 from app.models.profile_definition import ProfileCustomField, ProfileFieldPreference
@@ -22,7 +24,7 @@ from app.models.tracker import ApplicationTrack
 from app.models.user_file import UserFile
 from app.services.job_preference_service import current_dataset_key
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 STATUS = "/api/mcp-server/status"
 SETTINGS = "/api/mcp-server/settings"
@@ -40,6 +42,8 @@ TOOLS = {
     "list_resumes",
     "get_resume_detail",
     "list_applications_and_interviews",
+    "list_job_mails",
+    "get_job_mail_detail",
 }
 
 
@@ -218,6 +222,7 @@ def sample(db_session):
             ResumeRecord(
                 id=7,
                 title="Internal",
+                note="Interview version",
                 job_id=job.id,
                 content={
                     "summary": "My projects",
@@ -230,6 +235,7 @@ def sample(db_session):
                 name="External",
                 file_id=user_file.id,
                 job_id=job.id,
+                note="External version",
                 text="Full resume\nCookie: test_session=never-export-me; second=also-hidden",
             ),
             ApplicationTrack(
@@ -353,10 +359,12 @@ def test_profile_resume_and_history_are_read_only(enabled, sample, db_session):
     assert result(enabled, "list_resumes", kind="external")["items"][0]["job_id"] == sample
     internal = result(enabled, "get_resume_detail", resume_id=7, kind="internal")
     assert internal["content"]["summary"] == "My projects"
+    assert internal["note"] == "Interview version"
     assert "never-export-me" not in json.dumps(internal)
     assert "internal-image-reference" not in json.dumps(internal)
     external = result(enabled, "get_resume_detail", resume_id=7, kind="external")
     assert external["text"] == "Full resume\nCookie: ***"
+    assert external["note"] == "External version"
 
     history = result(
         enabled, "list_applications_and_interviews", company="Research", job_id=sample, limit=1
@@ -379,9 +387,114 @@ def test_profile_resume_and_history_are_read_only(enabled, sample, db_session):
         ("get_resume_detail", {"resume_id": 99999, "kind": "internal"}),
         ("get_resume_detail", {"resume_id": 99999, "kind": "external"}),
         ("get_job_detail", {}),
+        ("get_job_mail_detail", {}),
+        ("get_job_mail_detail", {"mail_id": 0}),
+        ("get_job_mail_detail", {"mail_id": 99999}),
     ],
 )
 def test_missing_records_and_required_arguments(enabled, tool, args):
     error = call(enabled, tool, **args)
     assert error["isError"] is True
     assert "找不到" in error["content"][0]["text"] or "参数无效" in error["content"][0]["text"]
+
+
+@pytest.fixture
+def job_mail(db_session, sample):
+    account = MailAccount(email_address="owner@example.invalid")
+    db_session.add(account)
+    db_session.flush()
+    folder = MailFolder(account_id=account.id, remote_name="INBOX", role="inbox")
+    sent_folder = MailFolder(account_id=account.id, remote_name="Sent", role="sent")
+    track_id = db_session.scalar(
+        select(ApplicationTrack.id).where(
+            ApplicationTrack.job_id == sample, ApplicationTrack.deleted_at.is_(None)
+        )
+    )
+    thread = MailThread(account_id=account.id, linked_job_id=sample, linked_track_id=track_id)
+    db_session.add_all([folder, sent_folder, thread])
+    db_session.flush()
+    values = {"account_id": account.id, "folder_id": folder.id, "thread_id": thread.id}
+    received = MailMessage(
+        **values,
+        subject="Interview invitation",
+        from_address="recruiter@example.invalid",
+        to_list=[{"address": "owner@example.invalid", "password": "recipient-marker"}],
+        job_related=True,
+        has_attachment=True,
+        remote_deleted_at=utcnow(),
+        snippet="Interview\nOAuth Token: preview-marker",
+        body_html="<p>Interview details</p><p>IMAP password: body-marker</p>",
+    )
+    sent = MailMessage(
+        account_id=account.id,
+        folder_id=sent_folder.id,
+        thread_id=thread.id,
+        subject="Interview reply",
+        job_related=True,
+    )
+    unrelated = MailMessage(**values, subject="Unrelated")
+    other_dataset = MailMessage(**values, dataset_key="other", job_related=True)
+    db_session.add_all([received, sent, unrelated, other_dataset])
+    db_session.flush()
+    db_session.add_all(
+        [
+            MailCredential(
+                account_id=account.id,
+                secret_ref="credential-ref-marker",
+                secret_ciphertext="credential-secret-marker",
+                access_token_ciphertext="credential-token-marker",
+            ),
+            MailAttachment(
+                message_id=received.id,
+                filename="C:/private/invitation.pdf",
+                size_bytes=24,
+                content_type="application/pdf",
+                cache_rel_path="cache-marker",
+            ),
+            MailAttachment(message_id=received.id, dataset_key="other", filename="other-marker"),
+        ]
+    )
+    db_session.commit()
+    return received.id, sent.id, unrelated.id, other_dataset.id
+
+
+def test_job_mail_list_filters_and_pages(enabled, sample, job_mail):
+    received, sent, _, _ = job_mail
+    args = {"keyword": "interview", "job_id": sample, "page_size": 1}
+    first = result(enabled, "list_job_mails", **args)
+    assert first["total"] == 2 and first["items"][0]["id"] == sent
+    assert result(enabled, "list_job_mails", **args, page=2)["items"][0]["id"] == received
+    inbound = result(enabled, "list_job_mails", **args, exclude_sent=True)
+    item = inbound["items"][0]
+    assert inbound["total"] == 1 and item["remote_deleted"]
+    assert item["subject"] == "Interview invitation" and item["received_at"]
+    assert item["from_address"] == "recruiter@example.invalid"
+    assert item["to"][0]["address"] == "owner@example.invalid"
+    assert item["linked_job_id"] == sample and item["linked_track_status"]
+    assert "body_text" not in item and "preview-marker" not in item["snippet"]
+    assert result(enabled, "list_job_mails", job_id=sample + 999)["total"] == 0
+    assert result(enabled, "list_job_mails", keyword="no matching mail")["total"] == 0
+
+
+def test_job_mail_detail_is_local_and_never_queries_credentials(enabled, db_session, job_mail):
+    def guard(_conn, _cursor, statement, _parameters, _context, _executemany):
+        assert statement.lstrip().upper().startswith("SELECT")
+        assert "mail_credential" not in statement.lower()
+
+    engine = db_session.get_bind()
+    received, _, unrelated, other_dataset = job_mail
+    event.listen(engine, "before_cursor_execute", guard)
+    try:
+        listing = result(enabled, "list_job_mails")
+        detail = result(enabled, "get_job_mail_detail", mail_id=received)
+        for mail_id in (unrelated, other_dataset):
+            assert call(enabled, "get_job_mail_detail", mail_id=mail_id)["isError"]
+    finally:
+        event.remove(engine, "before_cursor_execute", guard)
+    assert "Interview details" in detail["body_text"]
+    assert detail["attachments"] == [
+        {"filename": "invitation.pdf", "size_bytes": 24, "content_type": "application/pdf"}
+    ]
+    assert "-marker" not in json.dumps([listing, detail])
+    message = db_session.get(MailMessage, received)
+    assert message is not None and not message.is_read

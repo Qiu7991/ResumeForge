@@ -4,7 +4,7 @@ const zhCNMcp = {
   "mcp.title": "外部 MCP 服务器",
   "mcp.local.title": "本机 MCP 服务（供外部 AI 接入）",
   "mcp.local.hint":
-    "仅限本机回环（127.0.0.1），只读当前数据集，不含 API 密钥。外部 AI 客户端可能将工具结果发送给其模型服务。",
+    "仅限本机回环（127.0.0.1），只读当前数据集中的岗位、简历、个人资料、求职记录和已同步邮件。外部 AI 客户端可能将工具结果发送给其模型服务。",
   "mcp.local.enable": "启用本机 MCP 服务",
   "mcp.local.copyHttp": "复制 Streamable HTTP 配置",
   "mcp.local.copyStdio": "复制 stdio 配置",

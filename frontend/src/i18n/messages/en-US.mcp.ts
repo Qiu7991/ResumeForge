@@ -4,7 +4,7 @@ const enUSMcp = {
   "mcp.title": "External MCP servers",
   "mcp.local.title": "Local MCP service for AI clients",
   "mcp.local.hint":
-    "Loopback only (127.0.0.1). Read-only access to the current dataset, with no API keys. Your AI client may send tool results to its model provider.",
+    "Loopback only (127.0.0.1). Read jobs, resumes, profile data, application history, and synced mail from the current dataset. Your AI client may send tool results to its model provider.",
   "mcp.local.enable": "Enable local MCP service",
   "mcp.local.copyHttp": "Copy Streamable HTTP config",
   "mcp.local.copyStdio": "Copy stdio config",

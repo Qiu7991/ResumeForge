@@ -13,7 +13,10 @@ _SECRET_FIELD = re.compile(
 )
 _PRIVATE_FIELDS = {"token", "secret", "photo", "photos", "photo_data", "photo_ref"}
 _SECRET_LINE = re.compile(
-    r"(?im)^(\s*(?:set-cookie|cookie|密钥|密码|口令|凭据|令牌)\s*[:：=])[^\r\n]+"
+    r"(?im)^([^\S\r\n]*(?:set-cookie|cookie|密钥|密码|口令|凭据|令牌|授权码|"
+    r"(?:imap|smtp)[ _-]+(?:password|密码|授权码)|"
+    r"(?:oauth(?:2)?[ _-]+)?(?:(?:access|refresh)[ _-]+)?token|"
+    r"(?:authorization|auth|app)[ _-]+code)[^\S\r\n]*[:：=])[^\r\n]+"
 )
 _PRIVATE_KEY = re.compile(
     r"-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?-----END [^-\r\n]*PRIVATE KEY-----", re.S

@@ -18,8 +18,8 @@ vi.mock("../../../utils/clipboard", () => ({ copyTextToClipboard: copyText }));
 const status = {
   enabled: false,
   endpoint_url: "http://127.0.0.1:8013/mcp",
-  tools: ["search_jobs", "get_profile_and_portrait"],
-  tool_count: 2,
+  tools: ["search_jobs", "get_profile_and_portrait", "list_job_mails", "get_job_mail_detail"],
+  tool_count: 4,
   stdio: {
     command: "C:\\Python\\python.exe",
     args: [
@@ -47,6 +47,9 @@ describe("Local MCP service", () => {
     const toggle = await screen.findByRole("switch", { name: tr("mcp.local.enable") });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(screen.getByText("search_jobs")).toBeTruthy();
+    expect(screen.getByText("list_job_mails")).toBeTruthy();
+    expect(screen.getByText("get_job_mail_detail")).toBeTruthy();
+    expect(screen.getByText(tr("mcp.local.tools", { count: status.tool_count }))).toBeTruthy();
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
     expect(saveEnabled).toHaveBeenCalledWith(true);

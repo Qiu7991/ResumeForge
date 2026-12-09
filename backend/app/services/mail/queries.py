@@ -182,7 +182,7 @@ def attachments_for_message(db: Session, message_id: int) -> list[MailAttachment
     )
 
 
-def _apply_view(stmt, view: str):
+def apply_message_view(stmt, view: str):
     """视图过滤。
 
     口径统一（本轮修复）：all = 非草稿的 收件箱+归档+已发送；job/unread/starred
@@ -211,6 +211,17 @@ def _apply_view(stmt, view: str):
     return stmt
 
 
+def message_matches_keyword(keyword: str):
+    pattern = f"%{keyword}%"
+    return or_(
+        MailMessage.subject.ilike(pattern),
+        MailMessage.from_name.ilike(pattern),
+        MailMessage.from_address.ilike(pattern),
+        MailMessage.snippet.ilike(pattern),
+        MailMessage.body_text.ilike(pattern),
+    )
+
+
 def query_messages(
     db: Session,
     dataset_key: str,
@@ -230,7 +241,7 @@ def query_messages(
     其余排序不做游标分页（列表 UI 无"加载更多"），调用方应把 cursor 传 None。
 
     exclude_sent：只保留对方来信（"不显示已发送"开关）。判定取 sent 视图的严格取反，
-    因此在 `_apply_view` **之后**追加，保证与 sent 视图互补（all + exclude_sent 的 total
+    因此在 `apply_message_view` **之后**追加，保证与 sent 视图互补（all + exclude_sent 的 total
     = all total − sent total）。view=sent 时忽略该参数——那会把该视图清空，属防御而非分支。
     """
     if view not in _VIEWS:
@@ -247,27 +258,16 @@ def query_messages(
     )
     if account_id is not None:
         base = base.where(MailMessage.account_id == account_id)
-    base = _apply_view(base, view)
+    base = apply_message_view(base, view)
     if exclude_sent and view != "sent":
         # sent 视图本身只含已发送，再排除即为空集；这里显式跳过而不是断言，
         # 因为前端切视图时可能沿用旧的开关状态（不持久化，但请求有先后）。
-        base = base.where(
-            MailMessage.is_sent.is_(False), MailFolder.role != MAIL_FOLDER_SENT
-        )
+        base = base.where(MailMessage.is_sent.is_(False), MailFolder.role != MAIL_FOLDER_SENT)
     if has_attachment is not None:
         base = base.where(MailMessage.has_attachment.is_(has_attachment))
     cleaned = keyword.strip()
     if cleaned:
-        pattern = f"%{cleaned}%"
-        base = base.where(
-            or_(
-                MailMessage.subject.ilike(pattern),
-                MailMessage.from_name.ilike(pattern),
-                MailMessage.from_address.ilike(pattern),
-                MailMessage.snippet.ilike(pattern),
-                MailMessage.body_text.ilike(pattern),
-            )
-        )
+        base = base.where(message_matches_keyword(cleaned))
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     if cursor is not None and effective_sort == "newest":
         at, last_id = cursor

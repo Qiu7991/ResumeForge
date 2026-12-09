@@ -55,5 +55,15 @@ class Applications(ToolInput):
     limit: Limit = 20
 
 
+class JobMails(Page):
+    keyword: SearchText = ""
+    job_id: RecordId | None = None
+    exclude_sent: bool = False
+
+
+class JobMailDetail(ToolInput):
+    mail_id: RecordId
+
+
 class RecordNotFound(Exception):
     """The requested record is absent from the live dataset."""

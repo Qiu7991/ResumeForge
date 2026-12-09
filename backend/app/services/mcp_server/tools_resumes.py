@@ -61,6 +61,7 @@ def get_resume_detail(db: Session, args: ResumeDetail) -> dict[str, Any]:
             "name": external.name,
             "job_id": external.job_id,
             "updated_at": external.updated_at,
+            "note": external.note,
             "text": external.text,
         }
     internal = get_live(db, ResumeRecord, args.resume_id)
@@ -72,5 +73,6 @@ def get_resume_detail(db: Session, args: ResumeDetail) -> dict[str, Any]:
         "name": internal.title,
         "job_id": internal.job_id,
         "updated_at": internal.updated_at,
+        "note": internal.note,
         "content": internal.content,
     }

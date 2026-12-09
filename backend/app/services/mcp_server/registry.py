@@ -8,12 +8,14 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from . import tools_history, tools_jobs, tools_profile, tools_resumes
+from . import tools_history, tools_jobs, tools_mail, tools_profile, tools_resumes
 from .inputs import (
     Applications,
     CandidateJobDetail,
     CandidateJobs,
     JobDetail,
+    JobMailDetail,
+    JobMails,
     RecordNotFound,
     ResumeDetail,
     Resumes,
@@ -81,6 +83,16 @@ TOOLS = {
         tools_history.list_applications_and_interviews,
         Applications,
         "每类返回最近的投递、面经、面试复盘和模拟面试摘要。",
+    ),
+    "list_job_mails": Tool(
+        tools_mail.list_job_mails,
+        JobMails,
+        "分页读取本地求职邮件摘要，可按关键词、关联岗位筛选并排除已发送邮件。",
+    ),
+    "get_job_mail_detail": Tool(
+        tools_mail.get_job_mail_detail,
+        JobMailDetail,
+        "读取单封求职邮件的本地正文、关联岗位、投递进度和附件元信息。",
     ),
 }
 
