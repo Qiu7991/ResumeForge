@@ -72,6 +72,7 @@ function ConversationSidebar({
   onRestored,
   search,
   onSearchChange,
+  onCollapse,
 }: Props) {
   useLocale();
   const { message, modal } = App.useApp();
@@ -411,6 +412,7 @@ function ConversationSidebar({
         search={search ?? ""}
         onSearchChange={(value) => onSearchChange?.(value)}
         onCreate={onCreate}
+        onCollapse={onCollapse}
       />
       {onBatchDelete && batch.selecting && (
         <div style={{ marginTop: 8 }}>
@@ -435,9 +437,13 @@ function ConversationSidebar({
           </BatchActionBar>
         </div>
       )}
-      {/* 首次加载用与真实行同高的骨架，不用整块 LoadingBlock（L-11）。 */}
+      {/* 首次加载用与真实行同高的骨架，不用整块 LoadingBlock（L-11）。
+          空态（非骨架屏）加 is-empty：撑满列表可视高度并居中（#30）。 */}
       {!hasContent ? (
-        <div className="assistant-conversation-list" ref={listRef}>
+        <div
+          className={`assistant-conversation-list${loading || groupsLoading ? "" : " is-empty"}`}
+          ref={listRef}
+        >
           {loading || groupsLoading ? (
             <ConversationSidebarSkeleton />
           ) : (

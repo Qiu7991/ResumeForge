@@ -5,6 +5,7 @@
 在「设置」页中填写，保存在本地数据库，二者互不混淆。
 """
 
+import hashlib
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -37,19 +38,63 @@ def captures_dir() -> Path:
     return DATA_DIR / "captures"
 
 
-# 投递专用浏览器的 CDP 调试端口默认值。这是**唯一**的常量来源：
-# schemas 的配置出厂默认与 browser_manager 的兜底默认都从这里取，避免两处各写一个 9333
-# 而在改端口时漏改一处。运行期真正生效的端口由 ApplyConfig.browser_port 驱动。
-# 2.0 二开隔离（开发计划 §2.2②）：1.x 仍是 9333，两个实例不能抢同一个
-# Chrome 与同一份登录 profile。**出厂默认保持上游 9333**：上游有 10 处测试把
-# 9333 钉死（E4 禁改断言），真正的隔离改在 2.0 实例的运行时配置上做
-# （apply_config.browser_port → 9343，见 docs/fork-2.0-blocked.md B-1）。
+# Factory value for dedicated apply browser settings; runtime derives a port when unset.
 DEFAULT_BROWSER_PORT = 9333
 
-# 网申填表专用浏览器使用固定的另一条调试端口，不与投递台共享进程或用户目录。
-# 这个端口不暴露为投递配置项，避免用户误把两类浏览器配置成同一个实例。
-# 同上（§2.2②）：网申浏览器 1.x 用 9334，2.0 隔离为 9344。
+# Legacy JobForge webform port, reserved outside the dynamically assigned range.
 DEFAULT_WEBFORM_BROWSER_PORT = 9344
+
+
+# ===== 调试端口按数据目录派生（[28]）=====
+# 桌面版（Electron 壳）与浏览器版（start.cmd）是**两个独立后端进程**：各用自己的
+# RF_DATA_DIR、各用自己的 Chrome profile，但早期共用一个固定的调试端口。而
+# ``BrowserManager.is_running()`` 只探测端口是否可达，不看那个 Chrome 是谁启动的、
+# 用的哪个 profile——于是后启动的后端会把先启动的浏览器当成"自己的"直接复用，
+# 网申面板里就显示出另一个数据集的人名/手机号（2026-12-08 实测：桌面版窗口里是
+# start.cmd 那套资料）。
+#
+# 因此端口按数据目录派生：同一个数据目录重启后端口**稳定**（还能接上自己上次启动的
+# 那个浏览器，登录态不白丢），不同数据目录通常落在不同端口上（两个实例各开各的）。
+# 刻意不用随机端口：随机值每次启动都变，上次登录好的窗口再也接不上，用户每次都得
+# 重新扫码；也不要掺 PID / 时间戳——同一条理由。
+WEBFORM_BROWSER_PORT_RANGE = (9350, 9899)  # 550 个
+APPLY_BROWSER_PORT_RANGE = (9000, 9299)  # 300 个
+
+
+def _port_from_data_dir(port_range: tuple[int, int]) -> int:
+    """把当前数据目录映射进 ``port_range`` 闭区间里的一个端口（纯函数）。
+
+    输入必须是 **DATA_DIR 的绝对路径**：``DATA_DIR`` 只由 ``RF_DATA_DIR`` 或
+    ``BACKEND_DIR`` 推导，两者都是绝对路径；这里再 ``resolve()`` 一次，避免相对路径
+    配上不同的 cwd 派生出两个端口。
+
+    ``DATA_DIR`` 写成**调用时读模块全局**而不是函数默认参数：测试用
+    ``monkeypatch.setattr(config, "DATA_DIR", tmp)`` 就能驱动两种数据目录，不必重载
+    整个模块（与 ``is_desktop_shell()`` 读环境变量同理）。
+    """
+    base, top = port_range
+    digest = hashlib.sha1(str(Path(DATA_DIR).resolve()).encode("utf-8")).hexdigest()
+    return base + int(digest[:4], 16) % (top - base + 1)
+
+
+def webform_browser_port() -> int:
+    """网申填表浏览器的 CDP 调试端口（9350–9899，按数据目录派生）。
+
+    与投递台用两段**不重叠**的区间：两类浏览器本来就不能共用实例，端口段分开后
+    "两台机器/两个后端"与"两类浏览器"这两个维度都不再靠运气。
+    """
+    return _port_from_data_dir(WEBFORM_BROWSER_PORT_RANGE)
+
+
+def apply_browser_port() -> int:
+    """投递台浏览器的 CDP 调试端口（9000–9299，按数据目录派生）。
+
+    这**只是兜底值**：用户显式配置优先。优先级从高到低是
+    设置页「外部连接 → 浏览器调试端口」> 数据集里的 ``ApplyConfig.browser_port``
+    显式值 > 本函数派生值，见 ``services/apply/_site_browser.py``。
+    """
+    return _port_from_data_dir(APPLY_BROWSER_PORT_RANGE)
+
 
 # 桌面壳注入的环境变量（见 ``is_desktop_shell``）。放在模块顶层只为让"什么算真值"
 # 只有一个说法；判定本身必须是函数，测试才能靠 monkeypatch 环境变量驱动。
@@ -76,8 +121,8 @@ def is_desktop_shell() -> bool:
 
 
 class Settings(BaseSettings):
-    app_name: str = "ResumeForge"
-    app_version: str = "2.5.0"
+    app_name: str = "JobForge"
+    app_version: str = "2.6.0"
 
     # SQLite 文件路径（相对 backend 目录），目录不存在时自动创建
     database_url: str = DEFAULT_DATABASE_URL
@@ -205,6 +250,20 @@ class Settings(BaseSettings):
         "github.com,objects.githubusercontent.com,release-assets.githubusercontent.com,"
         "codeload.github.com,api.github.com"
     )
+
+    # ===== 求职邮件中心（2026-12）=====
+    # Gmail / Outlook OAuth 应用凭据：只从环境变量 / .env 读，默认空 = 未配置
+    # （绑定入口会明确提示需要配置 OAuth 应用，不会假装能授权）。
+    mail_gmail_client_id: str = ""
+    mail_gmail_client_secret: str = ""
+    mail_outlook_client_id: str = ""
+    mail_outlook_client_secret: str = ""
+    # OAuth 回调基地址；空 = 按当前请求的 Host 推导（本地默认 127.0.0.1:8000）。
+    mail_oauth_redirect_base: str = ""
+    # IMAP / SMTP 连接与命令超时（秒）。外部网络 IO 必须有上限，避免同步卡死。
+    mail_network_timeout_seconds: float = Field(default=30.0, ge=5.0, le=300.0)
+    # 首次同步向前追溯天数（用户可在账户/设置里覆盖，默认近 90 天）。
+    mail_first_sync_days: int = Field(default=90, ge=1, le=365)
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

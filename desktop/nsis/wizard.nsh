@@ -141,6 +141,12 @@ Var /GLOBAL RFSilent
 !macroend
 
 !macro RF_WIZARD_LANGS
+  !insertmacro RF_STR RF_UPDATE_WAIT_TITLE \
+    "正在安装更新" \
+    "Installing update"
+  !insertmacro RF_STR RF_UPDATE_WAIT_MESSAGE \
+    "安装完成后会自动打开" \
+    "It will reopen automatically"
   !insertmacro RF_STR RF_WELCOME_TITLE \
     "安装简历通" \
     "Install ResumeForge"

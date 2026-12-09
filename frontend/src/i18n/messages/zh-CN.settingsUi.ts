@@ -43,6 +43,31 @@ const settingsUi = {
   "settingsUi.orb.loadFailed": "加载投投悬浮球设置失败",
   "settingsUi.orb.saveFailed": "保存投投悬浮球设置失败",
 
+  // ── 划词辅助卡（#13） ──────────────────────────────────────
+  // 划词浮条开关的四条文案沿用上面 `orb.selection*`：它是同一件事，只是搬到了这张卡上。
+  "settingsUi.selection.title": "划词辅助",
+  "settingsUi.selection.intro":
+    "选中网页文字后浮出的动作条：在这里决定显示哪些动作，以及「问助手」把内容带到哪里。",
+  "settingsUi.selection.askTitle": "问助手",
+  "settingsUi.selection.askHint":
+    "把选中的文字带进完整的助手会话（有上下文、能调工具），与一次性的「解释这段」不同。",
+  "settingsUi.selection.targetLabel": "打开位置",
+  "settingsUi.selection.targetAria": "问助手的打开位置",
+  "settingsUi.selection.targetFloating": "悬浮球",
+  "settingsUi.selection.targetPage": "助手页",
+  "settingsUi.selection.autoSendLabel": "打开后直接发送",
+  "settingsUi.selection.autoSendHint": "默认关闭：只把内容填进输入框，发送前你还能改。",
+  "settingsUi.selection.suffixLabel": "附加在后",
+  "settingsUi.selection.suffixHint": "这句会拼在选中文字后面一起发给助手，可以改成你自己的说法。",
+  "settingsUi.selection.actionsTitle": "显示的动作",
+  "settingsUi.selection.actionsHint":
+    "每个区域至少要保留一个动作；「加提醒」「翻译」默认关闭，勾上后浮条立刻多一项。",
+  "settingsUi.selection.actionsEmpty": "每个区域至少要保留一个动作",
+  "settingsUi.selection.savedToast": "已保存划词辅助设置",
+  "settingsUi.selection.actionsSavedToast": "已保存浮条动作",
+  "settingsUi.selection.loadFailed": "加载划词辅助设置失败",
+  "settingsUi.selection.saveFailed": "保存划词辅助设置失败",
+
   // ── 求职助手「放宽模式」卡 ───────────────────────────────────
   "settingsUi.assistantRelaxed.title": "求职助手 · 放宽模式",
   /** 默认态说明：现在助手看到的是脱敏资料。 */
@@ -204,6 +229,25 @@ const settingsUi = {
   "settingsUi.launchAtLogin.unsupported":
     "当前安装包无法代为管理开机自启，请到「任务管理器 → 启动」里调整。",
   "settingsUi.launchAtLogin.hint": "值取自 Windows 本身，与安装器写入的是同一条。",
+
+  // ── 浏览器窗口贴靠（#22） ────────────────────────────────────
+  "settingsUi.browserDock.title": "浏览器窗口贴靠",
+  "settingsUi.browserDock.intro":
+    "打开投递台 / 网申填表用的专用浏览器时，把它贴在求职通窗口右侧，两边并排使用。",
+  /** 开关的文案也就是无障碍名：两者说的是同一件事。 */
+  "settingsUi.browserDock.enableAria": "打开的浏览器贴靠求职通窗口",
+  "settingsUi.browserDock.widthLabel": "贴靠宽度（480–1600 px）",
+  /** 越界时不夹取、不保存，退回原值并说明范围。 */
+  "settingsUi.browserDock.widthRange": "宽度需在 {min}–{max} px 之间，已保留原来的值。",
+  "settingsUi.browserDock.align": "立即对齐",
+  /** 顶掉"贴靠会自己跟着主窗口走"的误解：后端不做自动跟随。 */
+  "settingsUi.browserDock.hint": "移动主窗口后点「立即对齐」；贴靠不会自动跟随主窗口。",
+  "settingsUi.browserDock.aligned": "已对齐浏览器窗口",
+  /** 后端 409 的 detail 原样接在这句后面（关闭贴靠 / 浏览器未运行 / 系统不允许移动窗口）。 */
+  "settingsUi.browserDock.alignFailed": "对齐失败：{reason}",
+  "settingsUi.browserDock.saved": "已保存贴靠设置",
+  "settingsUi.browserDock.saveFailed": "保存贴靠设置失败",
+  "settingsUi.browserDock.loadFailed": "加载贴靠设置失败",
 
   // ── 助手技能卡（只读摘要） ────────────────────────────────────
   "settingsUi.skills.title": "助手技能",

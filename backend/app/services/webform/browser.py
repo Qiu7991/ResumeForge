@@ -12,14 +12,16 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from ...config import DATA_DIR, DEFAULT_WEBFORM_BROWSER_PORT
+from ...config import DATA_DIR, WEBFORM_BROWSER_PORT_RANGE, webform_browser_port
 from ...schemas.apply import BrowserStatusOut
 from ..apply._config import get_apply_config
+from ..apply._site_browser import _browser_port
 from ..browser.browser_inputs import validated_browser_url
 from ..browser.browser_manager import BrowserError, BrowserManager, BrowserStatus
 from ..browser.cdp_client import CdpError
@@ -27,10 +29,12 @@ from ..browser.session_cookie_keepalive import SessionCookieKeepalive
 
 WEBFORM_PROFILE_DIR_NAME = "webform-browser-profile"
 
+logger = logging.getLogger(__name__)
+
 _manager_lock = threading.Lock()
 _browser_operation_lock = threading.Lock()
 _manager: BrowserManager | None = None
-_manager_key: tuple[Any, ...] | None = None
+_manager_key: tuple[int, str, str] | None = None
 
 
 def default_profile_dir(browser_id: str | None = None):
@@ -44,25 +48,29 @@ def default_profile_dir(browser_id: str | None = None):
     return root if not browser_id else root / browser_id
 
 
-def _cache_key(config: Any) -> tuple[str, str]:
-    return (str(config.browser_choice), str(config.browser_path or "").strip())
-
-
 def get_browser_manager(db: Session) -> BrowserManager:
-    """返回网申浏览器单例；浏览器选择变化时只重建网申这一侧。"""
+    """Use the dataset's webform port and keep it distinct from its apply browser."""
     global _manager, _manager_key
     config = get_apply_config(db)
-    key = _cache_key(config)
+    port = webform_browser_port()
+    if port == _browser_port(config):
+        base, top = WEBFORM_BROWSER_PORT_RANGE
+        port = base if port == top else port + 1
+    key = (port, config.browser_choice, config.browser_path.strip())
     with _manager_lock:
         if _manager is None or _manager_key != key:
             if _manager is not None:
                 _manager.stop()
+            profile_root = default_profile_dir()
             _manager = BrowserManager(
-                profile_root=default_profile_dir(),
-                port=DEFAULT_WEBFORM_BROWSER_PORT,
+                profile_root=profile_root,
+                port=port,
                 browser_choice=config.browser_choice,
                 browser_path=config.browser_path.strip() or None,
             )
+            # 排障用：两个后端同时开着时，"面板里是谁的数据"第一眼要看的就是这两项。
+            # 端口与 profile 都是本机路径，不含任何个人资料。
+            logger.info("网申浏览器已就绪 port=%s profile_root=%s", port, profile_root)
             # L1 会话续期对网申同样适用（Moka / 字节用会话 Cookie 才更要它）。
             # K2 保活只属于投递台，这里不挂。
             set_hooks = getattr(_manager, "set_hooks", None)

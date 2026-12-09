@@ -105,7 +105,16 @@ from .base import (
     default_site_key as default_site_key,
 )
 from .browser_site import (
+    BrowserDockBounds as BrowserDockBounds,
+)
+from .browser_site import (
+    BrowserDockIn as BrowserDockIn,
+)
+from .browser_site import (
     BrowserOpenUrlIn as BrowserOpenUrlIn,
+)
+from .browser_site import (
+    BrowserStartIn as BrowserStartIn,
 )
 from .browser_site import (
     BrowserStatusOut as BrowserStatusOut,
@@ -356,6 +365,9 @@ __all__ = [
     "ApplyTaskItemOut",
     "ApplyTaskOut",
     "BrowserChoice",
+    "BrowserDockBounds",
+    "BrowserDockIn",
+    "BrowserStartIn",
     "BrowserState",
     "BrowserOpenUrlIn",
     "BrowserStatusOut",

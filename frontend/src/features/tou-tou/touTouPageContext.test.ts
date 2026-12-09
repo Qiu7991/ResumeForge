@@ -27,12 +27,13 @@ function routePathsFromAppRoutes(): string[] {
     .filter((path) => path !== "" && path !== "*");
 }
 
-describe("21 条路由都有本页动作", () => {
+describe("22 条路由都有本页动作", () => {
   const paths = routePathsFromAppRoutes();
 
-  it("路由表里确实有 21 条业务路由（上游 20 条含 /research + 二开的 /ai-jobs）", () => {
+  it("路由表里有 22 条业务路由，含 /mail 和 /ai-jobs", () => {
     // 数字只认 `appRoutes.tsx`：这里多一条、少一条都要连着改，别让它变成"顺手改大的阈值"。
-    expect(paths.length).toBe(21);
+    expect(paths.length).toBe(22);
+    expect(paths).toEqual(expect.arrayContaining(["/mail", "/ai-jobs"]));
   });
 
   it("每条路由都登记了动作（3–5 个，面板只展示前 5 个）", () => {

@@ -112,10 +112,31 @@ describe("MarkdownBlock 的代码围栏（#2）", () => {
     expect(container.textContent).not.toContain("```");
   });
 
-  it("没有语言标签时用占位标签，仍然是代码块", () => {
+  it("没有语言标签时按普通文本块渲染（#32），不再当成代码块", () => {
     const container = renderBlock("```\nplain\n```");
-    expect(container.querySelector("pre code")?.textContent).toBe("plain");
-    expect(container.querySelector(".assistant-code-block-lang")?.textContent).toBeTruthy();
+    expect(container.querySelector(".assistant-plain-block")?.textContent).toBe("plain");
+    expect(container.querySelector(".assistant-code-block")).toBeNull();
+    expect(container.querySelector("pre")).toBeNull();
+  });
+
+  it("无语言围栏保留换行与缩进，且没有代码标签 / 复制按钮（#32）", () => {
+    const container = renderBlock(
+      "```\nAICapabilityHub Pro · AI 能力执行与计量平台\n  组长（3 人团队）\n2026-10 - 2026-11\n```",
+    );
+    const block = container.querySelector(".assistant-plain-block");
+    expect(block?.textContent).toBe(
+      "AICapabilityHub Pro · AI 能力执行与计量平台\n  组长（3 人团队）\n2026-10 - 2026-11",
+    );
+    expect(container.querySelector(".assistant-code-block-lang")).toBeNull();
+    expect(container.querySelector(".assistant-code-block-copy")).toBeNull();
+    expect(container.querySelector(".assistant-code-block")).toBeNull();
+  });
+
+  it("带语言的围栏仍然是代码块（#32 不影响正常代码）", () => {
+    const container = renderBlock("```python\nprint(1)\n```");
+    expect(container.querySelector(".assistant-code-block")).not.toBeNull();
+    expect(container.querySelector(".assistant-plain-block")).toBeNull();
+    expect(container.querySelector(".assistant-code-block-copy")).not.toBeNull();
   });
 
   it("围栏未闭合（流式输出中途）时把剩余内容继续当代码，不解析成标题/表格/粗体", () => {
@@ -151,7 +172,7 @@ describe("MarkdownBlock 的代码围栏（#2）", () => {
     // 表格那两行是**完整的** Markdown 表格（表头 + 分隔行）：围栏分支只要晚于表格分支，
     // 这两行就会被抢成一张真表格——这条用例守的就是"先判围栏"这个顺序。
     const source = "# 标题\n**粗体**\n| a | b |\n| --- | --- |\n| 1 | 2 |\nhttps://example.com";
-    const container = renderBlock("```\n" + source + "\n```");
+    const container = renderBlock("```md\n" + source + "\n```");
     // 先看 `|`：围栏一旦被段落兜底抢走，表头 + 分隔行就会拼出一张真表格。
     expect(container.querySelector("table")).toBeNull();
     expect(container.querySelector("h4")).toBeNull();
@@ -167,7 +188,7 @@ describe("MarkdownBlock 的代码围栏（#2）", () => {
   });
 
   it("围栏后面的内容仍按正常块解析（不会把整篇都吞进代码）", () => {
-    const container = renderBlock("```\ncode\n```\n\n正文");
+    const container = renderBlock("```text\ncode\n```\n\n正文");
     expect(container.querySelectorAll("pre")).toHaveLength(1);
     expect(container.querySelector("p")?.textContent).toBe("正文");
   });
@@ -208,5 +229,54 @@ describe("MarkdownBlock 的安全边界", () => {
     const container = renderBlock("[点我](javascript:alert(1))");
     expect(container.querySelector("a")).toBeNull();
     expect(container.textContent).toContain("javascript:alert(1)");
+  });
+});
+
+describe("MarkdownBlock 代码高亮（Q16）", () => {
+  it("Python：关键字 / 注释 / 字符串分别着色，textContent 仍是原文", () => {
+    const code = 'def greet(name):\n    # 问候\n    return "hi " + name';
+    const container = renderBlock("```python\n" + code + "\n```");
+    const pre = container.querySelector("pre code");
+
+    expect(pre?.textContent).toBe(code);
+    expect(pre?.querySelector(".token.keyword")?.textContent).toBe("def");
+    expect(pre?.querySelector(".token.comment")?.textContent).toContain("问候");
+    expect(pre?.querySelector(".token.string")?.textContent).toContain('"hi "');
+  });
+
+  it("py 别名与 python 同级生效，Rust / PowerShell 语言包可用", () => {
+    const py = renderBlock("```py\nreturn 1\n```");
+    expect(py.querySelector(".token.keyword")?.textContent).toBe("return");
+
+    const rust = renderBlock("```rs\npub struct A;\n```");
+    expect(rust.querySelector(".token.keyword")).not.toBeNull();
+
+    const shell = renderBlock("```ps1\nGet-ChildItem\n```");
+    expect(shell.querySelector("pre code")?.textContent).toBe("Get-ChildItem");
+  });
+
+  it("未知语言：只是纯文本代码块，不生成假高亮；无语言围栏走普通文本块", () => {
+    const unknown = renderBlock("```klingon\nfoo bar\n```");
+    expect(unknown.querySelector(".token")).toBeNull();
+    expect(unknown.querySelector("pre code")?.textContent).toBe("foo bar");
+
+    // #32：无语言围栏不再进 `CodeBlock`（没有标签、没有复制按钮），按原文渲染。
+    const plain = renderBlock("```\n<b>raw</b>\n```");
+    expect(plain.querySelector(".token")).toBeNull();
+    expect(plain.querySelector(".assistant-plain-block")?.textContent).toBe("<b>raw</b>");
+    expect(plain.querySelector("b")).toBeNull();
+  });
+
+  it("高亮不改变复制内容（原始缩进逐字进剪贴板）", async () => {
+    clipboard.copyTextToClipboard.mockResolvedValue(true);
+    const container = renderBlock("```ts\n  const a = 1;\n```");
+    fireEvent.click(container.querySelector(".assistant-code-block-copy") as HTMLElement);
+
+    await waitFor(() =>
+      expect(clipboard.copyTextToClipboard).toHaveBeenCalledWith("  const a = 1;", document, {
+        trim: false,
+      }),
+    );
+    expect(container.querySelector(".token.keyword")?.textContent).toBe("const");
   });
 });

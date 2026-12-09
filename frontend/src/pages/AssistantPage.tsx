@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 /** AI 求职助手：流式对话、历史记录、按对话启用的技能、附件与项目上下文联动。 */
-import { ArrowDownOutlined } from "@ant-design/icons";
 import { App } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import AssistantBreadthPanel from "../features/assistant/AssistantBreadthPanel";
 import AssistantComposer from "../features/assistant/components/AssistantComposer";
 import AssistantContinueBar from "../features/assistant/components/AssistantContinueBar";
+import AssistantScrollBottomButton from "../features/assistant/components/AssistantScrollBottomButton";
 import AssistantGroupDialog from "../features/assistant/components/AssistantGroupDialog";
 import AssistantMessageList from "../features/assistant/components/AssistantMessageList";
 import AssistantWorkspaceHeader from "../features/assistant/components/AssistantWorkspaceHeader";
 import { t } from "../i18n";
 import { useLocale } from "../i18n/i18nContext";
-import { readStoredReasoningEffort } from "../features/assistant/readStoredReasoningEffort";
-import { readStoredWebSearch, writeStoredWebSearch } from "../features/assistant/webSearchPref";
+import { useAssistantMailAnalysis } from "../features/assistant/hooks/useAssistantMailAnalysis";
+import { useAssistantPagePreferences } from "../features/assistant/hooks/useAssistantPagePreferences";
 import type { StarterPrompt } from "../features/assistant/assistantTypes";
 import { positiveId } from "../features/assistant/assistantUtils";
 import { useAssistantAttachments } from "../features/assistant/hooks/useAssistantAttachments";
@@ -35,6 +35,7 @@ import {
 import { useConversationSkills } from "../features/assistant/hooks/useConversationSkills";
 import { useAssistantStream } from "../features/assistant/hooks/useAssistantStream";
 import { useAssistantDraftContent } from "../features/assistant/useAssistantDraftContent";
+import { useAssistantSendOnce } from "../features/assistant/hooks/useAssistantSendOnce";
 import { useAssistantContextSelection } from "../features/assistant/hooks/useAssistantContextSelection";
 import { useAssistantHistoryDrawer } from "../features/assistant/hooks/useAssistantHistoryDrawer";
 import { useAssistantUrlBootstrap } from "../features/assistant/hooks/useAssistantUrlBootstrap";
@@ -42,22 +43,25 @@ import { useRestoreStreamingConversation } from "../features/assistant/hooks/use
 import { useAssistantDisplayStream } from "../features/assistant/hooks/useThrottledStreamingText";
 import AssistantSidebarSlot from "./AssistantSidebarSlot";
 import type { AssistantPageProps } from "./assistantPageTypes";
-import type { AssistantConversationBrief, AssistantSurface, ReasoningEffort } from "../types";
-
-export {
-  AssistantMessageContent,
-  MessageReasoning,
-  MessageSources,
-  StreamingStatus,
-} from "../features/assistant/components/AssistantMessageContent";
+import type { AssistantConversationBrief, AssistantSurface } from "../types";
 
 /** 本模块消费的深链参数（登记在 `utils/deepLinks.ts`，守卫双向比对）。 */
-export const DEEP_LINK_PARAMS: readonly string[] = ["surface", "ask", "conversation", "new"];
+export const DEEP_LINK_PARAMS: readonly string[] = [
+  "surface",
+  "ask",
+  "conversation",
+  "new",
+  "mail_message_id",
+  "autosend",
+  "send",
+];
 
 export default function AssistantPage({
   autoFocusComposer = false,
   compact = false,
   surface: surfaceProp,
+  initialPrompt = null,
+  onInitialPromptConsumed,
 }: AssistantPageProps = {}) {
   useLocale();
   const { message, modal } = App.useApp();
@@ -71,10 +75,8 @@ export default function AssistantPage({
   // F36：岗位/简历关联的状态、发送后清空、切会话清空与引用片跳转都由这个 hook 统一持有。
   const { jobIds, resumeRefs, setJobIds, setResumeRefs, clearContextRefs, openReference } =
     useAssistantContextSelection(searchParams);
-  // 允许联网：惰性读上次的选择（首帧就是对的，不会先闪一下"关"再变"开"）。
-  const [webSearch, setWebSearch] = useState(readStoredWebSearch);
-  const [reasoningEffort, setReasoningEffort] =
-    useState<ReasoningEffort>(readStoredReasoningEffort);
+  const { webSearch, setWebSearch, reasoningEffort, setReasoningEffort } =
+    useAssistantPagePreferences();
   const [groupTarget, setGroupTarget] = useState<AssistantConversationBrief | null>(null);
   const [groupValue, setGroupValue] = useState("");
   const [groupMode, setGroupMode] = useState<GroupEditorMode>("move");
@@ -85,6 +87,8 @@ export default function AssistantPage({
   const requestedConversationId = positiveId(searchParams.get("conversation"));
   // ?new=1：从简历详情等入口进来时默认新开一个空对话，而不是续接/恢复上次会话。
   const startNew = searchParams.get("new") === "1";
+  // ?ask=：预填输入框（只预填，不自动发送）；是否发送由 `?send=1` 单独决定。
+  const askParam = searchParams.get("ask");
   const conversationsState = useAssistantConversations({ message, startNew, surface });
   const {
     startDraft,
@@ -104,7 +108,8 @@ export default function AssistantPage({
     ensureWelcomeConversation,
   } = conversationsState;
 
-  const [content, setContent] = useAssistantDraftContent(activeId, searchParams.get("ask")); // #04
+  // #04 浮窗形态由 AppShell 传下「问助手」请求；页面形态走 `?ask=` + `?send=1`。
+  const [content, setContent] = useAssistantDraftContent(activeId, initialPrompt?.text ?? askParam);
   // T24：技能改为消息级——勾选只是本机"待发送"状态，发送后清空（不再 PUT 到会话）。
   const {
     catalog: skillCatalog,
@@ -178,6 +183,9 @@ export default function AssistantPage({
     stop,
     regenerate,
   } = stream;
+  const mailAnalysis = useAssistantMailAnalysis({ content, setContent, send });
+  // #12 预填后按需只发一次：页面形态的 `send=1` 与浮窗形态的 initialPrompt 共用守卫。
+  useAssistantSendOnce({ content, send, setContent, initialPrompt, onInitialPromptConsumed });
   const { displayText, displayReasoning } = useAssistantDisplayStream(stream);
   const historyMessages = detail?.messages ?? [];
   // #30：编辑用户消息 = 删除该条及之后的消息再重跑；确认后走批量删除 + 原发送链路。
@@ -199,6 +207,8 @@ export default function AssistantPage({
     stop,
     clearContent: () => setContent(""),
     notify: (text) => message.warning(text),
+    transformText: mailAnalysis.transformText,
+    onAfterSend: mailAnalysis.clearMailContext,
   });
   // 上下文用量（需求 #6）：流式事件优先，切会话时补一次 GET（失败静默）。
   const editQueued = useCallback(
@@ -212,7 +222,7 @@ export default function AssistantPage({
     contextUsage,
     applyWindowTokens,
     reload: reloadContextUsage,
-  } = useAssistantContextUsage(activeId);
+  } = useAssistantContextUsage(activeId, surface);
   const { removeMessage, enterMessageSelecting } = useAssistantMessageActions({
     activeId,
     loadDetail,
@@ -253,17 +263,6 @@ export default function AssistantPage({
     surface,
     selectConversation,
   });
-
-  // 思考强度：切一次记一次，下次打开助手页沿用上次的选择。
-  useEffect(() => {
-    window.localStorage.setItem("resumeforge.assistant.reasoning_effort", reasoningEffort);
-  }, [reasoningEffort]);
-
-  // 允许联网：与思考强度并排记一次。走 webSearchPref 而不是直接写 localStorage，
-  // 是为了在存储被禁用时不抛（那会让整页白屏）。
-  useEffect(() => {
-    writeStoredWebSearch(webSearch);
-  }, [webSearch]);
 
   // 深链 / ?new=1 / 欢迎草稿三段引导 effect：整域下沉到 useAssistantUrlBootstrap。
   useAssistantUrlBootstrap({
@@ -404,6 +403,7 @@ export default function AssistantPage({
           progressText={progressText}
           streamError={streamError}
           messageEndRef={messageEndRef}
+          mailNotice={mailAnalysis.notice}
           hasEarlier={detail?.has_earlier ?? false}
           earlierLoading={earlierLoading}
           onLoadEarlier={() => void handleLoadEarlier()}
@@ -425,20 +425,8 @@ export default function AssistantPage({
           onMessagesScroll={handleMessagesScroll}
           onOpenReference={openReference}
         />
-        {/* 问题 A：流式期间用户上翻退出吸底后出现的「回到底部」悬浮按钮。
-            点击滚到底并恢复吸底跟随。z-index 用页面内局部浮层的个位数一档，
-            不与悬浮球/浮窗（1000+）冲突。 */}
-        {showScrollBottom && (
-          <button
-            type="button"
-            className="assistant-scroll-bottom"
-            aria-label={t("responsive.assistant.scrollBottom")}
-            title={t("responsive.assistant.scrollBottom")}
-            onClick={scrollToBottom}
-          >
-            <ArrowDownOutlined aria-hidden="true" />
-          </button>
-        )}
+        {/* 问题 A：流式期间上翻退出吸底后出现的「回到底部」按钮（见组件内注释）。 */}
+        {showScrollBottom && <AssistantScrollBottomButton onClick={scrollToBottom} />}
         {/* 撞到工具轮次上限时给「继续」：复用同一条发送链路，不新开端点（需求 #5）。 */}
         <AssistantContinueBar
           rounds={roundLimitRounds}
@@ -466,6 +454,8 @@ export default function AssistantPage({
           onContentChange={setContent}
           onJobIdsChange={setJobIds}
           onResumeRefsChange={setResumeRefs}
+          mailContextLabel={mailAnalysis.chipLabel}
+          onClearMailContext={mailAnalysis.clearMailContext}
           onWebSearchChange={setWebSearch}
           onReasoningEffortChange={setReasoningEffort}
           onToggleSkill={(skill, enabled) => void handleToggleSkill(skill, enabled)}

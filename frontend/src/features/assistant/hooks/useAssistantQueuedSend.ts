@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AssistantMessageReferences } from "../../../types";
 import { t } from "../../../i18n";
+import { ensureAssistantTurnSettingLoaded } from "../assistantTurnSettings";
+import { getAssistantMidTurnMode } from "./useAssistantMidTurnMode";
 import { stripSlashTokens } from "../components/composer/slashCommands";
 import {
   ASSISTANT_QUEUE_LIMIT,
@@ -31,6 +33,10 @@ interface Options {
   stop: () => void;
   clearContent: () => void;
   notify: (text: string) => void;
+  /** 发送前给正文追加本轮上下文（邮件深链用）；队列里的原文仍是用户看到的那句。 */
+  transformText?: (text: string) => string;
+  /** 真正发出后清掉一次性上下文（例如邮件 chip）；空内容/重复点击不会触发。 */
+  onAfterSend?: () => void;
 }
 
 export function useAssistantQueuedSend({
@@ -42,8 +48,15 @@ export function useAssistantQueuedSend({
   stop,
   clearContent,
   notify,
+  transformText,
+  onAfterSend,
 }: Options) {
   const allQueue = useSyncExternalStore(subscribeAssistantQueue, getAssistantQueue);
+  // #17：本 hook 是「生成中再发一条」的直接消费者（submit 里读模式），取数只在这里触发
+  // 一次（幂等、失败回默认）。`MessageCollapse` 与 `ComposerToolbar` 只读同一份模块缓存。
+  useEffect(() => {
+    void ensureAssistantTurnSettingLoaded();
+  }, []);
   // UI 只展示当前会话的待发消息；别的会话的队列留着，切回去再发，不能串台也不能丢。
   const queue = allQueue.filter((item) => item.conversationId === conversationId);
   // 停止后暂停自动发送；队列与输入框都保留，用户点「继续发送」才恢复。
@@ -67,33 +80,9 @@ export function useAssistantQueuedSend({
     if (head.conversationId !== conversationId) return;
     dispatchingRef.current = true;
     removeQueuedAssistantMessage(head.id);
-    send(head.text, clearContent, head.refs);
-  }, [sending, paused, allQueue, conversationId, send, clearContent]);
-
-  const submit = useCallback(
-    (refs?: AssistantMessageReferences) => {
-      // #26：`/技能名` 是"从面板选过它"的提示 token，不是用户要说的话——发送前剔掉
-      // **行首那一个**（正文其余部分逐字保留）。技能是否生效看 selectedSkillIds，
-      // 与这段文字无关：用户删掉 token 不会静默取消技能，留着也不会重复注入。
-      const body = stripSlashTokens(content);
-      const text = body.trim();
-      if (sending) {
-        if (!text) {
-          if (attachmentsCount > 0) notify(t("assistantComposer.queue.textOnly"));
-          return;
-        }
-        if (enqueueAssistantMessage({ conversationId, text, refs }) === "full") {
-          notify(t("assistantComposer.queue.full", { count: ASSISTANT_QUEUE_LIMIT }));
-          return;
-        }
-        clearContent();
-        return;
-      }
-      if (!text && attachmentsCount === 0) return;
-      send(body, clearContent, refs);
-    },
-    [sending, content, attachmentsCount, conversationId, send, clearContent, notify],
-  );
+    send(transformText ? transformText(head.text) : head.text, clearContent, head.refs);
+    onAfterSend?.();
+  }, [sending, paused, allQueue, conversationId, send, clearContent, transformText, onAfterSend]);
 
   const interruptAndSend = useCallback(
     (refs?: AssistantMessageReferences) => {
@@ -110,6 +99,50 @@ export function useAssistantQueuedSend({
       if (sending) stop();
     },
     [content, conversationId, sending, stop, clearContent, notify],
+  );
+
+  const submit = useCallback(
+    (refs?: AssistantMessageReferences) => {
+      // #26：`/技能名` 是"从面板选过它"的提示 token，不是用户要说的话——发送前剔掉
+      // **行首那一个**（正文其余部分逐字保留）。技能是否生效看 selectedSkillIds，
+      // 与这段文字无关：用户删掉 token 不会静默取消技能，留着也不会重复注入。
+      const body = stripSlashTokens(content);
+      const text = body.trim();
+      if (sending) {
+        if (!text) {
+          if (attachmentsCount > 0) notify(t("assistantComposer.queue.textOnly"));
+          return;
+        }
+        // #17：生成中再发一条怎么处理由设置决定，**Enter 与按钮走同一条路**——
+        // 按钮只是显示成「发送」或「打断并发送」，真正的分流在这里，避免出现
+        // "按钮是打断、回车仍排队"的割裂。设置读模块级缓存（读不到就是 `queue`）。
+        if (getAssistantMidTurnMode() === "interrupt") {
+          interruptAndSend(refs);
+          return;
+        }
+        if (enqueueAssistantMessage({ conversationId, text, refs }) === "full") {
+          notify(t("assistantComposer.queue.full", { count: ASSISTANT_QUEUE_LIMIT }));
+          return;
+        }
+        clearContent();
+        return;
+      }
+      if (!text && attachmentsCount === 0) return;
+      send(transformText ? transformText(body) : body, clearContent, refs);
+      onAfterSend?.();
+    },
+    [
+      sending,
+      content,
+      attachmentsCount,
+      conversationId,
+      send,
+      clearContent,
+      notify,
+      transformText,
+      onAfterSend,
+      interruptAndSend,
+    ],
   );
 
   const remove = useCallback((id: number) => removeQueuedAssistantMessage(id), []);

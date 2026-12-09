@@ -12,7 +12,7 @@ const userGuideFlow = {
   "userGuideFlow.resume.step1.title": "制作简历",
   "userGuideFlow.resume.step1.heading": "按岗位生成，或写一份通用的",
   "userGuideFlow.resume.step1.description":
-    "从岗位进入简历流程，预览后可只改点中的那一处，或用「手动调整」通改，再保存历史记录并导出。同一简历中心还收纳在别处生成的外部简历：可查看原件与提取文本、按岗位看改进建议，扫描件能识别文字写入新版本，历史版本区可勾选清理旧版。",
+    "从岗位进入简历流程，预览后可只改点中的那一处，或用「手动调整」通改，再保存历史记录并导出。同一简历中心还收纳在别处生成的外部简历：默认打开原件预览，可看提取文本、按岗位看改进建议，扫描件能识别文字写入新版本。外部简历的「编辑」与「历史版本」属于实验性功能，默认关闭，在设置的「实验性功能」卡片里开启后才出现入口；关闭只隐藏入口，不删已有版本。",
   "userGuideFlow.resume.step1.point1.lead": "三种入口",
   "userGuideFlow.resume.step1.point1.text":
     "本页页头的「AI 生成」不绑定岗位，生成一份通用简历（按当前方案包含的板块取资料，不按方向筛选）；「新建简历」是按当前方案资料预填的手写入口，页签也只显示当前方案有的分区；从岗位详情进入的 AI 生成会按该岗位筛选资料并可选择美化程度。",
@@ -144,7 +144,7 @@ const userGuideFlow = {
     "草稿预览会把多页**上下摞成几张 A4**（按 A4 高度切分的近似分页）并提示约需几页、超出多少；要看真实分页就切「精确」——那是导出引擎排出的同一份 PDF。",
   "userGuideFlow.resume.step1.point42.lead": "保存之后",
   "userGuideFlow.resume.step1.point42.text":
-    "可回看关联岗位，也能给每条简历加一条**备注**标记用途；列表还能按**岗位**筛选（地址里带 `?job_id=`，存成书签可直达）。",
+    "可回看关联岗位，也能给每条简历加一条**备注**标记用途——备注现在在列表里单独成列（折叠组显示最新版本的），右键或「更多操作」里的「修改备注」直接改；列表还能按**岗位**筛选（地址里带 `?job_id=`，存成书签可直达）。",
   "userGuideFlow.resume.step1.point43.lead": "投递存档",
   "userGuideFlow.resume.step1.point43.text":
     "每条交付记录旁都能**下载存档**；简历中心的「交付存档」还能在原简历删除后按标题、公司和来源找回历史记录。文件按冻结内容与参数重新生成，可能略有差异，界面会说明并给出历史指纹。",
@@ -240,6 +240,36 @@ const userGuideFlow = {
     "页头「面试速览」按公司一页汇总调研、面经、问答与反问，可打印；「抽题自测」把问答卡翻面看答案。详情弹窗标注来源是否还在（待补来源 / 来源已删除）；「复习队列」按还记得 / 需要重写 / 跳过逐条复核。",
   "userGuideFlow.assistant.step2.actionLabel": "打开资料箱",
   // ── 第 1 步 · 数据备份与更新（dataBackupSteps.ts） ──
+  // ── 求职邮件中心（2026-12，mailSteps.ts）──
+  "userGuideFlow.mail.step1.title": "查收与回复求职邮件",
+  "userGuideFlow.mail.step1.heading": "面试通知、测评截止和 HR 回复都在邮箱里",
+  "userGuideFlow.mail.step1.description":
+    "绑定常用邮箱后，收件、回复、简历附件与岗位进度在同一页完成；识别只给建议，不替你改数据。",
+  "userGuideFlow.mail.step1.point1.lead": "先绑定邮箱",
+  "userGuideFlow.mail.step1.point1.text":
+    "QQ/163 填授权码，通用邮箱填 IMAP/SMTP，Gmail 与 Outlook 用 OAuth；授权存系统安全存储，重启自动恢复，不会隔三差五要求重登。",
+  "userGuideFlow.mail.step1.point2.lead": "首次同步90天",
+  "userGuideFlow.mail.step1.point2.text":
+    "首次会完整收取近 90 天收件箱并同步已发送 / 草稿 / 归档，之后增量同步；运行期间默认每 5 分钟同步一次，也可手动点「同步最新状态」。",
+  "userGuideFlow.mail.step1.point3.lead": "状态跟随服务器",
+  "userGuideFlow.mail.step1.point3.text":
+    "在别的客户端删除、已读、星标或回复，同步后这里会一致；外部回复会并入原会话，只有完整同步成功才删本地邮件，断网不会误删。",
+  "userGuideFlow.mail.step1.point4.lead": "回复全部的条件",
+  "userGuideFlow.mail.step1.point4.text":
+    "当前账户是唯一收件人且没有抄送时不显示「回复全部」；有其它 To/Cc 时才显示，并自动排除你自己、去重。",
+  "userGuideFlow.mail.step1.point5.lead": "三类附件混合加",
+  "userGuideFlow.mail.step1.point5.text":
+    "回复和写信都可加内部简历（真实导出）、外部简历原件或设备上的任意文件；发送失败会保留正文与附件，不会丢。",
+  "userGuideFlow.mail.step1.point6.lead": "识别依据可核对",
+  "userGuideFlow.mail.step1.point6.text":
+    "求职邮件视图会列出识别依据，可手动加入 / 移出或纠正关联岗位；进度与提醒只在你勾选并确认后才写入。",
+  "userGuideFlow.mail.step1.point7.lead": "AI 只出草稿",
+  "userGuideFlow.mail.step1.point7.text":
+    "回复和写信可按自定义语气、篇幅和要求生成草稿，发送前先看外发预览；草稿可改，永远不会自动发出。",
+  "userGuideFlow.mail.step1.point8.lead": "投投读邮件默认关",
+  "userGuideFlow.mail.step1.point8.text":
+    "助手读取邮件是独立权限，升级后默认关闭；开启后默认只读求职邮件，可扩到当前会话、指定账户或全部，读取不会改变已读状态。",
+  "userGuideFlow.mail.step1.actionLabel": "前往邮件",
   "userGuideFlow.dataBackup.step1.title": "数据备份与更新",
   "userGuideFlow.dataBackup.step1.heading": "把数据带走，或换一份",
   "userGuideFlow.dataBackup.step1.description": "所有数据都在这台电脑上；换机器前先导出一份。",
@@ -275,7 +305,7 @@ const userGuideFlow = {
     "窄窗口点**「打开导航」**切换页面，「我的空间」仍在页头；键盘按 Tab 可先到「跳到主要内容」，按回车直接进入正文。常用动作有快捷键：Ctrl/⌘+K 搜索、Ctrl/⌘+S 保存、Ctrl/⌘+Z 撤回、Ctrl/⌘+J 开关助手；「设置 → 操作习惯 → 快捷键」可改键。",
   "userGuideFlow.dataBackup.step1.point11.lead": "检查更新",
   "userGuideFlow.dataBackup.step1.point11.text":
-    "页头刷新图标可检查更新，设置 → 更新与帮助支持下载与后台下载，读取失败先点「重试读取状态」；Windows 用「重启并安装」，macOS / Linux 用 update 脚本，只换程序、保留 data/ 与 .env。启动时只有检测到新版本才弹更新框；「稍后」24 小时内不再提醒，「跳过此版本」以后不再提。",
+    "页头刷新可检查更新，设置 → 更新与帮助支持后台下载；读取失败点「重试读取状态」。Windows 点「重启并安装」，安装时显示等待窗口，完成后自动打开；macOS / Linux 用 update 脚本，仅替换程序，保留 data/ 与 .env。新版本才弹窗；「稍后」静音 24 小时，「跳过此版本」不再提醒。",
   "userGuideFlow.dataBackup.step1.point12.lead": "想卸载",
   "userGuideFlow.dataBackup.step1.point12.text":
     "Windows 双击项目目录里的 uninstall.cmd：默认只删启动器生成的环境与缓存，保留 data/ 与 .env；确认连数据一起删用 uninstall.cmd -Purge。macOS 不需要卸载脚本——直接删掉项目文件夹就是干净卸载。",
@@ -303,7 +333,7 @@ const userGuideFlow = {
   "userGuideFlow.modal.title": "欢迎使用求职通",
   "userGuideFlow.modal.quickStart.heading": "从这里开始",
   "userGuideFlow.modal.quickStart.description": "三条路都通向你的第一份可交付简历，选一条顺的走。",
-  "userGuideFlow.modal.action.viewFullGuide": "查看完整指南（8 步）",
+  "userGuideFlow.modal.action.viewFullGuide": "查看完整指南（9 步）",
   "userGuideFlow.modal.action.loadSample": "载入示例数据体验",
   "userGuideFlow.modal.action.later": "稍后查看",
   "userGuideFlow.modal.action.prev": "上一步",

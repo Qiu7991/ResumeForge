@@ -229,13 +229,110 @@ class AssistantRelaxedModeSetting(BaseModel):
     enabled: bool = False
 
 
+#: 助手生成中「再发一条」的两种处理方式（与前端 ``AssistantMidTurnMode`` 逐字一致）。
+#: ``queue`` = 排队等本轮结束（默认，Enter 一直是它）；``interrupt`` = 插到队首并打断本轮。
+AssistantMidTurnMode = Literal["queue", "interrupt"]
+
+
+class AssistantTurnSetting(BaseModel):
+    """助手输入区与长回答显示的两项设置（清单 #17 + #18，同一条记录）。
+
+    两项放在同一个对象里：它们都是"这一轮怎么发 / 这条回答怎么显示"的助手行为参数，
+    设置页在同一张卡里改，整对象 PUT（只带一项会把另一项打回默认）。
+
+    - ``mid_turn_mode``：生成中再发一条 = 排队（默认）还是打断并发送；
+    - ``expand_long_replies``：长回答挂载时是否默认展开（默认收起）。
+    """
+
+    mid_turn_mode: AssistantMidTurnMode = "queue"
+    expand_long_replies: bool = False
+
+
+class WebFormLiveOrbSetting(BaseModel):
+    """网申填表「历历球」（悬浮球）的总开关（清单 #26，默认开）。
+
+    语义是**全浏览器统一记忆**：关一次，所有网站的 live 会话都不再自动出现；
+    读写的真实入口在 ``services/webform/live_targets``（本次只提供设置存储与端点，
+    存储值由 #26 的实现在切换时读写）。
+    """
+
+    enabled: bool = True
+
+
+class BrowserDockSetting(BaseModel):
+    """投递台 / 网申填表打开的浏览器是否贴靠简历通窗口，以及贴靠宽度（清单 #22）。
+
+    ``width`` 范围 480–1600：小于 480 放不下网申表单的主要控件，大于 1600 在常见
+    1080p 主屏上一定越界（越界夹取由 #22 的 ``dock_args`` 负责，这里只存用户意愿）。
+    """
+
+    enabled: bool = True
+    width: int = Field(default=720, ge=480, le=1600)
+
+
+#: 划词区域（协议值，与前端 ``TOU_TU_SELECTION_REGIONS`` 逐字一致）。
+TouTouSelectionRegion = Literal["resume-experience", "job-description", "clipboard", "text"]
+
+#: 划词浮条可显示的动作（协议值，与前端 ``TouTouSelectionActionId`` 逐字一致）。
+#: 放在 schema 层是为了让拼错的动作 id 直接 422，而不是落库后变成一个永远不显示的名字。
+TouTouSelectionActionId = Literal[
+    "rewrite",
+    "star",
+    "numbers",
+    "check-duplicates",
+    "jd-match",
+    "keywords",
+    "explain",
+    "copy",
+    "save-material",
+    "recognize",
+    "ask-assistant",
+    "reminder",
+    "translate",
+]
+
+
+class AskAssistantSetting(BaseModel):
+    """划词「问助手」三项：跳转目标、是否自动发送、拼接在选中文本后的后缀。
+
+    默认值即产品决策：打开悬浮球助手、**不**自动发送、后缀「请帮我分析这段内容：」。
+    后缀是喂给模型的 prompt 片段，不是界面文案，所以没有翻译版本。
+    """
+
+    target: Literal["floating", "page"] = "floating"
+    auto_send: bool = False
+    suffix: str = "请帮我分析这段内容："
+
+
 class AssistantOrbSetting(BaseModel):
-    """「投投」悬浮球的用户设置（入口默认开，提示标语与划词浮条默认也开）。"""
+    """「投投」悬浮球的用户设置（入口默认开，提示标语与划词浮条默认也开）。
+
+    ``ask_assistant`` 与 ``selection_actions`` 都是**可选兼容字段**：老客户端/老数据
+    不带它们时按默认回落（问助手三项走产品默认、动作表走前端代码里的 ``REGION_ACTIONS``），
+    因此本轮零数据库迁移——设置仍存在同一个 KV 键里，整对象读写。
+    """
 
     enabled: bool = True
     # 两个子开关都默认开以兼容老数据：存量裸 bool（与缺该字段的旧对象）读回时补 True。
     tips_enabled: bool = True
     selection_enabled: bool = True  # 选中文字后浮出动作条（Q9）。
+    ask_assistant: AskAssistantSetting = Field(default_factory=AskAssistantSetting)
+    #: 按区域覆盖浮条动作；``None`` = 没配过（前端回落到代码默认表）。
+    selection_actions: dict[TouTouSelectionRegion, list[TouTouSelectionActionId]] | None = None
+
+    @field_validator("selection_actions")
+    @classmethod
+    def _reject_empty_region(
+        cls,
+        value: dict[TouTouSelectionRegion, list[TouTouSelectionActionId]] | None,
+    ) -> dict[TouTouSelectionRegion, list[TouTouSelectionActionId]] | None:
+        """每个区域至少保留 1 个动作：全关掉的区域等于把那条浮条废掉。"""
+        if value is None:
+            return value
+        empty = [region for region, actions in value.items() if not actions]
+        if empty:
+            raise ValueError(f"每个区域至少要保留一个动作：{', '.join(empty)}")
+        return value
 
 
 class AutoBackupIntervalSetting(BaseModel):
@@ -244,11 +341,14 @@ class AutoBackupIntervalSetting(BaseModel):
     interval_days: int = Field(default=7, ge=1, le=365)
 
 
-#: 助手「可读取的数据范围」的 9 个稳定键（#4）。**这里是不重复定义的那一份**：
+#: 助手「可读取的数据范围」的 10 个稳定键（#4）。**这里是不重复定义的那一份**：
 #: 请求模型用它做校验（拼错一个词 → 422），服务层 ``assistant_tools.data_scope`` 用
 #: ``get_args`` 从它派生 ``SCOPE_KEYS``。为什么定义在 schemas：``test_import_direction``
 #: 禁止 schemas 反过来依赖 services，而"哪些键合法"本身就是接口契约。
-#: 顺序 = 界面上 9 个开关的顺序（前端直接用后端返回的 ``scope_keys``）。
+#: 顺序 = 界面上开关的顺序（前端直接用后端返回的 ``scope_keys``）。
+#:
+#: ``mail`` 是 2026-12 求职邮件中心新增的敏感数据源：升级后**默认关闭**，不沿用
+#: 「缺键全开」——邮件正文的敏感度与岗位/简历不同，必须由用户显式开启（见 data_scope）。
 AssistantDataScopeKey = Literal[
     "jobs",
     "applications",
@@ -259,11 +359,12 @@ AssistantDataScopeKey = Literal[
     "materials",
     "knowledge",
     "interview",
+    "mail",
 ]
 
 
 class AssistantDataScopeSetting(BaseModel):
-    """求职助手「可读取的数据范围」：9 个稳定键的**子集**（空数组 = 全关）。
+    """求职助手「可读取的数据范围」：10 个稳定键的**子集**（空数组 = 全关）。
 
     这是**数据出网边界**（哪些数据可以进模型上下文），不是界面过滤——关掉某个范围后
     界面照旧能看能改，只是助手读不到。请求只接受 :data:`AssistantDataScopeKey` 里的键：
@@ -271,7 +372,7 @@ class AssistantDataScopeSetting(BaseModel):
     或以为开着、其实关着，两种都更糟）。
     """
 
-    scopes: list[AssistantDataScopeKey] = Field(default_factory=list, max_length=9)
+    scopes: list[AssistantDataScopeKey] = Field(default_factory=list, max_length=10)
 
     @field_validator("scopes")
     @classmethod

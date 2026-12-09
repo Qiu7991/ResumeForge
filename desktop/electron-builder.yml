@@ -112,6 +112,11 @@ files:
   - lib/window-state.js
   # 启动页最短可见 1.0s（T05）：main.js 顶层 require，漏打包 = 安装版启动即崩。
   - lib/splash-timing.js
+  # 启动页阶段事件发送（Q18 行数下沉重构）：main.js 顶层 require，漏打包即崩。
+  - lib/splash-events.js
+  # Q18 子窗口/外链策略与它的主进程入口：main.js 在 loadURL 前挂载，漏打包即崩。
+  - lib/window-open.js
+  - lib/window-behaviors.js
   # 壳层主题裁决（splash 主题 / 窗口图标）：main.js 顶层 require，漏打包 =
   # 安装版启动即崩（守卫 tests/test_desktop_asar_deps_check.py 抓到过这条）。
   - lib/shell-theme.js
@@ -132,6 +137,9 @@ files:
   - lib/port-listener.js
   - lib/backend-listener-rescue.js
   - lib/backend-startup.js
+  # 端口选择（首选 8013 / 占用时降级随机）与启动日志行——backend-manager.js 顶层
+  # require 它，漏打包 = 安装版启动即 MODULE_NOT_FOUND（条目 21，2026-12-08）。
+  - lib/backend-port.js
   # 后端进程 env 构造（RF_DATA_DIR / RF_DESKTOP_LOG_DIR）与桌面日志目录裁决——
   # backend-manager.js 顶层 require 它，漏打包即崩（行数预算的下沉，同 backend-logs.js）。
   - lib/backend-env.js

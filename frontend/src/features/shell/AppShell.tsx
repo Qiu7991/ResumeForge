@@ -43,7 +43,7 @@ import HelpModeBadge from "../help-mode/HelpModeBadge";
 import { toggleHelpMode } from "../help-mode/helpModeStore";
 import { triggerJobCreate } from "../shortcuts/runtimeTargets";
 import { useAppShortcuts } from "../shortcuts/useAppShortcuts";
-import TouTouAssistantCard from "../tou-tou/TouTouAssistantCard";
+import FloatingAssistantHost from "./FloatingAssistantHost";
 import TouTouClipboardCard from "../tou-tou/TouTouClipboardCard";
 import TouTouOrb from "../tou-tou/TouTouOrb";
 import { TouTouProvider } from "../tou-tou/TouTouProvider";
@@ -51,6 +51,7 @@ import { installTouTouCardGuards } from "../tou-tou/touTouCardGuards";
 import { useNavigationVisibility } from "../../hooks/useNavigationVisibility";
 import { useSiderCollapse } from "../../hooks/useSiderCollapse";
 import { useResponsiveShell } from "../../hooks/useResponsiveShell";
+import { resolveResumeCenterEntry } from "../../utils/resumeCenterDefaultView";
 import { useBrandMarkGesture } from "./useBrandMarkGesture";
 import {
   AnalyticsPage,
@@ -64,6 +65,7 @@ import {
   InterviewPage,
   JobsPage,
   KnowledgePage,
+  MailPage,
   MaterialsPage,
   ProfilePage,
   ResumesPage,
@@ -142,6 +144,9 @@ export default function AppShell() {
   const siderCollapsed = shell.collapsed || sider.collapsed;
   // 窄档展开也放不下文字（宽度由 CSS 断点给成 64），所以那里不给切换按钮。
   const canToggleSider = !shell.collapsed;
+  // 条目 16：mod+b 折叠侧栏。必须注册在这里——`useSiderCollapse` 是组件局部 state，
+  // 在 `GlobalShortcuts` 里再调一次只会拿到第二份 state（只改 localStorage，侧栏不动）。
+  useShortcut("toggleSider", () => sider.toggle(), canToggleSider);
   const visiblePrimaryItems = useMemo(
     () => filterNavigationItems(PRIMARY_NAVIGATION_ITEMS, hiddenKeys, location.pathname),
     [hiddenKeys, location.pathname],
@@ -157,6 +162,7 @@ export default function AppShell() {
       "/resumes/external": ExternalResumesPage.preload,
       "/apply": ApplyPage.preload,
       "/webform": WebFormPage.preload,
+      "/mail": MailPage.preload,
       "/tracker": TrackerPage.preload,
       "/favorites": FavoritesPage.preload,
       "/assistant": AssistantPage.preload,
@@ -181,6 +187,12 @@ export default function AppShell() {
     },
     [preloaders],
   );
+  /** 侧栏入口统一出口：只有「简历中心」按用户偏好改写目标（Q2），其余原样。 */
+  const navigateFromNav = (key: string) => {
+    const target = resolveResumeCenterEntry(key);
+    void preloadPage(target);
+    navigate(target);
+  };
   const menuItems = useMemo(() => {
     // t() 是模块级函数，不会自己触发重算；语言变了要重新生成侧栏文案。
     void locale;
@@ -317,16 +329,12 @@ export default function AppShell() {
           }}
           onOpenClipboard={() => setClipboardOpen(true)}
         />
-        <TouTouAssistantCard
+        {/* 悬浮球助手宿主：外壳 + 浮窗里的助手页 + 接住划词「问助手」的请求（#12）。
+            单独一个组件是因为本文件贴着 500 行预算，而那段 JSX 有十行。 */}
+        <FloatingAssistantHost
           open={floatingAssistantOpen}
           onClose={() => setFloatingAssistantOpen(false)}
-        >
-          <Suspense fallback={<PageSkeleton rows={8} />}>
-            {/* 卡片打开时把焦点直接送进输入框（键盘用户开完就能打字）。
-                卡片本身关闭时 children 会卸载，所以这个布尔量就够用，不需要计数器。 */}
-            <AssistantPage compact surface="floating" autoFocusComposer={floatingAssistantOpen} />
-          </Suspense>
-        </TouTouAssistantCard>
+        />
         <TouTouClipboardCard open={clipboardOpen} onClose={() => setClipboardOpen(false)} />
         <Layout className={`app-shell${siderCollapsed ? " is-sider-collapsed" : ""}`}>
           {/* 宽度完全交给 CSS 变量；antd 6 的 SiderProps.width 是 number|string，
@@ -386,10 +394,7 @@ export default function AppShell() {
               inlineCollapsed={siderCollapsed}
               selectedKeys={[selectedKey]}
               items={menuItems}
-              onClick={({ key }) => {
-                void preloadPage(String(key));
-                navigate(key);
-              }}
+              onClick={({ key }) => navigateFromNav(String(key))}
             />
             <div className="app-sider-footer">
               <div className="app-sider-footer-row">
@@ -462,10 +467,7 @@ export default function AppShell() {
           selectedKey={selectedKey}
           onClose={closeMobileNavigation}
           onOpenGuide={() => setGuideOpen(true)}
-          onNavigate={(path) => {
-            void preloadPage(path);
-            navigate(path);
-          }}
+          onNavigate={(path) => navigateFromNav(path)}
         />
         {guideOpen && (
           <Suspense fallback={null}>

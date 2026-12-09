@@ -255,6 +255,7 @@ try {
         $gitPsi.RedirectStandardOutput = $true
         $gitPsi.RedirectStandardError = $true
         $gitPsi.UseShellExecute = $false
+        $gitPsi.CreateNoWindow = $true
         $gitPsi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
         $gitProc = [System.Diagnostics.Process]::Start($gitPsi)
         $gitStdout = $gitProc.StandardOutput.ReadToEnd()
@@ -310,7 +311,11 @@ try {
                 "backend/app/data/skills.json",
                 "backend/app/preflight.py",
                 "backend/app/prompts/resume_generate_user.md",
-                "backend/migrations/versions/0001_baseline_v2.py"
+                "backend/migrations/versions/0001_baseline_v2.py",
+                "backend/migrations/versions/0039_resume_suggestion_history.py",
+                "backend/migrations/versions/0040_mail_center.py",
+                "backend/migrations/versions/0041_fork_apply_greeting_plan_aijob.py",
+                "backend/migrations/versions/0042_candidate_job_score.py"
             )) {
             Assert-ReleaseTest `
                 -Condition ($relativePaths -contains $required) `

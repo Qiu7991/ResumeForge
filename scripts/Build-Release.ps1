@@ -82,6 +82,10 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 # test Test-Build-Release.ps1 now compares the two lists in one direction, so a
 # new resource added to preflight without being added here turns that test red.
 $RequiredFiles = @(
+    "backend/migrations/versions/0039_resume_suggestion_history.py",
+    "backend/migrations/versions/0040_mail_center.py",
+    "backend/migrations/versions/0041_fork_apply_greeting_plan_aijob.py",
+    "backend/migrations/versions/0042_candidate_job_score.py",
     "backend/app/main.py",
     "backend/app/preflight.py",
     # Not a preflight requirement on purpose: the app starts fine without it and

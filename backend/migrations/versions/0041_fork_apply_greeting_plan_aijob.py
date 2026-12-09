@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""0039：二开功能所需的基线后合并迁移（招呼语确认 / 生成计划 / AI 求职链表）。
+"""0041：二开功能所需的基线后合并迁移（招呼语确认 / 生成计划 / AI 求职链表）。
 
 编号说明：本文件最早叫 ``0002``，合并上游 2.1.0 后改号 ``0018``，合并上游 2.3.1 后改号成
-``0023``；合并上游 2.4.0 后改为 ``0038``，合并上游 2.5.0 后顺延为 ``0039``，接在
-``0038_chat_message_deleted_at`` 之后。
+``0023``；合并上游 2.4.0 后改为 ``0038``，合并上游 2.5.0 后顺延为 ``0039``；
+2.6.0 顺延为 ``0041``，接在
+``0040_mail_center`` 之后。
 
 把 1.x 的 0069/0070/0075 三张卡合并成 2.0 基线（0001_baseline_v2）之后的一条迁移；
 **只加列、只加表，不改不删任何既有结构**。三块的来源与语义：
@@ -24,8 +25,8 @@
 **升级安全 / 幂等**：列已存在跳过、表已存在跳过，重复执行不报错。
 **可逆**：downgrade 只删本迁移新增的东西。
 
-Revision ID: 0039_fork_apply_greeting_plan_aijob
-Revises: 0038_chat_message_deleted_at
+Revision ID: 0041_fork_apply_greeting_plan_aijob
+Revises: 0040_mail_center
 Create Date: 2026-11-06
 """
 
@@ -34,8 +35,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0039_fork_apply_greeting_plan_aijob"
-down_revision: str | Sequence[str] | None = "0038_chat_message_deleted_at"
+revision: str = "0041_fork_apply_greeting_plan_aijob"
+down_revision: str | Sequence[str] | None = "0040_mail_center"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

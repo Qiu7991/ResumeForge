@@ -12,6 +12,9 @@
  * jsdom 量不到像素，所以这里守的是"能用的宽度"这件事：列宽同源、内边距同源、间距不存在
  * ——三者一起成立，尾随列才可能落在同一条竖线上。CSS 侧的 token 归
  * `resumeVersionRowAlign.test.ts`。
+ *
+ * 窄/宽档用**容器宽**注入（`stubHostWidth`），不再改 `matchMedia`：条目 7 起列可见性由
+ * `fitColumns` 按容器宽决定，视口断点与表格无关。
  */
 import { App as AntdApp } from "antd";
 import { cleanup, render } from "@testing-library/react";
@@ -22,6 +25,7 @@ import type { ResumeBrief } from "../../types";
 import { DEFAULT_GROUP_SORT_STATE, sortGroups } from "../../utils/groupSort";
 import { groupResumes } from "../../features/resume/list/resumeGroups";
 import ResumeGroupedTable from "./ResumeGroupedTable";
+import { stubHostWidth } from "../../test/hostWidth";
 import { GROUP_COLUMN_WIDTHS } from "./resumeGroupLayout";
 
 function resume(overrides: Partial<ResumeBrief> & { id: number }): ResumeBrief {
@@ -58,6 +62,7 @@ function stackedGroups() {
       company: "acme",
       delivery_count: 1,
       updated_at: "2026-11-10T08:00:00",
+      note: "follow-up",
     }),
     resume({
       id: 12,
@@ -148,27 +153,19 @@ afterEach(() => {
 });
 
 /**
- * jsdom 的 `matchMedia` 桩恒返回 `matches: false`（`src/test/setup.ts`），也就是"宽档"。
- * 窄档要单独打开：只让 `max-width` 查询命中，其它（颜色偏好等）维持 false。
+ * 在给定的**内容盒宽度**下渲染。
+ *
+ * 判据早已不是视口：`ResumeGroupedTable` 量的是自己那块容器（`useElementWidth`），
+ * 所以这里注入的是容器宽，`matchMedia` 桩不再参与列可见性。
+ * 宽度在挂载的首帧就被读进 state，卸下桩之后不再影响后续渲染。
  */
-function stubNarrow(): () => void {
-  const original = window.matchMedia;
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches: query.includes("max-width"),
-      media: query,
-      onchange: null,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      dispatchEvent: () => false,
-    }),
-  });
-  return () => {
-    Object.defineProperty(window, "matchMedia", { configurable: true, value: original });
-  };
+function withWidth<T>(width: number, run: () => T): T {
+  const restore = stubHostWidth(".resume-group-table", width);
+  try {
+    return run();
+  } finally {
+    restore();
+  }
 }
 
 /** 按**顶层**空格切分 `grid-template-columns`（`minmax(0,1fr)` 括号里的空格不算分隔）。 */
@@ -217,16 +214,24 @@ function expectVersionTracksMatchTable(container: HTMLElement): void {
 
 /** 版本行里每一格的语义标记（按 DOM 顺序），用于核对"格子顺序 == 跟踪列顺序"。 */
 function versionCellMarkers(versionRow: HTMLElement): string[] {
-  const names = ["favorite", "leading", "time", "delivery", "actions"];
+  // 第二个值是实际的类名后缀：备注格叫 `resume-version-note-cell`，语义名仍是 note。
+  const names: Array<[string, string]> = [
+    ["favorite", "favorite"],
+    ["leading", "leading"],
+    ["note", "note-cell"],
+    ["time", "time"],
+    ["delivery", "delivery"],
+    ["actions", "actions"],
+  ];
   return [...versionRow.children].map((child) => {
-    const hit = names.find((name) => child.classList.contains(`resume-version-${name}`));
-    return hit ?? "unknown";
+    const hit = names.find(([, suffix]) => child.classList.contains(`resume-version-${suffix}`));
+    return hit?.[0] ?? "unknown";
   });
 }
 
 describe("ResumeGroupedTable 版本行与组行逐列对齐", () => {
-  it("宽档：尾随三列与父表同宽同序，投递占位占住父表投递列", () => {
-    const { container } = renderTable({ expandedKeys: ["job:7"] });
+  it("中等宽度（820）：备注先被收掉，尾随列与父表同宽同序，投递占位占住父表投递列", () => {
+    const { container } = withWidth(820, () => renderTable({ expandedKeys: ["job:7"] }));
 
     expectVersionTracksMatchTable(container);
     const versionRow = container.querySelector<HTMLElement>(".resume-version-row");
@@ -240,17 +245,30 @@ describe("ResumeGroupedTable 版本行与组行逐列对齐", () => {
     ]);
   });
 
-  it("窄档：投递列在父表与版本行一起消失，不留下 0 宽的跟踪列", () => {
-    const restore = stubNarrow();
-    try {
-      const { container } = renderTable({ expandedKeys: ["job:7"] });
+  it("窄宽度（650）：投递列在父表与版本行一起消失，不留下 0 宽的跟踪列", () => {
+    const { container } = withWidth(650, () => renderTable({ expandedKeys: ["job:7"] }));
 
-      // 留一个 0px 的空跟踪列不会"看不见"：它后面的格子会被挤到错误的跟踪列上，
-      // 操作列因此整体左移（真机 940 视口实测 32px 的一部分）。
-      expect(container.querySelector(".resume-version-delivery")).toBeNull();
-      expectVersionTracksMatchTable(container);
-    } finally {
-      restore();
-    }
+    // 留一个 0px 的空跟踪列不会"看不见"：它后面的格子会被挤到错误的跟踪列上，
+    // 操作列因此整体左移（真机 940 视口实测 32px 的一部分）。
+    expect(container.querySelector(".resume-version-delivery")).toBeNull();
+    expectVersionTracksMatchTable(container);
+  });
+
+  it("宽宽度（1400）：备注列在父表与版本行同时出现，格子顺序一致", () => {
+    const { container } = withWidth(1400, () => renderTable({ expandedKeys: ["job:7"] }));
+
+    expectVersionTracksMatchTable(container);
+    const versionRow = container.querySelector<HTMLElement>(".resume-version-row");
+    if (!versionRow) throw new Error("expanded group must render version rows");
+    // 备注格从标题后的内联小字变成独立格（Q9）：顺序是 身份 → 备注 → 时间。
+    expect(versionCellMarkers(versionRow)).toEqual([
+      "favorite",
+      "leading",
+      "note",
+      "time",
+      "delivery",
+      "actions",
+    ]);
+    expect(versionRow.querySelector(".resume-version-note-cell")?.textContent).toBe("follow-up");
   });
 });

@@ -26,9 +26,11 @@ import SettingsProvenanceSection from "./SettingsProvenanceSection";
 import SearchCard from "./SearchCard";
 import BatchOperationCard from "./BatchOperationCard";
 import AssistantRelaxedModeCard from "./AssistantRelaxedModeCard";
-// #4 助手「数据范围」：9 个范围 + 3 个预设，紧跟在权限档位之后（同属"助手能读什么"）。
+// #4 助手「数据范围」：10 个范围 + 3 个预设，紧跟在权限档位之后（同属"助手能读什么"）。
 import AssistantDataScopeCard from "./AssistantDataScopeCard";
 import AssistantLimitCard from "./AssistantLimitCard";
+// #17 / #18 输入区与长回答：紧跟在运行上限之后（同属"助手这一轮怎么跑"）。
+import AssistantComposerCard from "./AssistantComposerCard";
 import AssistantToolsCard from "../assistant/tools/AssistantToolsCard";
 import AssistantMemoryCard from "./AssistantMemoryCard";
 import AgentTaskEventsCard from "./AgentTaskEventsCard";
@@ -38,11 +40,13 @@ import InterviewVoiceSettingsCard from "../interview-voice/InterviewVoiceSetting
 import InterviewCameraSettingsCard from "../interview-voice/InterviewCameraSettingsCard";
 import SkillsCard from "./SkillsCard";
 import AssistantOrbCard from "./AssistantOrbCard";
+import SelectionAssistantCard from "./SelectionAssistantCard";
 import WebFormRelaxedModeCard from "./WebFormRelaxedModeCard";
 import GenerationPreferencesCard from "./GenerationPreferencesCard";
 import LocaleSettingsCard from "./LocaleSettingsCard";
 import ResumeFontCard from "./ResumeFontCard";
 import NavigationSettingsCard from "./NavigationSettingsCard";
+import ResumeCenterDefaultViewCard from "./ResumeCenterDefaultViewCard";
 import ShortcutSettingsCard from "./ShortcutSettingsCard";
 import DatasetsCard from "./DatasetsCard";
 import ArchivedConversationsCard from "./ArchivedConversationsCard";
@@ -55,10 +59,12 @@ import PrivacyCard from "./PrivacyCard";
 import UpdateCard from "./UpdateCard";
 import HelpDiagnosticsCard from "./HelpDiagnosticsCard";
 import NotificationsCard from "./NotificationsCard";
+import ExperimentalFeaturesCard from "./ExperimentalFeaturesCard";
 import ReminderPopupCard from "./ReminderPopupCard";
 import DesktopLaunchAtLoginCard from "./DesktopLaunchAtLoginCard";
 import ConnectionsCard from "./ConnectionsCard";
 import SystemSourcesCard from "./SystemSourcesCard";
+import BrowserDockCard from "./BrowserDockCard";
 import NetworkProxyCard from "./NetworkProxyCard";
 import OcrEngineCard from "./OcrEngineCard";
 
@@ -106,10 +112,12 @@ export function AssistantBehaviorPanel() {
       <SearchCard />
       {/* 助手的数据可见范围开关：放宽模式（默认关，开启前有明确告知）。 */}
       <AssistantRelaxedModeCard />
-      {/* 数据范围（#4）：9 个范围 + 3 个预设——数据出网边界，不是界面过滤。 */}
+      {/* 数据范围（#4）：10 个范围 + 3 个预设——数据出网边界，不是界面过滤。 */}
       <AssistantDataScopeCard />
       {/* 运行上限（需求 #5）：轮次上限与整链时间预算，DB 优先、缺省回默认。 */}
       <AssistantLimitCard />
+      {/* 输入区与长回答（#17 / #18）：生成中再发一条怎么处理、长回答默认展开。 */}
+      <AssistantComposerCard />
       <AssistantToolsCard />
       {/* 求职偏好（T14）：用户亲口设的约束，助手照着做但不当事实。 */}
       <JobPreferenceCard />
@@ -171,6 +179,10 @@ export function ConnectionsPanel() {
       <ConnectionsCard />
       {/* C 组：更新源 / 字体源 / RAG 资产源 / 浏览器端口，可编辑、可恢复默认。 */}
       <SystemSourcesCard />
+      {/* 浏览器窗口贴靠（#22）：紧跟在「系统来源」之后——同一张卡里管着的就是这只
+          专用浏览器的端口，贴靠说的是它开在哪。放在外观组会变成"一个外部进程怎么摆"
+          混在语言 / 字体 / 导航里，用户找它时想的也是"浏览器"。 */}
+      <BrowserDockCard />
       {/* MCP 服务器（#28）已迁入工作台 `/skills?tab=mcp`（#12）：这里不再放第二份，
           否则同一批服务器会有两个管理入口；旧深链在此以替换导航跳过去。 */}
     </>
@@ -189,7 +201,12 @@ export function AppearancePanel() {
       <LocaleSettingsCard />
       <ResumeFontCard />
       <NavigationSettingsCard />
+      {/* 简历中心默认视图（Q2）：只改侧栏入口，其他进入方式不变。 */}
+      <ResumeCenterDefaultViewCard />
       <AssistantOrbCard />
+      {/* 划词辅助（#13A）：划词浮条的总开关、问助手三项与按区域的动作勾选。
+          紧跟在球卡之后——两者都是"界面上多一个浮层"，同一组。 */}
+      <SelectionAssistantCard />
       {/* 桌面版托盘图标（WF-20）：浏览器与旧壳里这张卡自己不渲染。 */}
       {/* 开机自启（WF-08）：值与安装器写的同一条注册表项，读不到时渲染成 disabled。 */}
       <DesktopLaunchAtLoginCard />
@@ -219,6 +236,16 @@ export function NotificationsPanel() {
   return (
     <>
       <NotificationsCard />
+    </>
+  );
+}
+
+/** 实验性功能（Q4-C）：默认关闭的测试入口开关，即时保存。 */
+export function ExperimentalPanel() {
+  useLocale();
+  return (
+    <>
+      <ExperimentalFeaturesCard />
     </>
   );
 }

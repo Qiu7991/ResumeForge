@@ -38,6 +38,7 @@ from .api import (
     datasets,
     drill,
     external_resume_edits,
+    external_resume_quality,
     external_resume_recognize,
     external_resume_suggestions,
     external_resumes,
@@ -97,6 +98,9 @@ from .api import (
 )
 from .api import (
     glossary_routes as glossary_api,
+)
+from .api import (
+    mail as mail_api,
 )
 from .api import (
     outbound as outbound_api,
@@ -165,6 +169,9 @@ ROUTERS = (
     external_resume_edits.router,
     external_resume_recognize.router,
     external_resume_suggestions.router,
+    # Q3：外部简历质量检测（纯文本 ATS 子集，`POST /{id}/ats-check`）。与前几条同前缀、
+    # 路径不重叠；纯本地计算，不走任务地基。
+    external_resume_quality.router,
     resume_writing.router,
     # A1：职业场景（独立前缀，不与 /api/resumes、/api/profile 抢路径）。
     career_scenarios.router,
@@ -235,6 +242,8 @@ ROUTERS = (
     provenance_api.router,
     usage_api.router,
     outbound_api.router,
+    # 求职邮件中心（2026-12）：账户/同步/读取/发送/AI/投投范围。
+    mail_api.router,
     # W17 私有表达资产：独立前缀 /api/resume-phrases（本地操作，不外发）。
     resume_phrases_api.router,
     # W18 离线对象批注：/api/share-packages/{id}/annotations 与 /api/resume-annotations。

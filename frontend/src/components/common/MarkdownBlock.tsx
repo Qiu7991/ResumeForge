@@ -10,17 +10,16 @@
  * 安全边界：输出的是 React 节点，**没有** `dangerouslySetInnerHTML`——`<script>` 之类
  * 会被当成普通文本画出来，`javascript:` 链接被 `safeExternalUrl` 挡成纯文本。
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import type { MouseEventHandler, ReactNode } from "react";
 import type { AssistantSourceNumber } from "../../types";
-import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
-import { copyTextToClipboard } from "../../utils/clipboard";
 import {
   isMarkdownTableDivider,
   parseMarkdownTableRow,
   renderInlineMarkdown,
 } from "../../features/assistant/assistantUtils";
+import CodeBlock from "./CodeBlock";
 
 interface FenceOpen {
   /** 围栏字符：反引号或波浪号（两者不能互相闭合）。 */
@@ -56,64 +55,6 @@ function isFenceClose(line: string, open: FenceOpen): boolean {
   return match[1][0] === open.marker && match[1].length >= open.length;
 }
 
-type CopyState = "idle" | "copied" | "failed";
-const COPY_FEEDBACK_MS = 2000;
-
-/**
- * 代码块：语言标签 + 一键复制 + 等宽正文。
- *
- * 正文**不走** `renderInlineMarkdown`：代码里的 `#` / `**` / `|` / URL 都是原文，
- * 一旦交给行内解析就会变成标题、粗体、表格和链接（这正是加围栏之前的老毛病）。
- */
-function CodeBlock({ code, language }: { code: string; language: string }) {
-  useLocale();
-  const [copyState, setCopyState] = useState<CopyState>("idle");
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  const handleCopy = async () => {
-    // 不裁空白：首行缩进是代码的一部分。
-    const copied = await copyTextToClipboard(code, document, { trim: false });
-    setCopyState(copied ? "copied" : "failed");
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => setCopyState("idle"), COPY_FEEDBACK_MS);
-  };
-
-  const label =
-    copyState === "copied"
-      ? t("assistantUi.codeBlock.copied")
-      : copyState === "failed"
-        ? t("assistantUi.codeBlock.copyFailed")
-        : t("assistantUi.codeBlock.copy");
-
-  return (
-    <div className="assistant-code-block">
-      <div className="assistant-code-block-head">
-        <span className="assistant-code-block-lang">
-          {language || t("assistantUi.codeBlock.plainText")}
-        </span>
-        <button
-          type="button"
-          className={`assistant-code-block-copy assistant-code-block-copy--${copyState}`}
-          onClick={handleCopy}
-          aria-label={t("assistantUi.codeBlock.copy")}
-        >
-          {label}
-        </button>
-      </div>
-      <pre className="assistant-code-block-pre" tabIndex={0}>
-        <code className={language ? `language-${language}` : undefined}>{code}</code>
-      </pre>
-    </div>
-  );
-}
-
 /** 逐行解析成块级节点；每个块都带 key，列表与表格的兄弟节点才不会每次重建 DOM。 */
 function parseMarkdownBlocks(content: string, sourceMap?: AssistantSourceNumber[]): ReactNode[] {
   const lines = content.split(/\r?\n/);
@@ -134,8 +75,18 @@ function parseMarkdownBlocks(content: string, sourceMap?: AssistantSourceNumber[
         codeLines.push(lines[nextIndex]);
         nextIndex += 1;
       }
+      const code = codeLines.join("\n");
+      // 条目 32：模型常用**无语言围栏**包纯文本（"AICapabilityHub Pro · …"这类），
+      // 那不是代码。按普通文本块渲染：保留换行与缩进、长行折行，没有语言标签、复制
+      // 按钮和横向滚动；用户仍可框选复制。真正带语言的围栏照旧走 `CodeBlock`。
       result.push(
-        <CodeBlock key={`code-${index}`} code={codeLines.join("\n")} language={fence.language} />,
+        fence.language.trim() === "" ? (
+          <div key={`plain-${index}`} className="assistant-plain-block">
+            {code}
+          </div>
+        ) : (
+          <CodeBlock key={`code-${index}`} code={code} language={fence.language} />
+        ),
       );
       // 闭围栏那一行也要跳过（`nextIndex` 此时正停在它上面）；未闭合时 `nextIndex`
       // 已到末尾，把 index 推到末尾让循环结束。减一因为 for 循环还会自增一次。

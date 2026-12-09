@@ -5,7 +5,7 @@ import type { TableRowSelection } from "antd/es/table/interface";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { markCandidateJobImported } from "../api/candidateJob";
-import { deleteJob, getJob } from "../api/jobs";
+import { getJob } from "../api/jobs";
 import GenerateResumeModal from "../features/resume/generate/GenerateResumeModal";
 import JobAnalysisModal from "../features/jobs/JobAnalysisModal";
 import JobDetailDrawer from "../features/jobs/JobDetailDrawer";
@@ -35,12 +35,13 @@ import BatchConfigModal from "../features/batch/BatchConfigModal";
 import { useJobBackfill } from "./jobs/useJobBackfill";
 import { useJobQueue } from "./jobs/useJobQueue";
 import { useJobWebForm } from "./jobs/useJobWebForm";
-import { useJobsPageState } from "./jobs/useJobsPageState";
+import { JOB_PAGE_SIZE_OPTIONS, useJobsPageState } from "./jobs/useJobsPageState";
 import { useSelectAllJobs } from "./jobs/useSelectAllJobs";
 import { useJobBatchActions } from "./jobs/useJobBatchActions";
 import { useJobFavorite } from "./jobs/useJobFavorite";
 import { useJobsDeepLinkEffects } from "./jobs/useJobsDeepLinkEffects";
-import { useDeleteUndo } from "../features/trash/useDeleteUndo";
+import { useJobNoteEditor } from "./jobs/useJobNoteEditor";
+import { useRemoveJob } from "./jobs/useRemoveJob";
 import { registerJobCreateHandler } from "../features/shortcuts/runtimeTargets";
 import { t } from "../i18n";
 import { useLocale } from "../i18n/i18nContext";
@@ -154,24 +155,11 @@ export default function JobsPage() {
     selectedJobIds,
   });
 
-  // 软删可撤销：删除不再前置确认，Toast 里给 5 秒「撤销」（见 useDeleteUndo）。
-  const deleteUndo = useDeleteUndo();
-  const removeJob = useCallback(
-    async (id: number) => {
-      try {
-        await deleteUndo.run({ type: "job", ids: [id] }, () => deleteJob(id), {
-          onRestored: () => void reload(),
-        });
-        setSelectedJobIds((current) => current.filter((jobId) => jobId !== id));
-        void reload();
-      } catch (err) {
-        message.error(
-          err instanceof Error ? err.message : t("pagesMisc.jobsPage.error.deleteFailed"),
-        );
-      }
-    },
-    [deleteUndo, message, reload],
-  );
+  // 软删可撤销：删除不再前置确认，Toast 里给 5 秒「撤销」（见 useRemoveJob）。
+  const removeJob = useRemoveJob({ setSelectedJobIds, onReload: () => void reload() });
+
+  // Q9：岗位备注弹窗的状态/保存/Toast 都在 hook 里（页面贴 500 行预算）。
+  const jobNote = useJobNoteEditor({ patchJob });
 
   const toggleFavorite = useJobFavorite({
     favoriteJobId,
@@ -291,7 +279,7 @@ export default function JobsPage() {
   };
 
   return (
-    <div>
+    <div className="jobs-page">
       <JobFilterBar
         keyword={keyword}
         setKeyword={setKeyword}
@@ -376,6 +364,7 @@ export default function JobsPage() {
             });
           }}
           onDelete={(job) => void removeJob(job.id)}
+          onEditNote={jobNote.open}
           onEnterSelecting={enterSelectionMode}
           bulkActions={buildBulkRowActions(bulk.handleBulkAction, busy)}
           sortState={sortState}
@@ -384,6 +373,7 @@ export default function JobsPage() {
             setPage(nextPage);
             setPageSize(nextPageSize);
           }}
+          pageSizeOptions={JOB_PAGE_SIZE_OPTIONS}
         />
       )}
 
@@ -472,6 +462,7 @@ export default function JobsPage() {
       />
       <JobAnalysisModal job={analysisJob} onClose={() => setAnalysisJob(null)} />
       <JobMatchModal job={matchJob} onClose={() => setMatchJob(null)} />
+      {jobNote.modal}
       <JobMatchBatchPanel
         open={matchBatchOpen}
         jobIds={selectedJobIds}

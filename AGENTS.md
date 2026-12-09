@@ -503,6 +503,8 @@ Windows 侧对应的是 `windows-end-to-end`（从干净检出走完整启动链
 | 新增 **base64 原件来源**（业务列） | `user_files._backfill_*` 与 `_lookup_original` 加一支 | 副本丢了补不回来，预览 404、导出永久报缺失 |
 | 包内**新增成员/字段语义** | 升 `BACKUP_FORMAT_*` + 导入侧 fail-closed 校验 | 老版本安静地只恢复数据库，用户以为都回来了 |
 | 后端**新增模型表** | 清单从 `Base.metadata` 推导，但 `backend/tests/fixtures/backup_table_snapshot.json` 的冻结表名要**手工更新** | `test_backup_table_coverage` 会红并点名缺/多的表 |
+| 新增**可下载/可重建的运行产物目录**（如邮件远端附件缓存） | `services/data_backup/coverage.py` 的 `RUNTIME_ONLY` | 每次导出都会把它报进 `uncovered`，成为消不掉的噪音 |
+| 新增**授权凭据类表**（如 `mail_credential`） | 导出侧在 `api_keys._strip_mail_credentials` 里整表剥离（与 `include_api_keys` **无关**：那个开关只表示模型 API Key），恢复后把账户标 `reauth_required` | 备份包里会带上可直接使用的授权码 / OAuth 令牌，属于安全事故 |
 
 三条永久红灯（写错就红，不需要谁记得去查文档）：
 
@@ -628,6 +630,14 @@ README 是这个仓库的门面，也是对用户可见功能的**权威清单**
   `Test-PythonRuntimeGuard.ps1` 同一个 Windows 作业跑）。
 - 桌面离线门禁在 `desktop/` 下跑：`node --test "scripts/test-*.js"`（CI 的 desktop-shell 作业
   紧接着真的打一次 NSIS 包，语法错误会在那里暴露）。
+- **应用内更新的等待窗口有两层守卫，改这块必须两层都绿。** 一层是
+  `desktop/scripts/test-nsis-update-wait-banner.js`：钉住"谁显示、什么时候显示与关闭、
+  文案是什么"（`/S --force-run` 才显示、覆盖等旧进程退出到拉起新应用全程）。它是静态断言，
+  证明不了窗口真的出现。另一层是 `scripts/tests/Test-UpdateWaitBannerSmoke.ps1`（CI 的
+  desktop-shell 作业打完包后跑，复用 electron-builder 那份 NSIS）：用生产宏编译一个只显示
+  窗口的探针，断言窗口可见、`WS_EX_TOPMOST`、尺寸正常，再断言普通 `/S` 不出现窗口。
+  探针没有安装段，不写文件、不碰注册表。Banner 窗口固定 257×74（`/set` 改不了宽度），
+  标题/说明过长会被截断（不会自动换行）——改文案后重新截一张图确认实际渲染。
 
 ## 版本与发布
 

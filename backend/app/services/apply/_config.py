@@ -27,7 +27,8 @@ def get_apply_config(db: Session) -> ApplyConfigIn:
 
 
 def save_apply_config(db: Session, config: ApplyConfigIn) -> ApplyConfigIn:
-    _write_setting(db, APPLY_CONFIG_KEY, config.model_dump())
+    exclude = set() if "browser_port" in config.model_fields_set else {"browser_port"}
+    _write_setting(db, APPLY_CONFIG_KEY, config.model_dump(exclude=exclude))
     return config
 
 

@@ -23,7 +23,7 @@ ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
 # 2.0 基线：纯 CREATE 语句、无存在性判断，结构自检重放时必须跳过它。
 # 与 tests/migration_refs.py 的 BASELINE_REVISION 同值；这里不能从 tests 导入。
 _BASELINE_REVISION = "0001_baseline_v2"
-# 历史二开重编号桥接：2.1.0、2.3.1、2.4.x 时代的二开迁移分别接在 0017、0022、0037 之后。
+# 历史二开重编号桥接：各版本的二开迁移回拨至对应的上游锚点。
 # 仅在本机启动路径（repair_schema=True）按版本号回拨到对应锚点，
 # 让 alembic 顺序执行上游迁移与幂等的二开迁移。备份导入路径（repair_schema=False）不走桥接，
 # 保持 fail-closed 校验。
@@ -34,6 +34,8 @@ _LEGACY_FORK_REVISION_ANCHORS: dict[str, str] = {
     "0024_candidate_job_score": "0022_company_research_run",
     "0038_fork_apply_greeting_plan_aijob": "0037_conversation_group",
     "0039_candidate_job_score": "0037_conversation_group",
+    "0039_fork_apply_greeting_plan_aijob": "0038_chat_message_deleted_at",
+    "0040_candidate_job_score": "0038_chat_message_deleted_at",
 }
 LEGACY_FORK_REVISIONS = frozenset(_LEGACY_FORK_REVISION_ANCHORS)
 _LEGACY_FORK_REVISIONS = LEGACY_FORK_REVISIONS

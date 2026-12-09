@@ -23,43 +23,39 @@ export interface ExternalRowActionDeps {
   onRename: (item: ExternalResumeItem) => void;
   /** #21：行菜单「设置目标岗位」→ 开详情并自动展开岗位弹层。 */
   onOpenJobLink: (item: ExternalResumeItem) => void;
+  /** Q9：行菜单「修改备注」→ 开详情并自动弹出备注编辑。 */
+  onEditNote: (item: ExternalResumeItem) => void;
   enterSelecting: () => void;
 }
 
-/** 主操作：有文字看文本，没文字看原件（没有文字层时"查看文本"必然一片空白）。 */
+/** 主操作（Q4-A）：恒落「原件」页，文案「查看」；「查看文本」留在行菜单里。 */
 export function buildMainAction(
   item: ExternalResumeItem,
   deps: ExternalRowActionDeps,
 ): RowActionItem {
-  return item.has_text
-    ? {
-        key: "text",
-        label: t("resumesPage.external.viewText"),
-        onClick: () => deps.onOpenText(item),
-      }
-    : {
-        key: "preview",
-        label: t("resumesPage.external.preview"),
-        onClick: () => deps.onOpenOriginal(item),
-      };
+  return {
+    key: "preview",
+    label: t("resumesPage.external.open"),
+    onClick: () => deps.onOpenOriginal(item),
+  };
 }
 
 /** 单条动作全集：行尾「⋯」与整行右键共用这一份，两处不会漂。 */
 export function buildRowMenu(item: ExternalResumeItem, deps: ExternalRowActionDeps): RowMenuItem[] {
   return [
     buildMainAction(item, deps),
-    // 另一个查看入口也留在菜单里：想看原件的人不必先用"有没有文字"判断路径。
-    item.has_text
-      ? {
-          key: "preview",
-          label: t("resumesPage.external.preview"),
-          onClick: () => deps.onOpenOriginal(item),
-        }
-      : {
-          key: "text",
-          label: t("resumesPage.external.viewText"),
-          onClick: () => deps.onOpenText(item),
-        },
+    // 「打开原件」只有上面那一条：第二项若仍是"原件"，菜单里就有两个点下去完全一样的入口。
+    // 「查看文本」是**另一条路径**（提取文本），所以只在真有文字时给；没文字时整项不出现
+    // ——菜单项不支持"置灰 + 说明"（`tooltip` 只对平铺的 primary 生效），灰着只会更困惑。
+    ...(item.has_text
+      ? [
+          {
+            key: "text",
+            label: t("resumesPage.external.viewText"),
+            onClick: () => deps.onOpenText(item),
+          },
+        ]
+      : []),
     { key: "check", label: t("resumesPage.external.check"), onClick: () => deps.onOpenCheck(item) },
     // 收藏（T28）：与文件名旁的星标同一个动作。菜单文字能说清这一次点下去会发生什么。
     {
@@ -74,6 +70,12 @@ export function buildRowMenu(item: ExternalResumeItem, deps: ExternalRowActionDe
       key: "rename",
       label: t("resumesPage.external.rename.action"),
       onClick: () => deps.onRename(item),
+    },
+    // 备注（Q9）：放重命名之后——两者都是"改这一行的标记"，但备注不改变文件名。
+    {
+      key: "note",
+      label: t("resumesPage.external.note.edit"),
+      onClick: () => deps.onEditNote(item),
     },
     {
       key: "job",

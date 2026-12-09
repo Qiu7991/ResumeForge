@@ -29,6 +29,7 @@ import research from "./en-US.research";
 import external from "./en-US.external";
 // External resume in-app editing and version history (issue #5).
 import externalEdit from "./en-US.externalEdit";
+import mail from "./en-US.mail";
 import ocrScan from "./en-US.ocrScan";
 import voiceMemo from "./en-US.voiceMemo";
 import responsive from "./en-US.responsive";
@@ -148,6 +149,7 @@ import assistantHooks from "./en-US.assistantHooks";
 import assistantBreadth from "./en-US.assistantBreadth";
 import assistantMemory from "./en-US.assistantMemory";
 import assistantLimits from "./en-US.assistantLimits";
+import assistantTurn from "./en-US.assistantTurn";
 /** Assistant "data scope" card (issue #4): 9 scopes + 3 presets. */
 import assistantScope from "./en-US.assistantScope";
 import contactSeparator from "./en-US.contactSeparator";
@@ -352,6 +354,7 @@ const enUS = {
   ...assistantBreadth,
   ...assistantMemory,
   ...assistantLimits,
+  ...assistantTurn,
   ...assistantScope,
   ...contactSeparator,
   ...skillColumns,
@@ -408,6 +411,8 @@ const enUS = {
   ...interviewKnowledge,
   /** External resume editing and version history (issue #5). */
   ...externalEdit,
+  /** Job mail center (2026-12): list/reader/reply/attachments/AI/assistant scope. */
+  ...mail,
 } as const satisfies Record<keyof ZhCNMessages, string>;
 
 export default enUS;

@@ -13,7 +13,7 @@ const userGuideFlow = {
   "userGuideFlow.resume.step1.title": "Build a Resume",
   "userGuideFlow.resume.step1.heading": "Generate for a Job, or write a general one",
   "userGuideFlow.resume.step1.description":
-    "Enter the Resume flow from a Job, preview it, change just the spot you clicked or rewrite broadly with “Manual editing”, then keep a history record and export. The same center also holds Resumes made elsewhere: open the original or extracted text, read Job-tailored suggestions, recognize text from scanned files into a new version, and clean up old revisions in the history list.",
+    "Enter the Resume flow from a Job, preview it, change just the spot you clicked or rewrite broadly with “Manual editing”, then keep a history record and export. The same center also holds Resumes made elsewhere: opening one lands on the original preview; you can read the extracted text, Job-tailored suggestions, and recognize text from scanned files into a new version. In-place editing and version history for external resumes are experimental, off by default: enable them in the “Experimental features” settings card, and turning them off hides the entries without deleting existing revisions.",
   "userGuideFlow.resume.step1.point1.lead": "Three ways in",
   "userGuideFlow.resume.step1.point1.text":
     "“AI generate” in this page's header is not tied to a Job and produces a general Resume (it takes the sections in the Current Plan, without filtering by direction); “New Resume” is the hand-written entry pre-filled from the Current Plan, and its tabs show only that Plan's sections; AI generation entered from a Job detail filters the Profile by that Job and lets you choose how much polish to apply.",
@@ -145,7 +145,7 @@ const userGuideFlow = {
     "The draft preview stacks multiple pages **as a few A4 sheets** (approximate pagination cut at A4 height) and says roughly how many pages are needed and how much overflows; for real pagination switch to “Exact” — the same PDF the export engine produced.",
   "userGuideFlow.resume.step1.point42.lead": "After saving",
   "userGuideFlow.resume.step1.point42.text":
-    "You can look back at the linked Job, and add a **note** to each Resume to mark its purpose; the list can also filter by **Job** (the address carries `?job_id=`, so a bookmark goes straight there).",
+    "You can look back at the linked Job, and add a **note** to each Resume to mark its purpose — notes now have a column of their own in the list (a folded group shows its latest version's note), and right-click or More actions → Edit note changes it in place; the list can also filter by **Job** (the address carries `?job_id=`, so a bookmark goes straight there).",
   "userGuideFlow.resume.step1.point43.lead": "Delivery archive",
   "userGuideFlow.resume.step1.point43.text":
     "Each delivery record can **download its archive**; “Delivery archive” in the Resume center can also find historical records by title, company and source after the original Resume is deleted. Files are regenerated from the frozen content and parameters, so they may differ slightly — the UI says so and shows a historical fingerprint.",
@@ -242,6 +242,37 @@ const userGuideFlow = {
     "The header's “Interview overview” sums up research, interview reviews, Q&A and follow-ups per company on one printable page; “Quiz yourself” flips through Q&A cards. The detail dialog marks whether the source still exists (Source to add / Source deleted); the “Review queue” reviews entries one by one as Remember it / Needs rewrite / Skip.",
   "userGuideFlow.assistant.step2.actionLabel": "Open the material library",
   // ── Step 1 · Backup and updates (dataBackupSteps.ts) ──
+  // ── Job mail center (2026-12, mailSteps.ts) ──
+  "userGuideFlow.mail.step1.title": "Read and reply to job mail",
+  "userGuideFlow.mail.step1.heading":
+    "Interview invites, assessment deadlines and HR replies all live in your inbox",
+  "userGuideFlow.mail.step1.description":
+    "Connect your mailboxes and read, reply, attach resumes and link jobs on one page; recognition only suggests and never changes your data.",
+  "userGuideFlow.mail.step1.point1.lead": "Connect a mailbox",
+  "userGuideFlow.mail.step1.point1.text":
+    "QQ/163 use app passwords, generic mailboxes fill in IMAP/SMTP, Gmail and Outlook use OAuth. Credentials stay in the OS secure store and survive restart.",
+  "userGuideFlow.mail.step1.point2.lead": "First sync 90 days",
+  "userGuideFlow.mail.step1.point2.text":
+    "First sync pulls the full 90-day inbox plus Sent / Drafts / Archive, then runs incrementally; default interval 5 minutes, manual sync always available.",
+  "userGuideFlow.mail.step1.point3.lead": "State follows the server",
+  "userGuideFlow.mail.step1.point3.text":
+    "State matches the server after sync; remote replies merge into the thread; local mail is removed only after a complete trusted sync, never on error.",
+  "userGuideFlow.mail.step1.point4.lead": "When reply-all appears",
+  "userGuideFlow.mail.step1.point4.text":
+    "Reply-all is hidden when this account is the only recipient and there is no Cc; otherwise it appears with your own address excluded and duplicates removed.",
+  "userGuideFlow.mail.step1.point5.lead": "Mix three attachment sources",
+  "userGuideFlow.mail.step1.point5.text":
+    "Reply and compose can mix an internal resume (real export), an external resume original, or any device file; a failed send keeps the body and attachments.",
+  "userGuideFlow.mail.step1.point6.lead": "Check the evidence",
+  "userGuideFlow.mail.step1.point6.text":
+    "Each mail shows why it was classified; you can include, exclude or relink it. Progress and reminders are written only after you tick and confirm.",
+  "userGuideFlow.mail.step1.point7.lead": "AI drafts only",
+  "userGuideFlow.mail.step1.point7.text":
+    "Reply and compose can generate an editable draft with your own tone, length and instructions, behind the outbound preview; a draft is never sent automatically.",
+  "userGuideFlow.mail.step1.point8.lead": "Assistant mail access is off",
+  "userGuideFlow.mail.step1.point8.text":
+    "Mail access is a permission, off by default; enabled, it starts with job mail and may widen to a thread, accounts or all mail, never changing read state.",
+  "userGuideFlow.mail.step1.actionLabel": "Go to Mail",
   "userGuideFlow.dataBackup.step1.title": "Backup and updates",
   "userGuideFlow.dataBackup.step1.heading": "Take your data with you, or start a new copy",
   "userGuideFlow.dataBackup.step1.description":
@@ -278,7 +309,7 @@ const userGuideFlow = {
     "On a narrow window click **“Open navigation”** to switch pages; “My space” stays in the header. Tab reaches “Skip to main content” first, and Enter takes you straight into the body. Common actions have shortcuts: Ctrl/⌘+K search, Ctrl/⌘+S save, Ctrl/⌘+Z undo, Ctrl/⌘+J toggle the assistant; “Settings → Interaction habits → Shortcuts” changes the keys.",
   "userGuideFlow.dataBackup.step1.point11.lead": "Check for updates",
   "userGuideFlow.dataBackup.step1.point11.text":
-    "The refresh icon in the header checks for updates; Settings → Updates & help downloads in the background and “Retry reading status” re-reads a failed state; Windows uses “Restart and install”, macOS / Linux use the update script, and only the program is replaced — data/ and .env stay. At startup the dialog appears only when a new version exists; “Later” stays quiet for 24 hours and “Skip this version” stops prompting for it.",
+    "The refresh icon in the header checks for updates; Settings → Updates & help downloads in the background and “Retry reading status” re-reads a failed state; Windows uses “Restart and install” and keeps a native waiting window visible until the updated app opens, macOS / Linux use the update script, and only the program is replaced — data/ and .env stay. At startup the dialog appears only when a new version exists; “Later” stays quiet for 24 hours and “Skip this version” stops prompting for it.",
   "userGuideFlow.dataBackup.step1.point12.lead": "Uninstalling",
   "userGuideFlow.dataBackup.step1.point12.text":
     "On Windows double-click uninstall.cmd in the project folder: by default it removes only the environment and caches the launcher created, keeping data/ and .env; use uninstall.cmd -Purge to delete the data too. macOS needs no uninstall script — deleting the project folder is a clean uninstall.",
@@ -310,7 +341,7 @@ const userGuideFlow = {
   "userGuideFlow.modal.quickStart.heading": "Start here",
   "userGuideFlow.modal.quickStart.description":
     "All three roads lead to your first deliverable Resume — take whichever feels natural.",
-  "userGuideFlow.modal.action.viewFullGuide": "View the full guide (8 steps)",
+  "userGuideFlow.modal.action.viewFullGuide": "View the full guide (9 steps)",
   "userGuideFlow.modal.action.loadSample": "Load sample data to explore",
   "userGuideFlow.modal.action.later": "Later",
   "userGuideFlow.modal.action.prev": "Back",

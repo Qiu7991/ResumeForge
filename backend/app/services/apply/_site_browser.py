@@ -9,9 +9,10 @@ from typing import Any, get_args
 
 from sqlalchemy.orm import Session
 
-from ...config import DEFAULT_BROWSER_PORT
+from ...config import apply_browser_port
 from ...schemas.apply import (
     ApplyConfigIn,
+    BrowserDockBounds,
     BrowserState,
     BrowserStatusOut,
     CollectFilterGroupOut,
@@ -34,6 +35,7 @@ from ..browser.browser_manager import (
 from ..browser.cdp_client import CdpError
 from ..browser.cookie_migration import migrate_and_record
 from ..browser.session_cookie_keepalive import SessionCookieKeepalive
+from ..settings_assistant_turn import get_browser_dock_setting
 from ..sites.base import SOURCE_SESSION, SiteAdapter
 from ..sites.registry import get_registry
 from ..ui_locale import get_ui_locale
@@ -186,21 +188,26 @@ _browser_manager: BrowserManager | None = None
 _browser_manager_key: tuple[Any, ...] | None = None
 
 
-def _browser_cache_key(config: ApplyConfigIn) -> tuple[Any, ...]:
-    """浏览器单例的缓存键：端口、浏览器选择、自定义路径任一变化都要重建。
+def _browser_port(config: ApplyConfigIn) -> int:
+    """投递浏览器的实际端口。优先级（高→低）：
 
-    端口优先级是**设置页「外部连接 → 浏览器调试端口」> 网申配置里的 browser_port >
-    config.DEFAULT_BROWSER_PORT**：前者是这台机器的"端口冲突"逃生口，后者是单个数据集
-    的偏好。反过来（数据集优先）会让"端口被占用"这个最常见的场景在切换数据集后复发，
-    所以系统级覆盖放在最前面，界面文案里也如实写明它优先。
+    1. 设置页「外部连接 → 浏览器调试端口」（``system_sources.browser_port`` 的覆盖）——
+       这台机器的"端口冲突"逃生口，放最前面，否则"端口被占用"在切换数据集后会复发；
+    2. 数据集里的 ``ApplyConfig.browser_port`` **显式值**；
+    3. ``config.apply_browser_port()`` 按数据目录派生的值（9000–9299）。
+
+    持久化配置里存在端口字段，就保留该值（包括 Ego Lite 使用的 9333）。
+    配置缺失、损坏或未提供端口字段时才使用派生值。
     """
     from .. import system_sources
 
-    return (
-        system_sources.browser_port(config.browser_port or DEFAULT_BROWSER_PORT),
-        config.browser_choice,
-        config.browser_path.strip(),
-    )
+    configured = config.browser_port if "browser_port" in config.model_fields_set else None
+    return system_sources.browser_port(configured or apply_browser_port())
+
+
+def _browser_cache_key(config: ApplyConfigIn) -> tuple[Any, ...]:
+    """浏览器单例的缓存键：端口、浏览器选择、自定义路径任一变化都要重建。"""
+    return (_browser_port(config), config.browser_choice, config.browser_path.strip())
 
 
 def _build_browser_manager(config: ApplyConfigIn, port: int) -> BrowserManager:
@@ -218,6 +225,8 @@ def _build_browser_manager(config: ApplyConfigIn, port: int) -> BrowserManager:
     set_hooks = getattr(manager, "set_hooks", None)
     if callable(set_hooks):
         set_hooks((SessionCookieKeepalive(), BossKeepalive()))
+    # 排障用：两个后端同时开着时，"面板里是谁的数据"就看这两项（[28]）。替身可能没该属性。
+    logger.info("投递浏览器已就绪 port=%s profile=%s", port, getattr(manager, "profile_dir", ""))
     return manager
 
 
@@ -274,7 +283,9 @@ def browser_status(db: Session) -> BrowserStatusOut:
     return _browser_status_out(manager.status(), db)
 
 
-def start_browser(db: Session, *, open_entry: bool = True) -> BrowserStatusOut:
+def start_browser(
+    db: Session, *, open_entry: bool = True, bounds: BrowserDockBounds | None = None
+) -> BrowserStatusOut:
     """启动投递专用浏览器并返回状态；启动失败转 ApplyConflict。
 
     ``open_entry`` 决定这次启动**要不要打开当前站点的入口页**，两种调用方的需要正好相反：
@@ -284,15 +295,18 @@ def start_browser(db: Session, *, open_entry: bool = True) -> BrowserStatusOut:
       站点入口页没有好处，反而会让"我只想采某个公司的官网"的用户，一点按钮就跳出一个
       他这次根本用不到的招聘网站——他并没有要求访问那个站点。
 
-    **已经开着的时候这个参数不生效**（``manager.start`` 对运行中的实例直接返回状态，不会导航）：
-    这时浏览器里本来就有用户自己的标签页，不该被这次调用动到。
+    ``bounds`` 是简历通主窗口的矩形（#22）：给了且设置里开着贴靠，新窗口就贴到它旁边；
+    没给就仍是固定的 ``120,120``。**已经开着的时候这两个参数都不生效**（``manager.start``
+    对运行中的实例直接返回状态，不会导航）：这时浏览器里本来就有用户自己的标签页。
     """
     with _browser_operation_lock:
         manager = get_browser_manager(db)
         try:
             # 不带入口时传 None，窗口停在 about:blank。
             url = (default_entry_url(db) or None) if open_entry else None
-            status = manager.start(url=url)
+            status = manager.start(
+                url=url, bounds=dict(bounds) if bounds else None, dock=get_browser_dock_setting(db).model_dump()
+            )
         except BrowserError as exc:
             raise ApplyConflict(str(exc)) from exc
         return _browser_status_out(status, db)
