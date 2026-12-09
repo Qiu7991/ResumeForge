@@ -42,14 +42,15 @@ from .greeting_generator import (
     parse_greeting,
 )
 from .job_match_evidence import validate_evidence
+from .profile_prompt import compact_profile_for_prompt
 
 logger = logging.getLogger(__name__)
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent.parent / "prompts"
 
-MAX_MATCH_PROMPT_CHARS = 20_000
+MAX_MATCH_PROMPT_CHARS = 26_000
 _MAX_JOB_TEXT_CHARS = 6_000
-_MAX_PERSONAL_CHARS = 8_000
+_MAX_PERSONAL_CHARS = 12_000
 MAX_MATCH_RESPONSE_CHARS = 120_000
 
 _MARKDOWN_JSON_RE = re.compile(r"\A```(?:json)?\s*(.*?)\s*```\Z", re.IGNORECASE | re.DOTALL)
@@ -126,7 +127,7 @@ def strip_data_urls(text: str) -> str:
 
     ``api/job_match.py`` 构造的 ``profile_text``/``resume_text`` 是 ``json.dumps``
     产物，简历照片以数百 KB 的 base64 data URL 藏在 ``content.photo`` 之类的字段里：
-    在 20k 字符预算的收缩迭代中它会挤掉几乎全部真实简历文本，让带照片简历的匹配
+    在字符预算的收缩迭代中它会挤掉几乎全部真实简历文本，让带照片简历的匹配
     分析必然失败。这里在**字符串层**直接替换占位文本，而不是走 JSON 解析层——
     占位符落在字符串值内部，JSON 结构天然不被破坏；同时兼容文本并非合法 JSON 的
     调用方（无需解析即可剥离，解析失败时的行为差异少一个分支）。
@@ -172,7 +173,9 @@ def build_match_messages(
         "job": job_payload_data,
         # 先剥离 base64 数据再进预算收缩（问题 C）：照片 data URL 占据绝对长度，
         # 不剥离的话收缩后模型看到的几乎全是 base64 片段。
-        "profile": strip_data_urls(profile_text)[:_MAX_PERSONAL_CHARS],
+        "profile": compact_profile_for_prompt(
+            strip_data_urls(profile_text), job_payload_data=job_payload_data
+        )[:_MAX_PERSONAL_CHARS],
         "resume": strip_data_urls(resume_text)[:_MAX_PERSONAL_CHARS],
     }
     user_message = _fit_payload(payload, prefix, suffix, max_chars)

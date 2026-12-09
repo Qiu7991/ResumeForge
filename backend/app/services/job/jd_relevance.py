@@ -413,8 +413,10 @@ def _project_blocks(lines: list[str], start: int, end: int) -> list[list[str]]:
     return blocks
 
 
-def reorder_projects_by_relevance(body: str, job_payload_data: dict[str, Any] | None) -> str:
-    """把 markdown 里「项目经历」条目按与 JD 的相关度重排，并标注第一名。
+def reorder_projects_by_relevance(
+    body: str, job_payload_data: dict[str, Any] | None, *, annotate_top: bool = True
+) -> str:
+    """把 Markdown 的「项目经历」按 JD 相关度重排，可附加招呼语提示。
 
     没有 JD、没有「项目经历」板块、或所有项目得分都为 0 时**原样返回**——
     没有依据时不做无意义的排序（乱排会让每次生成的项目顺序都不一样）。
@@ -457,7 +459,7 @@ def reorder_projects_by_relevance(body: str, job_payload_data: dict[str, Any] | 
     rebuilt: list[str] = []
     for rank, (_score, _order, block) in enumerate(scored):
         block_lines = list(block)
-        if rank == 0:
+        if rank == 0 and annotate_top:
             block_lines.insert(1, "> （与本岗位 JD 最相关，第 3 句应优先举这个项目）")
         rebuilt.extend(block_lines)
 

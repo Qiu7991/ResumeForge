@@ -64,11 +64,11 @@ def expected_salary_k(profile: Any) -> float:
 
 
 def resolve_resume_text(
-    db: Session, *, resume_id: int | None
+    db: Session, *, resume_id: int | None, job_payload_data: dict[str, Any] | None = None
 ) -> tuple[Any, str, str]:
     """取评分要用的简历文本与个人资料。
 
-    返回 ``(profile, profile_text, resume_text)``。
+    返回 ``(profile, personal_text, resume_text)``，两个文本均用于评分提示词。
 
     ``resume_id`` 给定时用它（用于「同一岗位对比不同简历」）；不给时走默认简历。
     这里是候选评分与岗位评分的**唯一**取源路径——两处各取一次必然分叉。
@@ -79,16 +79,20 @@ def resolve_resume_text(
     专属 → 落默认简历」那条分支——这正是备选阶段想要的语义。
     """
     from ..apply import apply_service
-    from ..job.job_match_context import profile_text, resume_prompt_text
+    from ..job.job_match_context import profile_prompt_text, resume_prompt_text
     from ..profile.ai_profile import load_ai_profile
 
     profile = load_ai_profile(db)
     record = apply_service.resolve_resume(db, None, resume_id)
-    if record is None:
-        if resume_id is not None:
-            raise ScoringUnavailable("指定的简历不存在")
-        return profile, profile_text(profile), ""
-    return profile, profile_text(profile), resume_prompt_text(db, record)
+    if record is None and resume_id is not None:
+        raise ScoringUnavailable("指定的简历不存在")
+    personal_text = profile_prompt_text(profile, job_payload_data=job_payload_data)
+    resume_text = (
+        resume_prompt_text(db, record, job_payload_data=job_payload_data, annotate_relevance=False)
+        if record is not None
+        else ""
+    )
+    return profile, personal_text, resume_text
 
 
 def build_prompt_for_texts(
@@ -169,12 +173,15 @@ async def score_texts(
 
     这是备选岗位评分的入口，也是岗位评分入口的底座。返回 ``(score, model_name)``。
     """
-    profile, profile_text, resume_text = resolve_resume_text(db, resume_id=resume_id)
-    if not resume_text.strip() and not profile_text.strip():
+    jd_payload = {"title": title, "company": company, "description": jd}
+    profile, personal_text, resume_text = resolve_resume_text(
+        db, resume_id=resume_id, job_payload_data=jd_payload
+    )
+    if not resume_text.strip() and not personal_text.strip():
         raise ScoringUnavailable("个人资料为空，无法评分")
 
     prompt = build_prompt_for_texts(
-        resume=resume_text or profile_text,
+        resume=resume_text or personal_text,
         title=title,
         company=company,
         city=city,

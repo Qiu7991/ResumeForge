@@ -75,7 +75,7 @@ def test_score_job_persists_and_hits_cache(client, db_session, monkeypatch):
 
     monkeypatch.setattr(
         "app.services.job_hunt.scoring_service.resolve_resume_text",
-        lambda db, resume_id=None: (
+        lambda db, resume_id=None, job_payload_data=None: (
             None,
             "熟悉 Python 与 AIGC 应用开发",
             "AI 应用工程师简历正文",

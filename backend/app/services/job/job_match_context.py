@@ -28,6 +28,7 @@ from ..profile.profile_service import (
     to_profile_out,
 )
 from .job_match_sources import resolve_match_resume
+from .profile_prompt import profile_prompt_text
 
 
 def _is_empty_user_profile(profile: UserProfile) -> bool:
@@ -56,7 +57,7 @@ def profile_is_empty(profile: ProfileOut | UserProfile | ConsumedProfile) -> boo
 
 
 def profile_text(profile: ProfileOut | UserProfile | ConsumedProfile) -> str:
-    """序列化匹配需要的个人资料，排除照片等无关字段（旧协议字段名，提示词不变）。"""
+    """用旧协议 JSON 序列化资料，供证据核对与工作年限计算。"""
     if isinstance(profile, ConsumedProfile):
         profile = project_legacy_profile_from_consumed(profile)
     snapshot = profile if isinstance(profile, ProfileOut) else to_profile_out(profile)
@@ -71,17 +72,16 @@ def resume_prompt_text(
     record: Any,
     *,
     job_payload_data: dict[str, Any] | None = None,
+    annotate_relevance: bool = True,
 ) -> str:
     """把一份简历压成**给模型看的紧凑文本**（标题 + 正文 markdown）。
 
     为什么不用 ``json.dumps(content)``：v2 文档是带 id / layout / placement 的富结构，
-    一份正常简历序列化后能有 3 万字符，而调用方的个人文本预算只有 8000
-    （``job_match._MAX_PERSONAL_CHARS``）——JSON 会把后面几个项目、专业技能、个人总结
-    整段截掉，模型只看到第一个项目，于是每次招呼语都拿它举例。
+    一份正常简历序列化后能有 3 万字符，调用方按预算截断后会丢掉后面的项目和技能。
     markdown 导出同一份简历只有 3–4 千字符，7 个项目全在里面。
 
-    ``job_payload_data`` 非空时，会把「项目经历」按与这份 JD 的相关度重排并标注第一名
-    （见 :mod:`jd_relevance`）；传 None（匹配分析等场景）保持简历原本的顺序。
+    ``job_payload_data`` 非空时，按与 JD 的相关度重排项目。``annotate_relevance``
+    控制是否添加招呼语专用的项目提示。
     """
     from ..resume.document_io import document_for_record, ensure_document_version
     from ..resume.markdown_export import export_markdown
@@ -106,7 +106,9 @@ def resume_prompt_text(
     if job_payload_data:
         from .jd_relevance import reorder_projects_by_relevance
 
-        body = reorder_projects_by_relevance(body, job_payload_data)
+        body = reorder_projects_by_relevance(
+            body, job_payload_data, annotate_top=annotate_relevance
+        )
     title = str(getattr(record, "title", "") or "").strip()
     job_title = str(getattr(record, "job_title", "") or "").strip()
     header = f"# {title}" if title else ""
@@ -143,6 +145,7 @@ __all__ = [
     "job_resume_text",
     "match_source_texts",
     "profile_is_empty",
+    "profile_prompt_text",
     "profile_text",
     "resume_prompt_text",
 ]
