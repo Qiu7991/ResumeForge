@@ -4,16 +4,44 @@ const enUSMcp = {
   "mcp.title": "External MCP servers",
   "mcp.local.title": "Local MCP service for AI clients",
   "mcp.local.hint":
-    "Loopback only (127.0.0.1). Read jobs, resumes, profile data, application history, and synced mail from the current dataset. Your AI client may send tool results to its model provider.",
+    "Loopback only (127.0.0.1). Reads jobs, resumes, profiles, applications and synced mail in this dataset. AI clients may send results to their model provider.",
   "mcp.local.enable": "Enable local MCP service",
+  "mcp.local.copySetupPrompt": "Copy AI setup prompt",
   "mcp.local.copyHttp": "Copy Streamable HTTP config",
   "mcp.local.copyStdio": "Copy stdio config",
+  "mcp.local.setupIntro":
+    "I have enabled JobForge’s read-only MCP service on this machine at {endpoint}. It is accessible only over local loopback.",
+  "mcp.local.setupFindConfig":
+    "Find the MCP configuration file your client uses. For Antigravity, the global path is ~/.gemini/config/mcp_config.json.",
+  "mcp.local.setupMerge":
+    "Merge the jobforge entry below into mcpServers. Preserve all existing MCP servers and other settings.",
+  "mcp.local.setupClientFormat":
+    "Use your client’s native configuration format. If it requires serverUrl, rename the url field to serverUrl.",
+  "mcp.local.setupStdio": "If your client only supports stdio, use this configuration instead:",
+  "mcp.local.setupVerify":
+    "Once connected, confirm that {count} read-only tools are available for jobs, candidate jobs, profiles, resumes, applications, interviews and job-search mail.",
+  "mcp.local.setupWait":
+    "Then wait for my instructions on job-search analysis or resume revisions.",
+  "mcp.local.guide": "Setup guide and example prompts",
+  "mcp.local.guideEnable": "Turn on “Enable local MCP service” and keep JobForge running.",
+  "mcp.local.guideConfigure":
+    "Click “Copy AI setup prompt” and send it to Antigravity or another local AI client. Or copy a config and merge it into mcpServers.",
+  "mcp.local.guideAsk":
+    "Refresh your client’s MCP connection or start a new chat to ask questions in natural language.",
+  "mcp.local.copyExample": "Copy",
+  "mcp.local.promptMatch":
+    "Compare my profile with my saved jobs. Rank the jobs by fit and explain the evidence, the main gaps, and what I should address first.",
+  "mcp.local.promptResume":
+    "Compare the target job description with my current resume. Identify what to revise, suggest wording I can use, and flag any facts I need to supply.",
+  "mcp.local.promptFollowUp":
+    "Summarize my recent applications and synced job-search mail. Prioritize follow-ups and include the role, current status, next action, and any known deadline.",
   "mcp.local.tools": "Read-only tools ({count})",
   "mcp.local.loadFailed": "Could not load local MCP settings.",
   "mcp.local.savedFailed": "Could not save local MCP settings.",
   "mcp.local.retry": "Retry",
   "mcp.local.copied": "Configuration copied.",
-  "mcp.local.copyFailed": "Could not copy the configuration.",
+  "mcp.local.promptCopied": "Prompt copied.",
+  "mcp.local.copyFailed": "Could not copy. Check clipboard permissions and try again.",
   "mcp.hint":
     "Enabling a server means you trust it: its tool results reach the assistant as reference material, and a remote server can see the resume content you ask about.",
   "mcp.empty.body": "Add a server, test the connection, then pick the tools the assistant may use.",

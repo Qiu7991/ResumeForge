@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState } from "react";
-import { Alert, Button, Card, Flex, Spin, Switch, Tag, Typography } from "antd";
+import { useEffect, useId, useState } from "react";
+import { Alert, Button, Card, Collapse, Flex, Spin, Switch, Tag, Typography } from "antd";
 import {
   getLocalMcpStatus,
   setLocalMcpEnabled,
@@ -10,13 +10,24 @@ import { tMcp as t } from "../mcpMessages";
 import { useLocale } from "../../../i18n/i18nContext";
 import { copyTextToClipboard } from "../../../utils/clipboard";
 
+const examplePromptKeys = [
+  "mcp.local.promptMatch",
+  "mcp.local.promptResume",
+  "mcp.local.promptFollowUp",
+] as const;
+
+function formatConfig(config: { url: string } | LocalMcpStatus["stdio"]) {
+  return JSON.stringify({ mcpServers: { jobforge: config } }, null, 2);
+}
+
 export default function LocalMcpServerCard() {
   useLocale();
+  const exampleId = useId();
   const [status, setStatus] = useState<LocalMcpStatus>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<"savedFailed" | "copied" | "copyFailed">();
+  const [notice, setNotice] = useState<"savedFailed" | "copied" | "promptCopied" | "copyFailed">();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -45,11 +56,25 @@ export default function LocalMcpServerCard() {
   }
 
   const endpoint = new URL("/mcp", window.location.origin).href;
-  async function copy(config: object) {
-    const copied = await copyTextToClipboard(
-      JSON.stringify({ mcpServers: { jobforge: config } }, null, 2),
-    );
-    setNotice(copied ? "copied" : "copyFailed");
+  const httpConfig = formatConfig({ url: endpoint });
+  async function copy(text: string, success: "copied" | "promptCopied") {
+    const copied = await copyTextToClipboard(text);
+    setNotice(copied ? success : "copyFailed");
+  }
+
+  function copySetupPrompt({ tool_count: count, stdio }: LocalMcpStatus) {
+    const prompt = [
+      t("mcp.local.setupIntro", { endpoint }),
+      t("mcp.local.setupFindConfig"),
+      t("mcp.local.setupClientFormat"),
+      t("mcp.local.setupMerge"),
+      `\`\`\`json\n${httpConfig}\n\`\`\``,
+      t("mcp.local.setupStdio"),
+      `\`\`\`json\n${formatConfig(stdio)}\n\`\`\``,
+      t("mcp.local.setupVerify", { count }),
+      t("mcp.local.setupWait"),
+    ].join("\n\n");
+    return copy(prompt, "promptCopied");
   }
 
   return (
@@ -88,11 +113,51 @@ export default function LocalMcpServerCard() {
             </Flex>
             <Typography.Text code>{endpoint}</Typography.Text>
             <Flex gap="small" wrap>
-              <Button onClick={() => void copy({ serverUrl: endpoint })}>
+              <Button type="primary" onClick={() => void copySetupPrompt(status)}>
+                {t("mcp.local.copySetupPrompt")}
+              </Button>
+              <Button onClick={() => void copy(httpConfig, "copied")}>
                 {t("mcp.local.copyHttp")}
               </Button>
-              <Button onClick={() => void copy(status.stdio)}>{t("mcp.local.copyStdio")}</Button>
+              <Button onClick={() => void copy(formatConfig(status.stdio), "copied")}>
+                {t("mcp.local.copyStdio")}
+              </Button>
             </Flex>
+            <Collapse
+              size="small"
+              items={[
+                {
+                  key: "guide",
+                  label: t("mcp.local.guide"),
+                  children: (
+                    <Flex vertical gap="middle">
+                      <ol style={{ marginBlock: 0, paddingInlineStart: 24 }}>
+                        <li>{t("mcp.local.guideEnable")}</li>
+                        <li>{t("mcp.local.guideConfigure")}</li>
+                        <li>{t("mcp.local.guideAsk")}</li>
+                      </ol>
+                      {examplePromptKeys.map((key) => {
+                        const prompt = t(key);
+                        const promptId = `${exampleId}-${key}`;
+                        return (
+                          <Flex key={key} gap="small" align="baseline" wrap>
+                            <Typography.Text id={promptId}>{prompt}</Typography.Text>
+                            <Button
+                              size="small"
+                              autoInsertSpace={false}
+                              aria-describedby={promptId}
+                              onClick={() => void copy(prompt, "promptCopied")}
+                            >
+                              {t("mcp.local.copyExample")}
+                            </Button>
+                          </Flex>
+                        );
+                      })}
+                    </Flex>
+                  ),
+                },
+              ]}
+            />
             <Typography.Text strong>
               {t("mcp.local.tools", { count: status.tool_count })}
             </Typography.Text>
@@ -105,7 +170,7 @@ export default function LocalMcpServerCard() {
         )}
         {notice && (
           <Alert
-            type={notice === "copied" ? "success" : "error"}
+            type={notice === "copied" || notice === "promptCopied" ? "success" : "error"}
             title={t(`mcp.local.${notice}`)}
           />
         )}

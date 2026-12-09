@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getSnapshot, selectLocale } from "../../../i18n/localeStore";
 import { tMcp as tr } from "../mcpMessages";
 import LocalMcpServerCard from "./LocalMcpServerCard";
 
@@ -29,6 +30,7 @@ const status = {
     ],
   },
 };
+const initialLocale = getSnapshot().locale;
 
 beforeEach(() => {
   getStatus.mockResolvedValue(status);
@@ -38,6 +40,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  selectLocale(initialLocale);
   vi.resetAllMocks();
 });
 
@@ -61,12 +64,72 @@ describe("Local MCP service", () => {
     fireEvent.click(button);
     await screen.findByText(tr("mcp.local.copied"));
     expect(JSON.parse(copyText.mock.calls[0][0])).toEqual({
-      mcpServers: { jobforge: { serverUrl: new URL("/mcp", window.location.origin).href } },
+      mcpServers: { jobforge: { url: new URL("/mcp", window.location.origin).href } },
     });
     fireEvent.click(screen.getByRole("button", { name: tr("mcp.local.copyStdio") }));
     expect(JSON.parse(copyText.mock.calls[1][0])).toEqual({
       mcpServers: { jobforge: status.stdio },
     });
+  });
+
+  it.each(["zh-CN", "en-US"] as const)(
+    "copies a localized setup prompt with the current configs and tool count in %s",
+    async (locale) => {
+      selectLocale(locale);
+      render(<LocalMcpServerCard />);
+      fireEvent.click(await screen.findByRole("button", { name: tr("mcp.local.copySetupPrompt") }));
+
+      await screen.findByText(tr("mcp.local.promptCopied"));
+      expect(screen.queryByText(tr("mcp.local.copied"))).toBeNull();
+      const prompt: string = copyText.mock.calls[0][0];
+      const endpoint = new URL("/mcp", window.location.origin).href;
+      expect(prompt.split("\n\n")[0]).toContain(endpoint);
+      expect(prompt).toContain(` ${status.tool_count} `);
+      expect(prompt).toContain("~/.gemini/config/mcp_config.json");
+      expect(/\p{Script=Han}/u.test(prompt)).toBe(locale === "zh-CN");
+      const configs = Array.from(prompt.matchAll(/```json\n([\s\S]+?)\n```/g), ([, json]) =>
+        JSON.parse(json),
+      );
+      expect(configs).toEqual([
+        { mcpServers: { jobforge: { url: endpoint } } },
+        { mcpServers: { jobforge: status.stdio } },
+      ]);
+    },
+  );
+
+  it("keeps the guide collapsed by default and copies each example separately", async () => {
+    render(<LocalMcpServerCard />);
+    const guide = await screen.findByRole("button", { name: tr("mcp.local.guide") });
+    const copyLabel = tr("mcp.local.copyExample");
+    expect(guide).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: copyLabel })).not.toBeInTheDocument();
+
+    fireEvent.click(guide);
+    expect(guide).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByRole("listitem").map((step) => step.textContent)).toEqual([
+      tr("mcp.local.guideEnable"),
+      tr("mcp.local.guideConfigure"),
+      tr("mcp.local.guideAsk"),
+    ]);
+    const prompts = [
+      tr("mcp.local.promptMatch"),
+      tr("mcp.local.promptResume"),
+      tr("mcp.local.promptFollowUp"),
+    ];
+    expect(screen.getAllByRole("button", { name: copyLabel })).toHaveLength(prompts.length);
+    for (const description of prompts) {
+      fireEvent.click(screen.getByRole("button", { name: copyLabel, description }));
+    }
+    await screen.findByText(tr("mcp.local.promptCopied"));
+    expect(copyText.mock.calls).toEqual(prompts.map((prompt) => [prompt]));
+  });
+
+  it("shows an error when copying a prompt fails", async () => {
+    copyText.mockResolvedValueOnce(false);
+    render(<LocalMcpServerCard />);
+    fireEvent.click(await screen.findByRole("button", { name: tr("mcp.local.copySetupPrompt") }));
+    await screen.findByText(tr("mcp.local.copyFailed"));
+    expect(screen.queryByText(tr("mcp.local.promptCopied"))).not.toBeInTheDocument();
   });
 
   it("retries a failed load and preserves the switch when saving fails", async () => {

@@ -6,14 +6,39 @@ const zhCNMcp = {
   "mcp.local.hint":
     "仅限本机回环（127.0.0.1），只读当前数据集中的岗位、简历、个人资料、求职记录和已同步邮件。外部 AI 客户端可能将工具结果发送给其模型服务。",
   "mcp.local.enable": "启用本机 MCP 服务",
+  "mcp.local.copySetupPrompt": "复制 AI 自接入提示词",
   "mcp.local.copyHttp": "复制 Streamable HTTP 配置",
   "mcp.local.copyStdio": "复制 stdio 配置",
+  "mcp.local.setupIntro":
+    "我已在本机开启求职通（JobForge）的只读 MCP 服务，地址为 {endpoint}，仅限回环访问。",
+  "mcp.local.setupFindConfig":
+    "请找到当前客户端使用的 MCP 配置文件，例如 Antigravity 的 ~/.gemini/config/mcp_config.json。",
+  "mcp.local.setupMerge": "把下方的 jobforge 节点合并到 mcpServers，保留已有 MCP 服务器和设置。",
+  "mcp.local.setupClientFormat":
+    "请使用客户端要求的格式。若它要求 serverUrl，请将 url 改为 serverUrl。",
+  "mcp.local.setupStdio": "如果客户端仅支持 stdio，请改用以下配置：",
+  "mcp.local.setupVerify":
+    "连接后请确认识别到 {count} 个只读工具，覆盖岗位、备选岗位、个人画像、简历、投递记录、面经和求职邮件。",
+  "mcp.local.setupWait": "然后等待我发出求职分析或简历修改指令。",
+  "mcp.local.guide": "接入说明与常用提示词",
+  "mcp.local.guideEnable": "开启「启用本机 MCP 服务」开关，并保持求职通运行。",
+  "mcp.local.guideConfigure":
+    "点击「复制 AI 自接入提示词」，发给反重力（Antigravity）或其他本机 AI 客户端。也可复制配置，手动合并到 mcpServers。",
+  "mcp.local.guideAsk": "刷新客户端的 MCP 连接或新开对话，就可以用自然语言提问。",
+  "mcp.local.copyExample": "复制",
+  "mcp.local.promptMatch":
+    "请结合我的个人画像和收藏的岗位，按匹配程度排序，说明每个岗位的匹配依据、主要差距和优先补齐项。",
+  "mcp.local.promptResume":
+    "请对照目标岗位描述（JD）和我的当前简历，指出最值得改写的内容，给出可直接参考的措辞，并标出需要我补充的事实。",
+  "mcp.local.promptFollowUp":
+    "请汇总我近期的投递记录和已同步的求职邮件，按优先级列出待跟进岗位、当前状态、下一步行动和已知截止时间。",
   "mcp.local.tools": "只读工具（{count}）",
   "mcp.local.loadFailed": "无法读取本机 MCP 设置。",
   "mcp.local.savedFailed": "无法保存本机 MCP 设置。",
   "mcp.local.retry": "重试",
   "mcp.local.copied": "已复制接入配置。",
-  "mcp.local.copyFailed": "无法复制接入配置。",
+  "mcp.local.promptCopied": "已复制提示词。",
+  "mcp.local.copyFailed": "复制失败，请检查剪贴板权限后重试。",
   "mcp.hint":
     "启用一台服务器即代表你信任它：它的工具结果会作为资料进入助手，远程服务器也能看到你让它处理的简历内容。",
   "mcp.empty.body": "添加服务器并测试连接后，再勾选允许下发给助手的工具。",
