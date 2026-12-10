@@ -14,6 +14,7 @@ import {
 import ErrorState from "../../components/common/ErrorState";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
+import { useJobFolderDrop } from "./useJobFolderDrop";
 import "./jobFolderBar.css";
 
 interface Props {
@@ -42,6 +43,7 @@ export default function JobFolderBar({
   const [editing, setEditing] = useState<JobFolder | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const folders = data?.items ?? [];
+  const dropProps = useJobFolderDrop(!!disabled || busy || loading);
 
   const apply = async (write: () => Promise<JobFolders>, deletedId?: number) => {
     setBusy(true);
@@ -81,6 +83,7 @@ export default function JobFolderBar({
 
   const filter = (label: string, count?: number, id?: number) => (
     <Button
+      {...(id !== undefined && dropProps(id === 0 ? null : id))}
       size="small"
       shape="round"
       title={label}

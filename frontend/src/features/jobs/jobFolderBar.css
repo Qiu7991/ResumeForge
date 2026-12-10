@@ -24,3 +24,10 @@
 .job-folder-count {
   font-variant-numeric: tabular-nums;
 }
+
+.job-folder-bar .job-folder-drop-target {
+  outline: 2px dashed var(--rf-brand);
+  outline-offset: 1px;
+  color: var(--rf-brand);
+  background: var(--rf-brand-tint);
+}

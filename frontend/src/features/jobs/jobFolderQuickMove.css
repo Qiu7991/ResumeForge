@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.job-folder-quick-move {
+  box-sizing: border-box;
+  width: min(18rem, calc(100vw - 16px));
+  padding: 8px;
+}
+
+.job-folder-quick-title {
+  margin: 0 0 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--rf-text-body);
+}
+
+.job-folder-quick-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  max-height: min(7rem, 24vh);
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.job-folder-quick-list button {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.job-folder-quick-move .job-folder-quick-current:disabled {
+  color: var(--rf-brand);
+  background: var(--rf-brand-tint);
+  border-color: var(--rf-brand);
+}

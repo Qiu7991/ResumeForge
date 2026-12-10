@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { App } from "antd";
+import { App, ConfigProvider } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { JOB_FOLDER_DRAG_TYPE } from "../features/jobs/jobFolderDrag";
 import { t, type MessageKey } from "../i18n";
 import type { Job } from "../types";
 import JobsPage from "./JobsPage";
@@ -48,6 +49,8 @@ const CANDIDATE = {
 };
 const FOLDER_ID = 7;
 const FOLDER_NAME = "Research";
+const SECOND_ROLE = { ...ROLE, id: 2, title: "Second example role" };
+const THIRD_ROLE = { ...ROLE, id: 3, title: "Third example role" };
 const calls = vi.fn<(route: string, payload?: unknown) => void>();
 let jobs: Job[];
 let totalOverride: number | undefined;
@@ -107,16 +110,17 @@ beforeEach(() => {
     if (pathname === "/api/jobs/1/position") {
       return json(matches.length ? { position: 1, page: 1, total: matches.length } : null);
     }
-    if (pathname === "/api/jobs/1" && method === "PUT") {
-      jobs = jobs.map((job) => (job.id === 1 ? withFolder(job, payload.folder_id) : job));
-      return json(jobs[0]);
+    if (/^\/api\/jobs\/\d+$/.test(pathname) && method === "PUT") {
+      const id = Number(pathname.slice("/api/jobs/".length));
+      jobs = jobs.map((job) => (job.id === id ? withFolder(job, payload.folder_id) : job));
+      return json(jobs.find((job) => job.id === id));
     }
     if (pathname === "/api/jobs/1") return json(jobs[0]);
     if (pathname === "/api/jobs/batch-folder") {
       jobs = jobs.map((job) =>
         payload.job_ids.includes(job.id) ? withFolder(job, payload.folder_id) : job,
       );
-      return json({ updated: 1 });
+      return json({ updated: payload.job_ids.length });
     }
     if (pathname === "/api/candidate-jobs/page") return json({ items: [CANDIDATE], total: 1 });
     if (pathname === "/api/candidate-jobs/42") return json(CANDIDATE);
@@ -140,29 +144,57 @@ function LocationProbe() {
 function openPage(query = "") {
   return render(
     <MemoryRouter initialEntries={[`/jobs${query}`]}>
-      <App>
-        <JobsPage />
-        <LocationProbe />
-      </App>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App>
+          <JobsPage />
+          <LocationProbe />
+        </App>
+      </ConfigProvider>
     </MemoryRouter>,
   );
 }
 
-async function row() {
-  await screen.findByRole("button", { name: ROLE.title });
-  return screen.getAllByRole("row").find((element) => element.dataset.rowKey === "1")!;
+async function row(job = ROLE) {
+  return (await screen.findByRole("button", { name: job.title })).closest("tr")!;
 }
 
-async function selectRow() {
+async function enterSelection() {
   fireEvent.contextMenu(await row());
   fireEvent.click(
     await screen.findByRole("menuitem", { name: new RegExp(t("common.action.batchSelect")) }),
   );
-  fireEvent.click(within(await row()).getByRole("checkbox"));
+}
+
+async function selectRow(job = ROLE) {
+  fireEvent.click(within(await row(job)).getByRole("checkbox"));
+}
+
+async function openQuickMenu(job = ROLE) {
+  fireEvent.contextMenu(await row(job));
+  return screen.findByRole("group", { name: t("jobFolders.quickMove") });
+}
+
+function dragData() {
+  const data = new Map<string, string>();
+  return {
+    dataTransfer: {
+      get types() {
+        return [...data.keys()];
+      },
+      getData: vi.fn((type: string) => data.get(type) ?? ""),
+      setData: vi.fn((type: string, value: string) => data.set(type, value)),
+    },
+  };
 }
 
 function folderPill() {
   return screen.getByRole("button", { name: /^Research.*\(/ });
+}
+
+function uncategorizedPill() {
+  return within(screen.getByRole("group", { name: t("jobFolders.label") })).getByRole("button", {
+    name: new RegExp(t("jobFolders.uncategorized")),
+  });
 }
 
 async function chooseFolder(label: MessageKey, name: string) {
@@ -175,18 +207,12 @@ async function chooseFolder(label: MessageKey, name: string) {
   );
 }
 
-async function chooseRowDestination(name: string, rightClick: boolean) {
-  const element = await row();
-  if (rightClick) fireEvent.contextMenu(element);
-  else fireEvent.click(within(element).getByRole("button", { name: t("common.rowActions.more") }));
-  const label = await screen.findByText((text, node) => {
-    const popup = node?.closest(".ant-dropdown");
-    return (
-      text === t("jobFolders.move") &&
-      !!popup &&
-      popup.classList.contains("rf-jobs-row-menu") === rightClick
-    );
-  });
+async function chooseRowDestination(name: string) {
+  fireEvent.click(within(await row()).getByRole("button", { name: t("common.rowActions.more") }));
+  const label = await screen.findByText(
+    (text, node) =>
+      text === t("jobFolders.move") && !!node?.closest(".ant-dropdown:not(.rf-jobs-row-menu)"),
+  );
   fireEvent.mouseEnter(label.closest(".ant-dropdown-menu-submenu-title") ?? label);
   const option = await waitFor(() => {
     const destination = screen
@@ -210,6 +236,7 @@ it("resets the page and selection when switching folders and filters cross-page 
   jobs = [withFolder(ROLE, FOLDER_ID)];
   totalOverride = 24;
   openPage("?page=2&view=keep");
+  await enterSelection();
   await selectRow();
   expect(
     await screen.findByText(t("jobsPage.toolbar.selectedCount", { count: 1 })),
@@ -235,7 +262,7 @@ it("resets the page and selection when switching folders and filters cross-page 
       expect.objectContaining({ folder_id: "7" }),
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: new RegExp(t("jobFolders.uncategorized")) }));
+  fireEvent.click(uncategorizedPill());
   await waitFor(() =>
     expect(calls).toHaveBeenCalledWith(
       "GET /api/jobs",
@@ -265,21 +292,33 @@ it("uses the initial folder in the position request, then falls back to All afte
   expect(await row()).toBeInTheDocument();
 });
 
-it("moves from both row menus and retains the keyed table row", async () => {
+it("keeps the overflow submenu and moves from the top of the context menu in one click", async () => {
   openPage();
   const before = await row();
-  await chooseRowDestination(FOLDER_NAME, false);
+  await chooseRowDestination(FOLDER_NAME);
   await waitFor(() => expect(folderPill()).toHaveTextContent("(1)"));
   expect(calls).toHaveBeenCalledWith("PUT /api/jobs/1", { folder_id: FOLDER_ID });
   expect(await row()).toBe(before);
-  await chooseRowDestination(t("jobFolders.uncategorized"), true);
+  const quick = await openQuickMenu();
+  const popup = quick.closest(".rf-jobs-row-menu")!;
+  const standardMenu = within(popup as HTMLElement).getByRole("menu");
+  expect(
+    quick.compareDocumentPosition(standardMenu) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(standardMenu).queryByText(t("jobFolders.move"))).toBeNull();
+  const current = within(quick).getByRole("button", { name: FOLDER_NAME });
+  expect(current).toBeDisabled();
+  expect(current).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(within(quick).getByRole("button", { name: t("jobFolders.uncategorized") }));
   await waitFor(() => expect(folderPill()).toHaveTextContent("(0)"));
+  expect(screen.queryByRole("group", { name: t("jobFolders.quickMove") })).toBeNull();
   expect(calls).toHaveBeenCalledWith("PUT /api/jobs/1", { folder_id: null });
   expect(await row()).toBe(before);
 });
 
 it("moves a batch through the dedicated endpoint and clears selection", async () => {
   openPage();
+  await enterSelection();
   await selectRow();
   fireEvent.click(screen.getByRole("button", { name: t("jobFolders.move") }));
   fireEvent.click(await screen.findByRole("menuitem", { name: FOLDER_NAME }));
@@ -293,6 +332,80 @@ it("moves a batch through the dedicated endpoint and clears selection", async ()
     await screen.findByText(t("jobsPage.toolbar.selectedCount", { count: 0 })),
   ).toBeInTheDocument();
   await waitFor(() => expect(folderPill()).toHaveTextContent("(1)"));
+});
+
+it("quick moves all checked jobs from an unchecked row in selection mode", async () => {
+  jobs = [ROLE, SECOND_ROLE, THIRD_ROLE];
+  openPage();
+  await enterSelection();
+  const empty = await openQuickMenu();
+  expect(within(empty).getByRole("button", { name: FOLDER_NAME })).toBeDisabled();
+  fireEvent.keyDown(window, { key: "Escape" });
+  await selectRow();
+  await selectRow(SECOND_ROLE);
+  const quick = await openQuickMenu(THIRD_ROLE);
+  fireEvent.click(within(quick).getByRole("button", { name: FOLDER_NAME }));
+  expect(calls).toHaveBeenCalledWith("POST /api/jobs/batch-folder", {
+    job_ids: [1, 2],
+    folder_id: FOLDER_ID,
+  });
+  await waitFor(() => expect(folderPill()).toHaveTextContent("(2)"));
+  expect(screen.queryByRole("group", { name: t("jobFolders.quickMove") })).toBeNull();
+});
+
+it("highlights a valid folder during drag and ignores both All and the source folder", async () => {
+  openPage();
+  const source = await row();
+  const events = dragData();
+  expect(source).toHaveAttribute("draggable", "true");
+  fireEvent.dragStart(source, events);
+  expect(events.dataTransfer.setData).toHaveBeenCalledWith(JOB_FOLDER_DRAG_TYPE, "[1]");
+  const bar = screen.getByRole("group", { name: t("jobFolders.label") });
+  const all = within(bar).getByRole("button", { name: new RegExp(`^${t("jobFolders.all")}`) });
+  const uncategorized = uncategorizedPill();
+  expect(fireEvent.dragOver(all, events)).toBe(true);
+  fireEvent.drop(all, events);
+  expect(fireEvent.dragOver(uncategorized, events)).toBe(true);
+  expect(uncategorized).not.toHaveClass("job-folder-drop-target");
+  expect(calls).not.toHaveBeenCalledWith("PUT /api/jobs/1", expect.anything());
+  const destination = folderPill();
+  expect(fireEvent.dragEnter(destination, events)).toBe(false);
+  expect(destination).toHaveClass("job-folder-drop-target");
+  expect(events.dataTransfer.getData).not.toHaveBeenCalled();
+  fireEvent.dragLeave(destination, events);
+  expect(destination).not.toHaveClass("job-folder-drop-target");
+  fireEvent.dragOver(destination, events);
+  expect(destination).toHaveClass("job-folder-drop-target");
+  fireEvent.drop(destination, events);
+  expect(destination).not.toHaveClass("job-folder-drop-target");
+  expect(calls).toHaveBeenCalledWith("PUT /api/jobs/1", { folder_id: FOLDER_ID });
+  await waitFor(() => expect(folderPill()).toHaveTextContent("(1)"));
+});
+
+it("drags one unchecked row or all checked rows in selection mode", async () => {
+  jobs = [ROLE, SECOND_ROLE, THIRD_ROLE].map((job) => withFolder(job, FOLDER_ID));
+  openPage();
+  await enterSelection();
+  await selectRow();
+  await selectRow(SECOND_ROLE);
+  const uncategorized = uncategorizedPill();
+  const dragToUncategorized = (source: HTMLElement) => {
+    const events = dragData();
+    fireEvent.dragStart(source, events);
+    fireEvent.dragOver(uncategorized, events);
+    expect(uncategorized).toHaveClass("job-folder-drop-target");
+    fireEvent.drop(uncategorized, events);
+    expect(uncategorized).not.toHaveClass("job-folder-drop-target");
+  };
+  dragToUncategorized(await row(THIRD_ROLE));
+  expect(calls).toHaveBeenCalledWith("PUT /api/jobs/3", { folder_id: null });
+  await waitFor(() => expect(uncategorized).toBeEnabled());
+  dragToUncategorized(await row());
+  expect(calls).toHaveBeenCalledWith("POST /api/jobs/batch-folder", {
+    job_ids: [1, 2],
+    folder_id: null,
+  });
+  await waitFor(() => expect(uncategorized).toHaveTextContent("(3)"));
 });
 
 it("keeps detail open and changes the folder immediately", async () => {

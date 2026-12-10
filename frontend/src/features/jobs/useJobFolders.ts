@@ -5,6 +5,7 @@ import type { JobFolder } from "../../api/jobFolders";
 import { updateJob } from "../../api/jobs";
 import { t } from "../../i18n";
 import type { Job } from "../../types";
+import { createJobFolderDrag } from "./jobFolderDrag";
 
 const EMPTY_FOLDERS: readonly JobFolder[] = [];
 
@@ -15,6 +16,7 @@ export function useJobFolders(
 ) {
   const { message } = App.useApp();
   const [movingJobId, setMovingJobId] = useState<number | null>(null);
+  const [drag] = useState(createJobFolderDrag);
   const moving = useRef(false);
   const moveJob = useCallback(
     async (id: number, folderId: number | null) => {
@@ -39,9 +41,11 @@ export function useJobFolders(
     () => ({
       items: items ?? EMPTY_FOLDERS,
       loading,
+      available: items !== undefined && !loading,
+      drag,
       movingJobId,
       moveJob: (id: number, folderId: number | null) => void moveJob(id, folderId),
     }),
-    [items, loading, movingJobId, moveJob],
+    [items, loading, drag, movingJobId, moveJob],
   );
 }

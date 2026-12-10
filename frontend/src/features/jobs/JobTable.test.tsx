@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** 岗位表格：来源角标 + 悬停显示导入时间 + 列头排序（R14）。 */
 
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import type { RowActionItem } from "../../components/common/RowActions";
@@ -79,6 +79,35 @@ describe("JobTable 悬停导入时间", () => {
 
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent(/导入于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+  });
+
+  it("suppresses the import tooltip while the context menu is open without remounting rows", async () => {
+    renderJobTable([
+      makeJob({ id: 1, created_at: "2026-08-19T08:00:00" }),
+      makeJob({ id: 2, title: "Another role" }),
+    ]);
+    const title = screen.getByRole("button", { name: JOB_TITLE });
+    const row = title.closest("tr")!;
+    const tooltipTrigger = title.closest("td")!.firstElementChild!;
+    const otherRow = screen.getByRole("button", { name: "Another role" }).closest("tr");
+    const importCopy = new RegExp(t("jobTable.tooltip.importedAt", { time: ".+" }));
+    fireEvent.mouseEnter(title);
+    const tooltipText = await screen.findByText(importCopy);
+    await waitFor(() => expect(tooltipText).toBeVisible());
+
+    fireEvent.contextMenu(title);
+    await screen.findByRole("menuitem", { name: new RegExp(t("common.action.batchSelect")) });
+    expect(tooltipTrigger).not.toHaveClass("ant-tooltip-open");
+    expect(screen.getByRole("button", { name: JOB_TITLE }).closest("tr")).toBe(row);
+    expect(screen.getByRole("button", { name: "Another role" }).closest("tr")).toBe(otherRow);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(row).not.toHaveClass("ant-dropdown-open");
+    expect(screen.getByRole("button", { name: JOB_TITLE }).closest("tr")).toBe(row);
+    expect(screen.getByRole("button", { name: "Another role" }).closest("tr")).toBe(otherRow);
+    fireEvent.mouseLeave(title);
+    fireEvent.mouseEnter(title);
+    await waitFor(() => expect(tooltipTrigger).toHaveClass("ant-tooltip-open"));
   });
 });
 

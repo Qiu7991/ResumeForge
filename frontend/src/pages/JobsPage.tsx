@@ -120,8 +120,6 @@ export default function JobsPage() {
   const [selectionMode, setSelectionMode] = useState(false);
   const trackForm = useJobTrackForm();
 
-  // R5 快捷键「新建岗位」：App 侧只在 /jobs 派发，这里把它接到既有的新建弹窗上
-  // （与点「手动添加」同一条路径：清掉编辑态与导入预填，再打开表单）。
   useEffect(() => {
     registerJobCreateHandler(() => {
       setEditingJob(null);
@@ -142,8 +140,7 @@ export default function JobsPage() {
     if (error) message.error(error);
   }, [error, message]);
 
-  // 新采集批次到达时自动打开抽屉（一次性锁存：同一批 key 不重复弹）。
-  // Compiler 规范：渲染期守卫式调整。
+  // 新采集批次到达时自动打开抽屉，同一批 key 不重复弹。
   const [prevCollectKey, setPrevCollectKey] = useState<string | null>(null);
   if (prevCollectKey !== collectTaskIdsKey && collectTaskIdsKey) {
     setPrevCollectKey(collectTaskIdsKey);
@@ -268,6 +265,10 @@ export default function JobsPage() {
     openMatchBatch,
   });
   const busy = batchAction !== null || bulk.bulkAi.running;
+  const folderContext = useMemo(
+    () => ({ ...folderActions.context, busy, moveJobs: moveSelectedJobs }),
+    [folderActions.context, busy, moveSelectedJobs],
+  );
   const { handleBulkAction } = bulk;
 
   const tableActions = useJobsTableActions({
@@ -495,5 +496,5 @@ export default function JobsPage() {
       />
     </div>
   );
-  return <JobFolderContext value={folderActions.context}>{content}</JobFolderContext>;
+  return <JobFolderContext value={folderContext}>{content}</JobFolderContext>;
 }

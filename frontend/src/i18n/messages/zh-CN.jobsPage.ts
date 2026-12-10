@@ -27,6 +27,7 @@ const jobsPage = {
   "jobFolders.loadFailed": "无法加载岗位文件夹",
   "jobFolders.saveFailed": "无法保存岗位文件夹的更改，请重试",
   "jobFolders.move": "移动到文件夹",
+  "jobFolders.quickMove": "快速归类",
   "jobFolders.moveFailed": "无法移动岗位，请刷新后重试",
   "jobFolders.moved": "已移动 {count} 个岗位",
   "jobFolders.importSelected": "导入所选岗位",

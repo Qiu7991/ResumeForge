@@ -54,11 +54,16 @@ export function closeAllDropdownContextMenus(): void {
   for (const close of closers) close();
 }
 
-export function useDropdownContextMenu(): DropdownContextMenu {
+export function useDropdownContextMenu(enabled = true): DropdownContextMenu {
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<ContextMenuSource>("pointer");
   /** 键盘打开时的那一行：关闭后要把焦点还给它。 */
   const triggerRef = useRef<HTMLElement | null>(null);
+
+  if (!enabled && open) {
+    setOpen(false);
+    setSource("pointer");
+  }
 
   const close = useCallback(() => {
     setOpen(false);

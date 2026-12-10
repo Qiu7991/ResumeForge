@@ -14,14 +14,13 @@ import type { SortOrder, TableRowSelection } from "antd/es/table/interface";
 import { memo, useContext, useMemo, useRef, useState } from "react";
 import JobResumeGraphModal from "./graph/JobResumeGraphModal";
 import JobTableRow from "./JobTableRow";
+import JobTitleCell from "./JobTitleCell";
 import { JobTableRowContext } from "./jobTableRowContext";
 import { JOB_STATUS_META, type JobList, type Page } from "../../types";
 import { formatDateTime } from "../../utils/format";
 import { RowActions, type RowActionItem } from "../../components/common/RowActions";
 import { useToast } from "../../hooks/useToast";
-import SkillTags from "./SkillTags";
 import CompanyName from "../../components/common/CompanyName";
-import { JOB_SOURCE_LABEL_KEYS, jobSourceKind } from "../../utils/jobSource";
 import { nextSortState, sortOrderFor, type JobSortState } from "../../utils/jobSort";
 import { t } from "../../i18n";
 import { jobTypeLabelKey } from "../../i18n/enum/jobs";
@@ -140,6 +139,10 @@ const JobTableContent = memo(function JobTableContent({
   const fit = useMemo(() => fitColumns(specs, containerWidth), [specs, containerWidth]);
   const items = jobs?.items;
   const jobsByKey = useMemo(() => new Map(items?.map((job) => [String(job.id), job])), [items]);
+  const selectedJobIds = useMemo(
+    () => (selectionMode ? (rowSelection.selectedRowKeys ?? []).map(Number) : undefined),
+    [selectionMode, rowSelection.selectedRowKeys],
+  );
   const allColumns: TableColumnsType<JobList> = [
     {
       // 表头不折行：48px 时「收藏」会被挤成两行，整个表头跟着变高（standalone 单字换行看着像竖排）。
@@ -179,31 +182,7 @@ const JobTableContent = memo(function JobTableContent({
       // 悬停整格都能看到导入时间：之前 Tooltip 只挂在岗位名那颗链接上，
       // 鼠标停在关键字标签或旁边空白处就没有提示，等于只有一半时候管用。
       render: (_, job) => (
-        <Tooltip title={t("jobTable.tooltip.importedAt", { time: formatDateTime(job.created_at) })}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Button
-                type="link"
-                className="table-text-link"
-                disabled={batchAction !== null}
-                onClick={batchAction === null ? () => onOpenDetail(job) : undefined}
-              >
-                {job.title}
-              </Button>
-              {jobSourceKind(job) === "collected" ? (
-                <Tag color="purple" style={{ marginInlineEnd: 0 }}>
-                  {t(JOB_SOURCE_LABEL_KEYS.collected)}
-                </Tag>
-              ) : (
-                <Tag style={{ marginInlineEnd: 0 }}>{t(JOB_SOURCE_LABEL_KEYS.manual)}</Tag>
-              )}
-            </div>
-            <div style={{ marginTop: 4, minWidth: 0 }}>
-              {/* nowrap：标签换行会把行高顶起来，10 条/页就撑出页面竖滚条。 */}
-              <SkillTags tags={job.keywords} max={4} nowrap />
-            </div>
-          </div>
-        </Tooltip>
+        <JobTitleCell job={job} disabled={batchAction !== null} onOpenDetail={onOpenDetail} />
       ),
     },
     {
@@ -323,12 +302,11 @@ const JobTableContent = memo(function JobTableContent({
       // 与简历中心的「操作」列一致右对齐：两页都是"这一行能做什么"，靠右才贴手。
       align: "right",
       render: (_, job) => (
-        // 三点与右键菜单共用同一份次级操作（见 secondaryActions）；`disabled` 一处同时
-        // 作用于主按钮和三点——批量任务运行中、以及勾选（选择模式）下都不该对单行动手，
+        // `disabled` 同时作用于主按钮和三点——批量任务运行中、以及勾选（选择模式）下都不该对单行动手，
         // 否则「详情 / 生成简历」会在选择模式下被误点（条目 01）。
         <RowActions
           primary={primaryActions(job)}
-          more={secondaryActions(job)}
+          more={secondaryActions(job, true)}
           disabled={batchAction !== null || selectionMode}
         />
       ),
@@ -358,7 +336,7 @@ const JobTableContent = memo(function JobTableContent({
   ];
 
   /** Shared by the overflow button and the row context menu. */
-  const secondaryActions = (job: JobList): RowActionItem[] => [
+  const secondaryActions = (job: JobList, includeFolder = false): RowActionItem[] => [
     { key: "write", label: t("jobTable.action.write"), onClick: () => onWrite(job) },
     // 「添加到求职进度」（PR-16）紧跟「写简历」：两者都是"从岗位出发产生一份材料"，
     // 而进度是投递动作本身，比下面的查看类动作更靠前。没有回调就整项不渲染。
@@ -387,6 +365,18 @@ const JobTableContent = memo(function JobTableContent({
       onClick: () => setGraphJob(job),
     },
     jobCopyMenu(job, toast),
+    ...(includeFolder && folders
+      ? [
+          {
+            ...jobFolderMenu(
+              folders.items,
+              (id) => folders.moveJob(job.id, id),
+              job.folder_id ?? null,
+            ),
+            disabled: folders.movingJobId !== null || !folders.available || folders.busy,
+          },
+        ]
+      : []),
     // Q9：备注放在「复制」之后、「编辑」之前——它改的是这条记录的标记，不是整份表单。
     ...(onEditNote
       ? [
@@ -398,18 +388,6 @@ const JobTableContent = memo(function JobTableContent({
         ]
       : []),
     { key: "edit", label: t("jobTable.action.edit"), onClick: () => onEdit(job) },
-    ...(folders
-      ? [
-          {
-            ...jobFolderMenu(
-              folders.items,
-              (id) => folders.moveJob(job.id, id),
-              job.folder_id ?? null,
-            ),
-            disabled: folders.movingJobId !== null || folders.loading,
-          },
-        ]
-      : []),
     {
       key: "delete",
       label: t("common.action.delete"),
@@ -439,7 +417,12 @@ const JobTableContent = memo(function JobTableContent({
 
   return (
     <JobTableRowContext
-      value={{ jobsByKey, menuActions: contextActions, batchBusy: batchAction !== null }}
+      value={{
+        jobsByKey,
+        menuActions: contextActions,
+        batchBusy: batchAction !== null,
+        selectedJobIds,
+      }}
     >
       <div className="job-table-host" ref={hostRef}>
         <Table

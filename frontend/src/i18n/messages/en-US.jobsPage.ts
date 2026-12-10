@@ -28,6 +28,7 @@ const jobsPage = {
   "jobFolders.loadFailed": "Could not load job folders",
   "jobFolders.saveFailed": "Could not save the folder changes. Try again.",
   "jobFolders.move": "Move to folder",
+  "jobFolders.quickMove": "Quick move to folder",
   "jobFolders.moveFailed": "Could not move the jobs. Refresh and try again.",
   "jobFolders.moved": "Jobs moved ({count})",
   "jobFolders.importSelected": "Import selected jobs",

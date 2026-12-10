@@ -20,6 +20,27 @@
   overflow-y: auto;
 }
 
+.rf-row-context-popup {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 16px);
+  background: var(--rf-surface-elevated);
+  border-radius: var(--rf-radius-control);
+  box-shadow: 0 4px 16px var(--rf-scrim);
+}
+
+.rf-row-context-header {
+  flex: none;
+  border-block-end: 1px solid var(--rf-border);
+}
+
+/* The header and menu share one popup surface, with only the menu shrinking. */
+.rf-row-context-popup > .ant-dropdown-menu {
+  min-height: 0;
+  overflow-y: auto;
+  box-shadow: none;
+}
+
 /* 紧凑密度：只压内边距与行高（32 → 26），字号仍是 antd 默认，读起来不缩水。 */
 .rf-row-context-menu.rf-row-menu-fit--compact .ant-dropdown-menu,
 .rf-row-context-menu.rf-row-menu-fit--grouped .ant-dropdown-menu {

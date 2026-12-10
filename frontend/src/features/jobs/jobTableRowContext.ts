@@ -7,6 +7,8 @@ interface JobTableRowContextValue {
   jobsByKey: ReadonlyMap<string, JobList>;
   menuActions: (job: JobList) => RowActionItem[];
   batchBusy: boolean;
+  selectedJobIds?: number[];
 }
 
 export const JobTableRowContext = createContext<JobTableRowContextValue | null>(null);
+export const JobRowMenuOpenContext = createContext(false);

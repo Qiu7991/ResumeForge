@@ -6,7 +6,7 @@
  * 现在主操作最多两个，其余进菜单；删除一律放在菜单里并二次确认。
  *
  * 同一个 `RowActionItem` 列表同时供两点使用：表格行内的「更多」按钮，以及整行的
- * 右键菜单（`RowContextMenu`），保证两处菜单项完全一致。
+ * 右键菜单（`RowContextMenu`）。调用方可以为右键菜单另加快捷入口。
  */
 
 import { MoreOutlined } from "@ant-design/icons";
@@ -94,6 +94,7 @@ interface RowContextMenuProps {
   children: ReactNode;
   disabled?: boolean;
   menuClassName?: string;
+  header?: (close: () => void) => ReactNode;
   /** 菜单开合回调：宿主用它抑制悬停信息卡等同屏浮层（#14）。 */
   onOpenChange?: (open: boolean) => void;
   /**
@@ -169,12 +170,14 @@ export function RowContextMenu({
   children,
   disabled = false,
   menuClassName,
+  header,
   onOpenChange,
   adaptive = false,
   groups,
 }: RowContextMenuProps) {
   const buildMenu = useRowActionMenu();
-  const menu = useDropdownContextMenu();
+  const enabled = !disabled && (items.length > 0 || !!header);
+  const menu = useDropdownContextMenu(enabled);
   /**
    * 高度决策必须在提前 return 之前算（Hook 顺序）：`items` 每次渲染都是新数组，
    * 但这里只依赖它的**行数**做估算，重算成本是一遍数组遍历，比缓存更不容易写错。
@@ -184,7 +187,7 @@ export function RowContextMenu({
   // 只有"紧凑行高也放不下"这一级才动结构：把长清单收进一层语义子菜单。
   const menuSource =
     layout === "grouped" && groups && groups.length > 0 ? applyRowMenuGroups(items, groups) : items;
-  const open = menu.open && !disabled && items.length > 0;
+  const open = menu.open && enabled;
   const notifyOpenChange = useEffectEvent((next: boolean) => onOpenChange?.(next));
   useEffect(() => {
     if (!open) return;
@@ -192,17 +195,17 @@ export function RowContextMenu({
     return () => notifyOpenChange(false);
   }, [open]);
 
-  if (disabled || items.length === 0) return <>{children}</>;
+  if (!enabled && !isHostElement(children)) return <>{children}</>;
 
   const trigger = isHostElement(children) ? (
     cloneElement(children, {
-      tabIndex: children.props.tabIndex ?? 0,
+      tabIndex: children.props.tabIndex ?? (enabled ? 0 : undefined),
       onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
         // 不覆盖宿主（antd 行）自带的 onKeyDown，只做追加。
         const original = children.props.onKeyDown as
           ((e: ReactKeyboardEvent<HTMLElement>) => void) | undefined;
         original?.(event);
-        menu.handleKeyDown(event);
+        if (enabled) menu.handleKeyDown(event);
       },
     })
   ) : (
@@ -214,8 +217,33 @@ export function RowContextMenu({
   return (
     <Dropdown
       {...menu.dropdownProps}
+      disabled={!enabled || undefined}
+      destroyOnHidden={header ? true : undefined}
       classNames={{ root: contextMenuRootClass(menuClassName, layout) }}
       menu={{ items: buildMenu(menuSource), onClick: menu.close }}
+      popupRender={
+        header
+          ? (menuNode) => (
+              <div
+                className="rf-row-context-popup"
+                aria-hidden={!open || undefined}
+                tabIndex={-1}
+                onKeyDown={(event) => {
+                  // Dropdown's global Tab handler would close before focus reached the header buttons.
+                  if (event.key === "Tab") event.stopPropagation();
+                }}
+                onBlur={(event) => {
+                  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+                    menu.close();
+                  }
+                }}
+              >
+                <div className="rf-row-context-header">{header(menu.close)}</div>
+                {items.length > 0 && menuNode}
+              </div>
+            )
+          : undefined
+      }
       placement="bottomLeft"
     >
       {trigger}
