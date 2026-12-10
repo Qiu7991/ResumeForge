@@ -6,8 +6,7 @@
  * 「深链落点自动进编辑」那一段。这几个函数是**纯字符串映射**（没有任何状态、没有 DOM），
  * 与行的布局、写路径都不相干，整段切出来后两者都还有余量。
  *
- * `ConnectionRowVariant` 仍然声明在行组件里（`ConnectionRow.tsx` 那份兼容转发也在引它），
- * 这里只 `import type`——编译后不留 require，不构成运行时循环依赖。
+ * `ConnectionRowVariant` 由行组件声明。这里只导入类型，不构成运行时循环依赖。
  */
 
 import { t } from "../../i18n";
