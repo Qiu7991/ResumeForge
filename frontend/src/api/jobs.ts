@@ -46,6 +46,7 @@ export interface JobListParams {
    * 口径只在后端 `filtered_query` 里写一份——前端不自己判断字段，只传布尔。
    */
   incomplete_only?: boolean;
+  folder_id?: number;
   /** 排序键（R14）；不传 = 后端默认 `created_desc`。 */
   sort?: JobSort;
   /** 方向覆盖；不传则用 sort 自带方向。 */

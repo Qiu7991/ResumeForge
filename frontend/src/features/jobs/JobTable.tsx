@@ -11,7 +11,7 @@ import {
 import { Button, Table, Tag, Tooltip, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import type { SortOrder, TableRowSelection } from "antd/es/table/interface";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useContext, useMemo, useRef, useState } from "react";
 import JobResumeGraphModal from "./graph/JobResumeGraphModal";
 import JobTableRow from "./JobTableRow";
 import { JobTableRowContext } from "./jobTableRowContext";
@@ -20,7 +20,6 @@ import { formatDateTime } from "../../utils/format";
 import { RowActions, type RowActionItem } from "../../components/common/RowActions";
 import { useToast } from "../../hooks/useToast";
 import SkillTags from "./SkillTags";
-// 二开（2026-11-10）：公司名列换 CompanyName 组件（蓝底 chips + 悬停完整名）。
 import CompanyName from "../../components/common/CompanyName";
 import { JOB_SOURCE_LABEL_KEYS, jobSourceKind } from "../../utils/jobSource";
 import { nextSortState, sortOrderFor, type JobSortState } from "../../utils/jobSort";
@@ -40,13 +39,15 @@ import {
   JOB_TABLE_IDEAL_WIDTH_WITH_SELECTION,
 } from "./jobColumnLayout";
 import { jobCopyMenu } from "./jobRowCopyActions";
+import { JobFolderContext } from "./jobFolderContext";
+import { jobFolderMenu } from "./jobFolderMenu";
 import { jobStatusText, normalizeJobStatus } from "./jobStatusText";
 import { useJobExternalResumeUpload } from "./useJobExternalResumeUpload";
 
 // 值域与 pages/jobs/jobFilterOptions.ts 的 BatchAction 保持一致（新增动作两处同步改）；
 // 此处只判「有无批量操作进行中」，不区分具体动作。类型本地持有是因为 components
 // 不反向依赖 pages。
-type BatchAction = "status" | "delete" | "enqueue" | null;
+type BatchAction = "status" | "delete" | "enqueue" | "folder" | null;
 
 interface Props {
   jobs: Page<JobList> | undefined;
@@ -99,10 +100,6 @@ export default memo(function JobTable(props: Props) {
   );
 });
 
-/**
- * `active` / `open` 是历史落库值：显示前先归一到「开放中」再查颜色与展示名。
- * 归一逻辑在 `jobStatusText.ts`，列表 Tag 与「复制整行」共用同一份。
- */
 const JobTableContent = memo(function JobTableContent({
   jobs,
   loading,
@@ -130,9 +127,8 @@ const JobTableContent = memo(function JobTableContent({
   sortState,
   onSortChange,
 }: Props & { onAddExternalResume: (job: JobList) => void }) {
-  // 本组件用模块级 t()：必须订阅语言变化，否则切语言后列头与菜单不重渲染。
   useLocale();
-  // 「复制」的 Toast：工厂用同一个 message key 覆盖，连点不会堆成一列。
+  const folders = useContext(JobFolderContext);
   const toast = useToast();
   const [graphJob, setGraphJob] = useState<JobList | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -361,12 +357,7 @@ const JobTableContent = memo(function JobTableContent({
     { key: "generate", label: t("jobTable.action.generate"), onClick: () => onGenerate(job) },
   ];
 
-  /**
-   * 次级操作：行内「更多」下拉与整行右键菜单共用这一份（两处保证完全一致）。
-   *
-   * 「复制」子菜单放在「编辑」之前、删除之前：它是一次性取数动作（拿出去贴表单 /
-   * 发内推 / 粘进表格），既不是主操作也不该压住删除；两处入口都是这一份清单。
-   */
+  /** Shared by the overflow button and the row context menu. */
   const secondaryActions = (job: JobList): RowActionItem[] => [
     { key: "write", label: t("jobTable.action.write"), onClick: () => onWrite(job) },
     // 「添加到求职进度」（PR-16）紧跟「写简历」：两者都是"从岗位出发产生一份材料"，
@@ -407,6 +398,18 @@ const JobTableContent = memo(function JobTableContent({
         ]
       : []),
     { key: "edit", label: t("jobTable.action.edit"), onClick: () => onEdit(job) },
+    ...(folders
+      ? [
+          {
+            ...jobFolderMenu(
+              folders.items,
+              (id) => folders.moveJob(job.id, id),
+              job.folder_id ?? null,
+            ),
+            disabled: folders.movingJobId !== null || folders.loading,
+          },
+        ]
+      : []),
     {
       key: "delete",
       label: t("common.action.delete"),

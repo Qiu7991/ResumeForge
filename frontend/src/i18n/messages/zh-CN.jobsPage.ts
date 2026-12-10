@@ -6,6 +6,32 @@
  * 表格视图与行操作在 `zh-CN.jobTable.ts`；岗位来源角标的显示名也在那里。
  */
 const jobsPage = {
+  "jobFolders.label": "岗位文件夹",
+  "jobFolders.all": "全部",
+  "jobFolders.uncategorized": "未分类",
+  "jobFolders.field": "所属文件夹",
+  "jobFolders.target": "目标文件夹",
+  "jobFolders.create": "新建文件夹",
+  "jobFolders.manage": "管理文件夹「{name}」",
+  "jobFolders.rename": "重命名",
+  "jobFolders.renameTitle": "重命名文件夹",
+  "jobFolders.saveName": "保存名称",
+  "jobFolders.name": "文件夹名称",
+  "jobFolders.nameRequired": "请输入文件夹名称",
+  "jobFolders.nameExists": "已有同名文件夹，请换个名称",
+  "jobFolders.moveLeft": "向左移",
+  "jobFolders.moveRight": "向右移",
+  "jobFolders.delete": "删除文件夹",
+  "jobFolders.deleteTitle": "删除文件夹「{name}」？",
+  "jobFolders.deleteBody": "里面的岗位不会被删除，会自动回到未分类。",
+  "jobFolders.loadFailed": "无法加载岗位文件夹",
+  "jobFolders.saveFailed": "无法保存岗位文件夹的更改，请重试",
+  "jobFolders.move": "移动到文件夹",
+  "jobFolders.moveFailed": "无法移动岗位，请刷新后重试",
+  "jobFolders.moved": "已移动 {count} 个岗位",
+  "jobFolders.importSelected": "导入所选岗位",
+  "jobFolders.importResult": "已导入 {imported} 个岗位，{skipped} 个未新建",
+  "jobFolders.importFailed": "无法导入所选岗位，请重试",
   // ── 批量操作条（BatchToolbar） ──────────────────────────
   "jobsPage.toolbar.selectedCount": "已选 {count} 个岗位",
   "jobsPage.toolbar.selectAllTooltip":

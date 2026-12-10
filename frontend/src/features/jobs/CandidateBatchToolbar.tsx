@@ -13,7 +13,7 @@
  *
  * 显隐规则（用户三轮反馈的最终口径）：整套工具栏只在多选模式渲染（入口=卡片右键
  * 「批量选择」，抽屉控制）；进入多选立即显示批量操作区，未选中时按钮禁用而不是
- * 藏掉；退出多选后整组消失。批量导入入口已移除（产品决策）。
+ * 藏掉；退出多选后整组消失。
  *
  * 批量删除的二次确认留在**这里**（就地 `Popconfirm`），因为它必须在抽屉之中、又不能是
  * 第二层容器：抽屉(1) + `modal.confirm`(1) 就是 §3.7 禁止的叠层，Popover 不占容器层。
@@ -21,6 +21,7 @@
 import { Checkbox, Button, Popconfirm, Space, Typography } from "antd";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
+import CandidateFolderImport from "./candidate/CandidateFolderImport";
 
 interface Props {
   /** 当前页条数 > 0 时才渲染（调用方控制）。 */
@@ -46,6 +47,7 @@ interface Props {
   /** 勾选了条目时「导出 CSV」可用。 */
   exporting?: boolean;
   onExportCsv?: () => void;
+  onImportSelected?: (folderId: number | null) => void;
 }
 
 export default function CandidateBatchToolbar({
@@ -64,6 +66,7 @@ export default function CandidateBatchToolbar({
   onSelectAllPages,
   exporting = false,
   onExportCsv,
+  onImportSelected,
 }: Props) {
   useLocale();
   const hasSelection = selectedCount > 0;
@@ -111,6 +114,13 @@ export default function CandidateBatchToolbar({
       </Space>
       {/* 批量操作区：进入即见，未选中时禁用（导出 CSV/批量删除/清空选择）。 */}
       <Space wrap size={8}>
+        {onImportSelected && (
+          <CandidateFolderImport
+            busy={!hasSelection || busy || exporting || selectAllPagesLoading}
+            importing={batchAction === "import"}
+            onImport={onImportSelected}
+          />
+        )}
         {onExportCsv && (
           <Button
             size="small"

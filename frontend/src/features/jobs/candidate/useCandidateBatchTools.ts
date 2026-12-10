@@ -3,7 +3,6 @@
  * 备选岗位抽屉的批量动作（跨页全选 / 导出 CSV / 批量删除）：
  * 从 CandidateJobsDrawer 拆出（文件行数预算）——动作本身只依赖选择集与刷新回调，
  * 状态所有权仍留在抽屉，这里只收"发出请求 + 给结果提示"这段流程。
- * （批量导入入口已按产品决策移除；后端端点保留，采集结果面板仍在用。）
  */
 import { App } from "antd";
 import dayjs from "dayjs";
@@ -11,6 +10,7 @@ import { useState } from "react";
 import {
   deleteCandidateJob,
   exportCandidatesCsv,
+  importCandidateJobs,
   listCandidateJobIds,
 } from "../../../api/candidateJob";
 import { t } from "../../../i18n";
@@ -23,6 +23,7 @@ export function useCandidateBatchTools({
   collectTaskIdsKey,
   onMutated,
   onBatchActionChange,
+  onImported,
 }: {
   selectedIds: number[];
   setSelectedIds: (updater: (current: number[]) => number[]) => void;
@@ -34,10 +35,32 @@ export function useCandidateBatchTools({
   onMutated: () => Promise<void>;
   /** 批量删除进行中由抽屉置位（工具条按钮据此 loading/禁用）。 */
   onBatchActionChange?: (action: "import" | "delete" | null) => void;
+  onImported?: () => void | Promise<void>;
 }) {
   const { message } = App.useApp();
   const [selectAllPagesLoading, setSelectAllPagesLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+
+  const importSelected = async (folderId: number | null) => {
+    if (!selectedIds.length) return;
+    const ids = [...selectedIds];
+    onBatchActionChange?.("import");
+    try {
+      const result = await importCandidateJobs(ids, folderId);
+      setSelectedIds((current) => current.filter((id) => !ids.includes(id)));
+      await Promise.all([onMutated(), onImported?.()]);
+      const body = t("jobFolders.importResult", {
+        imported: result.imported,
+        skipped: result.results.length - result.imported,
+      });
+      if (result.imported) message.success(body);
+      else message.warning(body);
+    } catch {
+      message.error(t("jobFolders.importFailed"));
+    } finally {
+      onBatchActionChange?.(null);
+    }
+  };
 
   /** 跨页全选：按当前筛选拿全部候选 id（与分页列表同一份筛选器），整体勾选。 */
   const selectAllPages = async () => {
@@ -125,5 +148,6 @@ export function useCandidateBatchTools({
     exportSelected,
     exporting,
     deleteSelected,
+    importSelected,
   };
 }

@@ -2,10 +2,9 @@
 /** 岗位广场：搜索筛选、手动添加、详情与生成简历入口。 */
 import { App } from "antd";
 import type { TableRowSelection } from "antd/es/table/interface";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { markCandidateJobImported } from "../api/candidateJob";
-import { getJob } from "../api/jobs";
 import GenerateResumeModal from "../features/resume/generate/GenerateResumeModal";
 import JobAnalysisModal from "../features/jobs/JobAnalysisModal";
 import JobDetailDrawer from "../features/jobs/JobDetailDrawer";
@@ -19,6 +18,8 @@ import { candidateToJobPayload } from "../features/jobs/candidate/candidatePaylo
 import { JobImportModal } from "../features/jobs/JobImportModal";
 import { ImportFromUrlLauncher } from "../features/jobs/ImportFromUrlLauncher";
 import JobCompletenessFilter from "../features/jobs/JobCompletenessFilter";
+import JobFolderBar from "../features/jobs/JobFolderBar";
+import { JobFolderContext } from "../features/jobs/jobFolderContext";
 import JobTable from "../features/jobs/JobTable";
 import { useJobTrackForm } from "../features/jobs/useJobTrackForm";
 import TrackFormModal from "../features/tracker/TrackFormModal";
@@ -36,6 +37,8 @@ import { useJobBackfill } from "./jobs/useJobBackfill";
 import { useJobQueue } from "./jobs/useJobQueue";
 import { useJobWebForm } from "./jobs/useJobWebForm";
 import { JOB_PAGE_SIZE_OPTIONS, useJobsPageState } from "./jobs/useJobsPageState";
+import { useJobsTableActions } from "./jobs/useJobsTableActions";
+import { useJobsPageFolders } from "./jobs/useJobsPageFolders";
 import { useSelectAllJobs } from "./jobs/useSelectAllJobs";
 import { useJobBatchActions } from "./jobs/useJobBatchActions";
 import { useJobFavorite } from "./jobs/useJobFavorite";
@@ -52,8 +55,6 @@ export default function JobsPage() {
   const navigate = useNavigate();
   const { message } = App.useApp();
 
-  // 筛选 / 分页 / 详情 job_id 的 URL 状态化与由它驱动的列表查询都收在 hook 里：
-  // 初值从 URL 读、改动写回，链接可分享、刷新后状态不丢。
   const {
     keyword,
     setKeyword,
@@ -63,9 +64,11 @@ export default function JobsPage() {
     setStatus,
     sourceKind,
     setSourceKind,
-    // 「数据完整度」筛选（CR-36）：只筛出来给人看，删除仍走既有勾选 + 批量软删（可撤销）。
     incomplete,
     setIncomplete,
+    folderId,
+    selectFolder,
+    folders,
     sortState,
     applySort,
     page,
@@ -105,15 +108,16 @@ export default function JobsPage() {
   const [batchStatus, setBatchStatus] = useState<string>();
   const [batchAction, setBatchAction] = useState<BatchAction>(null);
   const [favoriteJobId, setFavoriteJobId] = useState<number | null>(null);
-  // 备选岗位：抽屉里暂存未核对的招聘信息，导入时走正式岗位表单。
   const [candidatesOpen, setCandidatesOpen] = useState(false);
-  // CSV 导入弹窗。
   const [importCsvOpen, setImportCsvOpen] = useState(false);
   // 导入用**详情**那一份：列表不带 JD，用它预填表单会得到一个没有岗位描述的空表单。
   const [importCandidate, setImportCandidate] = useState<CandidateJobDetail | null>(null);
+  const presetJob = useMemo(
+    () => (importCandidate ? candidateToJobPayload(importCandidate) : undefined),
+    [importCandidate],
+  );
   const [importedCandidateId, setImportedCandidateId] = useState<number | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
-  // 「添加到求职进度」（PR-16）：当前岗位 / 已有条数 / 开关都在 hook 里（页面只接线）。
   const trackForm = useJobTrackForm();
 
   // R5 快捷键「新建岗位」：App 侧只在 /jobs 派发，这里把它接到既有的新建弹窗上
@@ -127,8 +131,6 @@ export default function JobsPage() {
     return () => registerJobCreateHandler(null);
   }, []);
 
-  // 完成通知的两条深链（match_batch=history / job_id+analysis=1）整域下沉到 hook：
-  // 「到达即消费、消费完清参数」的锁存语义只有一份实现。
   useJobsDeepLinkEffects({
     detailJob,
     setMatchBatchView,
@@ -158,7 +160,6 @@ export default function JobsPage() {
   // 软删可撤销：删除不再前置确认，Toast 里给 5 秒「撤销」（见 useRemoveJob）。
   const removeJob = useRemoveJob({ setSelectedJobIds, onReload: () => void reload() });
 
-  // Q9：岗位备注弹窗的状态/保存/Toast 都在 hook 里（页面贴 500 行预算）。
   const jobNote = useJobNoteEditor({ patchJob });
 
   const toggleFavorite = useJobFavorite({
@@ -172,9 +173,17 @@ export default function JobsPage() {
   const { addJobToQueue, queueJobId } = useJobQueue();
 
   const { openJobWebForm, webFormJobId } = useJobWebForm();
-
-  // 批量动作（改状态 / 删除 / 加入投递队列）在独立 hook 里：页面组合层只负责接线，
-  // 勾选与忙态仍由本页持有（BatchToolbar 的按钮据此禁用）。
+  const folderActions = useJobsPageFolders({
+    folderId,
+    folders,
+    reload,
+    selectFolder,
+    setDetailJob,
+    clearSelection: () => {
+      setSelectedJobIds([]);
+      setBatchStatus(undefined);
+    },
+  });
   const batch = useJobBatchActions({
     jobs,
     page,
@@ -186,13 +195,11 @@ export default function JobsPage() {
     setBatchAction,
     setDetailJob,
     reload,
+    batchAction,
+    folderId,
+    folderItems: folderActions.context.items,
   });
-
-  const applyBatchStatus = batch.applyBatchStatus;
-
-  const removeSelectedJobs = batch.removeSelectedJobs;
-
-  const enqueueSelectedJobs = batch.enqueueSelectedJobs;
+  const { applyBatchStatus, removeSelectedJobs, enqueueSelectedJobs, moveSelectedJobs } = batch;
 
   const exitSelectionMode = () => {
     if (batchAction !== null) return;
@@ -201,14 +208,13 @@ export default function JobsPage() {
     setBatchStatus(undefined);
   };
 
-  /** 勾选的岗位导出 CSV 由 BatchToolbar 就地处理（纯前端动作）。 */
-
   const { selectAllPages, selectAllPagesLoading } = useSelectAllJobs({
     keyword,
     jobType,
     status,
     sourceKind,
     incompleteOnly: incomplete,
+    folderId,
     sortState,
     setSelectedJobIds,
   });
@@ -264,33 +270,17 @@ export default function JobsPage() {
   const busy = batchAction !== null || bulk.bulkAi.running;
   const { handleBulkAction } = bulk;
 
-  // Event handlers keep a stable identity for the table and read the latest committed page state.
-  const tableHandlers = useRef({ openDetail, removeJob, navigate });
-  useLayoutEffect(() => {
-    tableHandlers.current = { openDetail, removeJob, navigate };
-  }, [openDetail, removeJob, navigate]);
-
-  const tableActions = useMemo(
-    () => ({
-      onOpenDetail: (job: JobList) => tableHandlers.current.openDetail(job),
-      onGenerate: (job: JobList) => void getJob(job.id).then(setGenerateJob),
-      onWrite: (job: JobList) => void getJob(job.id).then(setManualResumeJob),
-      onViewResumes: (job: JobList) => tableHandlers.current.navigate(`/resumes?job_id=${job.id}`),
-      onEdit: (job: JobList) => {
-        // 列表项已瘦身（无 JD 全文），编辑前先取全量。
-        void getJob(job.id).then((full) => {
-          setEditingJob(full);
-          setFormOpen(true);
-        });
-      },
-      onDelete: (job: JobList) => void tableHandlers.current.removeJob(job.id),
-      onPageChange: (nextPage: number, nextPageSize: number) => {
-        setPage(nextPage);
-        setPageSize(nextPageSize);
-      },
-    }),
-    [setPage, setPageSize],
-  );
+  const tableActions = useJobsTableActions({
+    openDetail,
+    removeJob,
+    navigate,
+    setGenerateJob,
+    setManualResumeJob,
+    setEditingJob,
+    setFormOpen,
+    setPage,
+    setPageSize,
+  });
   const bulkActions = useMemo(
     () => (selectionMode ? buildBulkRowActions(handleBulkAction, busy, locale) : []),
     [busy, handleBulkAction, locale, selectionMode],
@@ -307,14 +297,13 @@ export default function JobsPage() {
     [batchAction, selectedJobIds],
   );
 
-  /** 「数据完整度」切换：换口径回第 1 页，并清掉跨口径的勾选（旧勾选可能不在新结果里）。 */
   const toggleIncomplete = (next: boolean) => {
     setIncomplete(next);
     setPage(1);
     setSelectedJobIds([]);
   };
 
-  return (
+  const content = (
     <div className="jobs-page">
       <JobFilterBar
         keyword={keyword}
@@ -337,8 +326,6 @@ export default function JobsPage() {
         selectionMode={selectionMode}
         enterSelectionMode={enterSelectionMode}
         extraActions={<ImportFromUrlLauncher buttonSize="small" onImported={() => void reload()} />}
-        // 排序复位（I-39）：只在离开默认排序时渲染，位置由 JobFilterBar 的尾槽保证
-        // 是这一行的最右。复位后回到「最近导入在前」，并且 applySort 已经把页码拉回 1。
         sortReset={{
           changed: !isDefaultJobSort(sortState),
           onReset: () => applySort(DEFAULT_JOB_SORT_STATE),
@@ -351,7 +338,14 @@ export default function JobsPage() {
         total={jobs?.total ?? 0}
         loading={loading}
       />
-
+      <JobFolderBar
+        {...folders}
+        disabled={busy || folderActions.context.movingJobId !== null}
+        selected={folderId}
+        onSelect={folderActions.changeFolder}
+        onRetry={() => void folders.reload()}
+        onChanged={folderActions.onChanged}
+      />
       <BatchToolbar
         selectionMode={selectionMode}
         selectedJobIds={selectedJobIds}
@@ -360,6 +354,7 @@ export default function JobsPage() {
         batchStatus={batchStatus}
         setBatchStatus={setBatchStatus}
         applyBatchStatus={applyBatchStatus}
+        onMoveToFolder={(id) => void moveSelectedJobs(id)}
         onBulkAction={bulk.handleBulkAction}
         bulkAi={bulk.bulkAi}
         onStopBulkAi={bulk.stopBulkAi}
@@ -371,7 +366,14 @@ export default function JobsPage() {
 
       <BatchConfigModal mode="generation" {...bulk.configModal} />
 
-      {positionMissing && <JobPositionNotice onClear={clearFiltersAndLocate} />}
+      {positionMissing && (
+        <JobPositionNotice
+          onClear={() => {
+            setSelectedJobIds([]);
+            clearFiltersAndLocate();
+          }}
+        />
+      )}
 
       {error ? (
         <ErrorState description={error} onRetry={() => void reload()} />
@@ -429,8 +431,7 @@ export default function JobsPage() {
         initial={editingJob}
         // 从备选岗位导入时，把原文预填进表单并标注来源。
         presetRawText={importCandidate?.raw_text ?? ""}
-        // 采集来的候选没有 raw_text，内容在结构化字段里——只给原文那一路会让表单整个空着。
-        presetJob={importCandidate ? candidateToJobPayload(importCandidate) : undefined}
+        presetJob={presetJob}
         // 来源要**继承候选自己的来路**：写死「备选岗位导入」会让采集回来的岗位在列表里
         // 挂上「手动」角标（用户明明是从投递台采集回来的）。
         presetSource={importCandidate ? candidateImportSource(importCandidate) : undefined}
@@ -459,6 +460,7 @@ export default function JobsPage() {
         importedCandidateId={importedCandidateId}
         collectTaskIds={collectTaskIds}
         onClose={() => setCandidatesOpen(false)}
+        onBatchImported={reload}
         onImport={(candidate) => {
           setImportCandidate(candidate);
           setEditingJob(null);
@@ -493,4 +495,5 @@ export default function JobsPage() {
       />
     </div>
   );
+  return <JobFolderContext value={folderActions.context}>{content}</JobFolderContext>;
 }

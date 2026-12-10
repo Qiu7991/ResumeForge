@@ -34,6 +34,7 @@ export interface JobPositionFilters {
   status: string;
   sourceKind: "" | "collected" | "manual";
   incomplete: boolean;
+  folderId?: number;
   sortState: JobSortState;
   pageSize: number;
 }
@@ -78,7 +79,8 @@ export function useJobPositionDeepLink({
   // 「清除筛选并定位」的重试信号（effect 不会自我重触发）。
   const [locateTick, setLocateTick] = useState(0);
 
-  const { keyword, jobType, status, sourceKind, incomplete, sortState, pageSize } = filters;
+  const { keyword, jobType, status, sourceKind, incomplete, folderId, sortState, pageSize } =
+    filters;
 
   // 这两段的 setState 等的是**外部数据**（position 请求的响应 / 分页列表的到达），
   // 没有更早的时机可以算——与 `useTrackerTrackFocus` 同一条豁免理由。
@@ -101,6 +103,7 @@ export function useJobPositionDeepLink({
       status,
       source_kind: sourceKind || undefined,
       incomplete_only: incomplete || undefined,
+      ...(folderId === undefined ? {} : { folder_id: folderId }),
       sort: sortState.sort,
       order: sortState.order ?? undefined,
       page_size: pageSize,
@@ -131,6 +134,7 @@ export function useJobPositionDeepLink({
     status,
     sourceKind,
     incomplete,
+    folderId,
     sortState,
     pageSize,
     setPage,

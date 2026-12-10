@@ -31,7 +31,7 @@ import {
   Typography,
 } from "antd";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Job, Track } from "../../types";
 import { listTracksPage } from "../../api/tracker";
@@ -40,6 +40,8 @@ import { todayIsoDate } from "../../utils/format";
 import { getMatchAnalyzingIds, subscribeMatchAnalysis } from "../../utils/jobMatchAnalysisState";
 import RelatedKnowledgeBlock from "./RelatedKnowledgeBlock";
 import JobResearchHistory from "./JobResearchHistory";
+import JobFolderSelect from "./JobFolderSelect";
+import { JobFolderContext } from "./jobFolderContext";
 import SkillTags from "./SkillTags";
 // 二开（2026-11-10）：公司名换 CompanyName 组件（蓝底 chips + 悬停完整名）。
 import CompanyName from "../../components/common/CompanyName";
@@ -116,6 +118,7 @@ export default function JobDetailDrawer({
 }: Props) {
   useLocale();
   const navigate = useNavigate();
+  const folders = useContext(JobFolderContext);
   const [trackFormJobId, setTrackFormJobId] = useState<number | null>(null);
   const [trackRefresh, setTrackRefresh] = useState(0);
   const [trackLink, setTrackLink] = useState<{ jobId: number; record: Track | null } | null>(null);
@@ -353,6 +356,18 @@ export default function JobDetailDrawer({
                 </Descriptions.Item>
                 <Descriptions.Item label={t("jobDetail.field.status")}>
                   {protocolLabel(jobStatusLabelKey(job.status), job.status)}
+                </Descriptions.Item>
+                <Descriptions.Item label={t("jobFolders.field")}>
+                  {folders ? (
+                    <JobFolderSelect
+                      value={job.folder_id}
+                      currentName={job.folder_name}
+                      disabled={folders.loading || folders.movingJobId !== null}
+                      onChange={(id) => folders.moveJob(job.id, id)}
+                    />
+                  ) : (
+                    (job.folder_name ?? t("jobFolders.uncategorized"))
+                  )}
                 </Descriptions.Item>
                 <Descriptions.Item label={t("jobDetail.field.postedAt")}>
                   {job.posted_at || "-"}

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { getJob, listJobs } from "../../api/jobs";
+import { listJobFolders } from "../../api/jobFolders";
 import { useApi } from "../../hooks/useApi";
 import {
   DEFAULT_PAGE_SIZE_OPTIONS,
@@ -19,7 +20,7 @@ import { useJobPositionDeepLink } from "./useJobPositionDeepLink";
 export const JOB_PAGE_SIZE_OPTIONS = DEFAULT_PAGE_SIZE_OPTIONS;
 
 /** 本模块消费的深链参数（登记在 `utils/deepLinks.ts`，守卫双向比对）。 */
-export const DEEP_LINK_PARAMS: readonly string[] = ["job_id", "collect_task_ids"];
+export const DEEP_LINK_PARAMS: readonly string[] = ["job_id", "collect_task_ids", "folder"];
 
 export type JobFavoritePatch = Partial<
   Pick<Job, "favorite" | "favorited_at" | "favorited_at_estimated" | "note">
@@ -39,6 +40,16 @@ export function useJobsPageState() {
     return raw === "collected" || raw === "manual" ? raw : "";
   });
   const [page, setPage] = useState(Number(searchParams.get("page")) || 1);
+  const [folderId, setFolderId] = useState<number | undefined>(() => {
+    const value = searchParams.get("folder");
+    if (value === "uncategorized") return 0;
+    const id = Number(value);
+    return value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : undefined;
+  });
+  const selectFolder = useCallback((id: number | undefined) => {
+    setFolderId(id);
+    setPage(1);
+  }, []);
   // 每页条数：URL > 本地偏好 > 10（Q1）。URL 写回 effect 保持不变。
   const urlPageSize = Number(searchParams.get("page_size"));
   const [pageSize, setPageSize] = usePageSizePreference({
@@ -93,7 +104,7 @@ export function useJobsPageState() {
   const {
     data: jobs,
     loading,
-    reload,
+    reload: reloadJobs,
     error,
     setData,
   } = useApi(
@@ -104,15 +115,25 @@ export function useJobsPageState() {
         status,
         source_kind: sourceKind || undefined,
         incomplete_only: incomplete || undefined,
+        ...(folderId === undefined ? {} : { folder_id: folderId }),
         sort: sortState.sort,
         order: sortState.order ?? undefined,
         page,
         page_size: pageSize,
       }),
-    [keyword, jobType, status, sourceKind, incomplete, sortState, page, pageSize],
+    [keyword, jobType, status, sourceKind, incomplete, folderId, sortState, page, pageSize],
     // 回到前台静默重拉（问题 27a）：岗位列表是第二个开启的列表页。
     { refetchOnFocus: {} },
   );
+  const folders = useApi(listJobFolders, [], { refetchOnFocus: {} });
+  const reloadFolders = folders.reload;
+  const reload = useCallback(async () => {
+    await Promise.all([reloadJobs(), reloadFolders()]);
+  }, [reloadJobs, reloadFolders]);
+  if (folderId !== undefined && !loading && jobs?.items.length === 0 && page > 1) {
+    const lastPage = Math.max(1, Math.ceil(jobs.total / pageSize));
+    if (page > lastPage) setPage(lastPage);
+  }
 
   // 筛选 / 分页写回 URL（replace 语义）。effect 只依赖这些状态本身，不依赖 searchParams：
   // 写回触发的重渲染里 deps 没变、不会再写，因此不会形成循环重渲染。
@@ -127,6 +148,7 @@ export function useJobsPageState() {
           ["status", status],
           ["source_kind", sourceKind],
           ["incomplete", incomplete ? "1" : ""],
+          ["folder", folderId === 0 ? "uncategorized" : String(folderId ?? "")],
           ["page", page > 1 ? String(page) : ""],
           ["page_size", pageSize !== 10 ? String(pageSize) : ""],
           // 排序不进 URL（E）：显式删除，清掉旧链接里残留的 sort/order。
@@ -141,7 +163,7 @@ export function useJobsPageState() {
       },
       { replace: true },
     );
-  }, [keyword, jobType, status, sourceKind, incomplete, page, pageSize, setSearchParams]);
+  }, [keyword, jobType, status, sourceKind, incomplete, folderId, page, pageSize, setSearchParams]);
 
   // 详情与 ?job_id= 同步：打开详情只写 URL（可分享/刷新后恢复），岗位本体由下面的
   // effect 统一经 getJob 拉全量——列表项已瘦身（JobList），这里不再直接复用。
@@ -237,13 +259,13 @@ export function useJobsPageState() {
     setStatus("");
     setSourceKind("");
     setIncomplete(false);
-    setPage(1);
-  }, []);
+    selectFolder(undefined);
+  }, [selectFolder]);
 
   const { highlightedJobId, positionMissing, clearFiltersAndLocate } = useJobPositionDeepLink({
     entryJobId,
     detailJobId: detailJob?.id ?? null,
-    filters: { keyword, jobType, status, sourceKind, incomplete, sortState, pageSize },
+    filters: { keyword, jobType, status, sourceKind, incomplete, folderId, sortState, pageSize },
     jobs,
     setPage,
     clearFilters,
@@ -260,6 +282,9 @@ export function useJobsPageState() {
     setSourceKind,
     incomplete,
     setIncomplete,
+    folderId,
+    selectFolder,
+    folders,
     sortState,
     applySort,
     page,

@@ -97,10 +97,13 @@ export function markCandidateJobImported(id: number, jobId: number): Promise<Can
  *
  * 一次请求而不是逐条调用：勾 10 条要 10 次往返，而且中途失败会留下"导入了一半"的状态。
  */
-export function importCandidateJobs(candidateIds: number[]): Promise<CandidateJobImportResult> {
+export function importCandidateJobs(
+  candidateIds: number[],
+  folderId?: number | null,
+): Promise<CandidateJobImportResult> {
   return request("/candidate-jobs/import", {
     method: "POST",
-    body: JSON.stringify({ candidate_ids: candidateIds }),
+    body: JSON.stringify({ candidate_ids: candidateIds, folder_id: folderId }),
   });
 }
 

@@ -2,6 +2,7 @@
 /** 岗位新增/编辑弹窗：手动添加、识别导入、备注图片与来源标注。 */
 import { App, Form, Modal } from "antd";
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../../api/client";
 import { createJob, parseJobsMultiple, updateJob } from "../../api/jobs";
 import { attachmentInputs, useRecognitionFiles } from "../../hooks/useRecognitionFiles";
 import { t } from "../../i18n";
@@ -134,7 +135,7 @@ export default function JobFormModal({
     beginNoteSession(initial?.note_images ?? []);
     if (!open) return;
     if (initial) {
-      form.setFieldsValue(initial);
+      form.setFieldsValue({ ...initial, folder_id: initial.folder_id ?? null });
     } else {
       form.resetFields();
       // 先把结构化字段铺上，再放原文（见 ``presetJob`` 的说明）。
@@ -352,7 +353,11 @@ export default function JobFormModal({
       }
       close(true);
     } catch (err) {
-      message.error(err instanceof Error ? err.message : t("jobForm.save.failed"));
+      const missingTarget =
+        payload.folder_id != null && err instanceof ApiError && err.status === 404;
+      message.error(
+        err instanceof Error && !missingTarget ? err.message : t("jobForm.save.failed"),
+      );
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -434,7 +439,7 @@ export default function JobFormModal({
               onParse={() => void parseImport()}
             />
           )}
-          <JobFormFields fillingField={fillingField} />
+          <JobFormFields fillingField={fillingField} currentFolderName={initial?.folder_name} />
           <JobNoteField
             noteImages={noteImages}
             pendingCount={notePendingCount}

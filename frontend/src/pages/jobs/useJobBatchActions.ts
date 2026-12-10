@@ -7,13 +7,13 @@
  */
 import { App } from "antd";
 import type { Dispatch, SetStateAction } from "react";
+import { moveJobsToFolder, type JobFolder } from "../../api/jobFolders";
 import { batchDeleteJobs, batchUpdateJobStatus } from "../../api/jobs";
 import { bulkEnqueueJobs, bulkEnqueueSummary } from "../../features/apply/queue/bulkEnqueue";
 import { t } from "../../i18n";
 import type { Job, JobList, Page } from "../../types";
 
-/** 批量动作的类型与 `pages/jobs/jobFilterOptions.ts` 的 `BatchAction` 一致。 */
-type BatchAction = "status" | "delete" | "enqueue" | null;
+import type { BatchAction } from "./jobFilterOptions";
 
 export function useJobBatchActions({
   jobs,
@@ -26,6 +26,9 @@ export function useJobBatchActions({
   setBatchAction,
   setDetailJob,
   reload,
+  batchAction,
+  folderId,
+  folderItems,
 }: {
   jobs: Page<JobList> | undefined;
   page: number;
@@ -37,6 +40,9 @@ export function useJobBatchActions({
   setBatchAction: (action: BatchAction) => void;
   setDetailJob: Dispatch<SetStateAction<Job | null>>;
   reload: () => void | Promise<void>;
+  batchAction: BatchAction;
+  folderId?: number;
+  folderItems: readonly JobFolder[];
 }) {
   const { message } = App.useApp();
 
@@ -129,5 +135,35 @@ export function useJobBatchActions({
     }
   };
 
-  return { applyBatchStatus, removeSelectedJobs, enqueueSelectedJobs };
+  const moveSelectedJobs = async (destination: number | null) => {
+    if (!selectedJobIds.length || batchAction !== null) return;
+    const ids = new Set(selectedJobIds);
+    setBatchAction("folder");
+    try {
+      const result = await moveJobsToFolder(selectedJobIds, destination);
+      const name = folderItems.find((folder) => folder.id === destination)?.name ?? null;
+      setDetailJob((job) =>
+        job && ids.has(job.id) ? { ...job, folder_id: destination, folder_name: name } : job,
+      );
+      setSelectedJobIds([]);
+      setBatchStatus(undefined);
+      if (
+        folderId !== undefined &&
+        folderId !== (destination ?? 0) &&
+        page > 1 &&
+        jobs?.items.length &&
+        jobs.items.every((job) => ids.has(job.id))
+      ) {
+        setPage(page - 1);
+      }
+      await reload();
+      message.success(t("jobFolders.moved", { count: result.updated }));
+    } catch {
+      message.error(t("jobFolders.moveFailed"));
+    } finally {
+      setBatchAction(null);
+    }
+  };
+
+  return { applyBatchStatus, removeSelectedJobs, enqueueSelectedJobs, moveSelectedJobs };
 }

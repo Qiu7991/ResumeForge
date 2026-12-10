@@ -13,13 +13,15 @@ import { JOB_STATUS_LABEL_KEYS, JOB_TYPE_LABEL_KEYS } from "../../../i18n/enum/j
 import { useLocale } from "../../../i18n/i18nContext";
 import { HintedTextArea } from "../../../components/common/MaxLengthHint";
 import type { FillingField } from "./useSequentialFill";
+import JobFolderSelect from "../JobFolderSelect";
 
 interface Props {
   /** 正在逐字段落位的那一项；高亮 400ms 后自动回到 null。 */
   fillingField?: FillingField;
+  currentFolderName?: string | null;
 }
 
-export default function JobFormFields({ fillingField = null }: Props) {
+export default function JobFormFields({ fillingField = null, currentFolderName }: Props) {
   useLocale();
   // 高亮加在 Form.Item 外层（不是 input）：antd 输入框自带背景与 focus 样式，叠加会脏。
   const itemClass = (name: string) =>
@@ -66,6 +68,9 @@ export default function JobFormFields({ fillingField = null }: Props) {
       </Form.Item>
       <Form.Item name="status" className={itemClass("status")} label={t("jobForm.field.status")}>
         <Select options={statusOptions} />
+      </Form.Item>
+      <Form.Item name="folder_id" label={t("jobFolders.field")}>
+        <JobFolderSelect currentName={currentFolderName} />
       </Form.Item>
       <Form.Item
         name="source_url"

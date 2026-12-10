@@ -141,6 +141,10 @@ export const WORKFLOW_STEPS: GuideStep[] = [
         leadKey: "userGuide.workflow.step1.point33.lead",
         textKey: "userGuide.workflow.step1.point33.text",
       },
+      {
+        leadKey: "userGuide.workflow.step1.folders.lead",
+        textKey: "userGuide.workflow.step1.folders.text",
+      },
     ],
     path: "/jobs",
     actionLabelKey: "userGuide.workflow.step1.actionLabel",

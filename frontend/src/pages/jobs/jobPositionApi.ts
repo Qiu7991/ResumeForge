@@ -18,20 +18,7 @@ export interface JobPosition {
  */
 export function getJobPosition(
   jobId: number,
-  params: JobListParams = {},
+  params: Omit<JobListParams, "page"> = {},
 ): Promise<JobPosition | null> {
-  const { keyword, job_type, status, favorite, source_kind, incomplete_only, sort, order } = params;
-  return request(
-    `/jobs/${jobId}/position${buildQuery({
-      keyword,
-      job_type,
-      status,
-      favorite,
-      source_kind,
-      incomplete_only,
-      sort,
-      order,
-      page_size: params.page_size,
-    })}`,
-  );
+  return request(`/jobs/${jobId}/position${buildQuery(params)}`);
 }

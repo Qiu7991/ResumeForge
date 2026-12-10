@@ -46,6 +46,7 @@ interface Props {
    * 会得到一个没有岗位描述的表单——那正是"导入进来什么都没有"的来源。
    */
   onImport: (candidate: CandidateJobDetail) => void;
+  onBatchImported?: () => void | Promise<void>;
   /** 导入成功的标记：父组件拿到新岗位 id 后传进来，抽屉据此刷新并标记。 */
   importedCandidateId?: number | null;
   /** 从采集记录进入时，只显示选中的一条或多条采集批次。 */
@@ -56,6 +57,7 @@ export default function CandidateJobsDrawer({
   open,
   onClose,
   onImport,
+  onBatchImported,
   importedCandidateId = null,
   collectTaskIds = [],
 }: Props) {
@@ -261,15 +263,22 @@ export default function CandidateJobsDrawer({
   // 再点一次=清空本页选择。「全选全部」跨页选中后本页自然全选中，不会出现错位。
   const someSelected = items.some((item) => selectedIds.includes(item.id));
 
-  const { selectAllPages, selectAllPagesLoading, exportSelected, exporting, deleteSelected } =
-    useCandidateBatchTools({
-      selectedIds,
-      setSelectedIds,
-      keyword: committedKeyword,
-      collectTaskIdsKey: taskFilterKey,
-      onMutated: load,
-      onBatchActionChange: setBatchAction,
-    });
+  const {
+    selectAllPages,
+    selectAllPagesLoading,
+    exportSelected,
+    exporting,
+    deleteSelected,
+    importSelected,
+  } = useCandidateBatchTools({
+    selectedIds,
+    setSelectedIds,
+    keyword: committedKeyword,
+    collectTaskIdsKey: taskFilterKey,
+    onMutated: load,
+    onBatchActionChange: setBatchAction,
+    onImported: onBatchImported,
+  });
 
   const titleOf = (): string => {
     if (view === "detail") return t("jobs.candidate.detail.title");
@@ -384,6 +393,7 @@ export default function CandidateJobsDrawer({
                 )
               }
               onDelete={deleteSelected}
+              onImportSelected={onBatchImported ? (id) => void importSelected(id) : undefined}
               onClear={() => setSelectedIds([])}
               onExit={() => {
                 setSelecting(false);

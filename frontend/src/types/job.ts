@@ -69,6 +69,8 @@ export const JOB_STATUS_OPEN = Object.keys(JOB_STATUS_META)[0];
 export const JOB_STATUS_CLOSED = Object.keys(JOB_STATUS_META)[1];
 
 export interface Job {
+  folder_id?: number | null;
+  folder_name?: string | null;
   id: number;
   title: string;
   company: string;
@@ -173,6 +175,7 @@ export interface JobMultiParseResult {
 }
 
 export interface JobPayload {
+  folder_id?: number | null;
   title: string;
   company?: string;
   location?: string;

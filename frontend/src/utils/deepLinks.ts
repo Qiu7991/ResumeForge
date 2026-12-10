@@ -72,6 +72,13 @@ export const DEEP_LINK_REGISTRY: readonly DeepLinkSpec[] = [
   },
   {
     route: "/jobs",
+    param: "folder",
+    kind: "open-view",
+    source: "pages/jobs/useJobsPageState.ts",
+    note: "Filter the job board to an uncategorized view or a saved job folder.",
+  },
+  {
+    route: "/jobs",
     param: "collect_task_ids",
     kind: "open-view",
     source: "pages/jobs/useJobsPageState.ts",

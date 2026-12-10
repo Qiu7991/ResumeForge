@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.job-folder-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-block: 4px 8px;
+}
+
+.job-folder-pill {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.job-folder-label {
+  max-width: min(12rem, 45vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-folder-count {
+  font-variant-numeric: tabular-nums;
+}

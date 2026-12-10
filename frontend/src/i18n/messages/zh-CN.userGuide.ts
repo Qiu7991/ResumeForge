@@ -211,6 +211,9 @@ const userGuide = {
   "userGuide.workflow.step1.point32.text":
     "批量填充与悬浮球自动填写都会显示「成功填写数 / 页面表单框总数」成功率。遇到问题点「导出本页诊断」：只含版本、请求编号、控件数、耗时与错误类型，不含简历值、表单值、密码或 Key；完整日志在 设置 → 更新与帮助 → 帮助与诊断 导出诊断包。",
   "userGuide.workflow.step1.point33.lead": "填过什么可以回看",
+  "userGuide.workflow.step1.folders.lead": "按文件夹整理岗位",
+  "userGuide.workflow.step1.folders.text":
+    "在岗位广场点「新建文件夹」，通过行菜单或批量工具栏的「移动到文件夹」归类岗位。删除文件夹后，其中的岗位自动回到「未分类」。",
   "userGuide.workflow.step1.point33.text":
     "底部「填充记录」会保存每次填充的时间、页面、字段、值、结果和快照，**只存本机**。普通切页或关掉受控浏览器不会丢当前草稿；回到网申页可继续，点「结束本次填写」才清理。",
   "userGuide.workflow.step1.actionLabel": "前往岗位广场",

@@ -15,4 +15,4 @@ export const SOURCE_KIND_OPTIONS: { value: "collected" | "manual"; labelKey: Mes
   { value: "manual", labelKey: "jobsPage.filter.sourceManual" },
 ];
 
-export type BatchAction = "status" | "delete" | "enqueue" | null;
+export type BatchAction = "status" | "delete" | "enqueue" | "folder" | null;

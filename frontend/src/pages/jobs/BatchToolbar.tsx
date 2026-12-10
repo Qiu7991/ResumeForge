@@ -7,11 +7,15 @@
  * 删除要走撤销 Toast，这些都留在各自的既有实现里，工具栏不再各持一份状态。
  */
 import { CheckOutlined, ClearOutlined, CloseCircleOutlined } from "@ant-design/icons";
-import { Button, Progress, Select, Space, Typography } from "antd";
+import { Button, Dropdown, Progress, Select, Space, Typography } from "antd";
+import { useContext } from "react";
+import { useRowActionMenu } from "../../components/common/rowActionMenu";
 import { t } from "../../i18n";
 import { JOB_STATUS_LABEL_KEYS } from "../../i18n/enum/jobs";
 import { useLocale } from "../../i18n/i18nContext";
 import type { BulkAiState } from "../../features/jobs/jobBulkAiRunner";
+import { JobFolderContext } from "../../features/jobs/jobFolderContext";
+import { jobFolderMenu } from "../../features/jobs/jobFolderMenu";
 import BulkActionsMenu from "./BulkActionsMenu";
 import type { BulkMenuAction } from "./bulkActionItems";
 import type { BatchAction } from "./jobFilterOptions";
@@ -24,6 +28,7 @@ export function BatchToolbar({
   batchStatus,
   setBatchStatus,
   applyBatchStatus,
+  onMoveToFolder,
   onBulkAction,
   bulkAi,
   onStopBulkAi,
@@ -39,6 +44,7 @@ export function BatchToolbar({
   batchStatus: string | undefined;
   setBatchStatus: (value: string | undefined) => void;
   applyBatchStatus: () => Promise<void>;
+  onMoveToFolder?: (id: number | null) => void;
   /** 六个批量动作统一交回页面处理。 */
   onBulkAction: (action: BulkMenuAction) => void;
   bulkAi: BulkAiState;
@@ -52,6 +58,8 @@ export function BatchToolbar({
   onSelectAllPages?: () => void;
 }) {
   useLocale();
+  const folders = useContext(JobFolderContext);
+  const buildMenu = useRowActionMenu();
   // 下拉的 value 仍是落库的协议值，展示名在渲染期取（见 i18n/enum/jobs.ts）。
   const statusOptions = Object.entries(JOB_STATUS_LABEL_KEYS).map(([value, key]) => ({
     value,
@@ -105,6 +113,21 @@ export function BatchToolbar({
           {t("jobsPage.toolbar.applyStatus")}
         </Button>
         <BulkActionsMenu disabled={selectedJobIds.length === 0 || busy} onAction={onBulkAction} />
+        {onMoveToFolder && (
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: buildMenu(jobFolderMenu(folders?.items ?? [], onMoveToFolder).children ?? []),
+            }}
+          >
+            <Button
+              disabled={selectedJobIds.length === 0 || busy || undefined}
+              loading={batchAction === "folder"}
+            >
+              {t("jobFolders.move")}
+            </Button>
+          </Dropdown>
+        )}
       </Space>
       {bulkAi.running ? (
         <Space size={12} wrap>

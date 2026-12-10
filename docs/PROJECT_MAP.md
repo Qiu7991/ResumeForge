@@ -26,7 +26,7 @@
 | 功能 | 前端页面 | 前端 API 封装 | 后端路由前缀 | 核心业务逻辑 | 数据表（models/） |
 | ---- | ---- | ---- | ---- | ---- | ---- |
 | 首页 | `pages/HomePage.tsx` | `analytics.ts` `reminders.ts` | `/api/stats` `/api/analytics` `/api/reminders` | `analytics.py` `reminder_service.py` | 只读派生 |
-| 岗位广场 | `pages/JobsPage.tsx` | `jobs.ts` | `/api/jobs` | `job/job_service.py` `jd/jd_parser*.py` `job/job_analysis.py` `text_extraction.py` | `job.py` |
+| 岗位广场 | `pages/JobsPage.tsx` | `jobs.ts` `jobFolders.ts` | `/api/jobs` `/api/job-folders` | `job/job_service.py` `job/job_folders.py` `jd/jd_parser*.py` `job/job_analysis.py` `text_extraction.py` | `job.py` `job_folder.py` |
 | 简历中心 | `pages/ResumesPage.tsx` | `resumes.ts` `resumeTemplates.ts` `resumeWriting.ts` `aiTasks.ts`（风险扫描走 `/ai-tasks`，kind=`resume_risk`） | `/api/resumes` `/api/resume-templates` | `resume/resume_generator.py` `resume/resume_content.py` `resume/resume_grounding.py` `resume/resume_layout.py` `pdf_exporter/` `docx_exporter.py` `export_pipeline.py` | `resume.py` `resume_template.py` |
 | 外部简历（子页） | `pages/ExternalResumesPage.tsx`（路由 `/resumes/external`） | `externalResumes.ts` | `/api/external-resumes` | `external_resumes.py` `external_resume_analysis.py` `external_resume_edit.py`（原位改字）`external_resume_versions.py`（历史/对比/恢复） | `external_resume.py` |
 | 投递台 | `pages/ApplyPage.tsx` | `apply.ts` `candidateJob.ts` | `/api/apply` `/api/collect` `/api/candidate-jobs` | `services/apply/*` `services/sites/*` `services/browser/*` | `apply.py` `material.py`(CandidateJob) |

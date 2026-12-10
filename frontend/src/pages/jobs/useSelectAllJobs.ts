@@ -13,6 +13,7 @@ export function useSelectAllJobs({
   status,
   sourceKind,
   incompleteOnly = false,
+  folderId,
   sortState,
   setSelectedJobIds,
 }: {
@@ -22,6 +23,7 @@ export function useSelectAllJobs({
   sourceKind: "" | "collected" | "manual";
   /** 数据完整度筛选（CR-36）：筛选态下「全选全部」只能选中筛选结果。 */
   incompleteOnly?: boolean;
+  folderId?: number;
   /** 排序必须与列表同源：全选拿到的 id 顺序要和用户看到的顺序一致（R14）。 */
   sortState: JobSortState;
   setSelectedJobIds: (updater: (current: number[]) => number[]) => void;
@@ -37,7 +39,7 @@ export function useSelectAllJobs({
   useEffect(() => {
     generationRef.current += 1;
     setSelectAllPagesLoading(false);
-  }, [keyword, jobType, status, sourceKind, incompleteOnly, sortState]);
+  }, [keyword, jobType, status, sourceKind, incompleteOnly, folderId, sortState]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // 跨页全选：按**当前筛选**向后端要全部 id（与列表同一份筛选器），拿到后整体勾选。
@@ -54,6 +56,7 @@ export function useSelectAllJobs({
         status,
         source_kind: sourceKind || undefined,
         incomplete_only: incompleteOnly || undefined,
+        ...(folderId === undefined ? {} : { folder_id: folderId }),
         sort: sortState.sort,
         order: sortState.order ?? undefined,
       });

@@ -213,6 +213,9 @@ const userGuide = {
   "userGuide.workflow.step1.point32.text":
     "Batch filling and the ball's auto-fill show a success rate as “fields filled / total form fields on the page”, and tell you how many were actually recognized and attempted. When something goes wrong, “Export diagnostics” exports only redacted facts — version, request id, control count, elapsed time, error type — never Resume values, form values, passwords or API keys; send it with a screenshot to make it easier to pin down.",
   "userGuide.workflow.step1.point33.lead": "What was filled",
+  "userGuide.workflow.step1.folders.lead": "Organize jobs in folders",
+  "userGuide.workflow.step1.folders.text":
+    "Choose **New folder** on the job board and use **Move to folder** from a row menu or the batch toolbar. Deleting a folder moves its jobs to **Uncategorized**.",
   "userGuide.workflow.step1.point33.text":
     "“Fill records” at the bottom keeps the time, page, field, value, result and snapshot of every fill, **stored on this machine only**. Switching page or closing the dedicated browser keeps the current draft; come back to the Web form page to continue, and only “Finish this fill” clears it.",
   "userGuide.workflow.step1.actionLabel": "Go to the Job board",
