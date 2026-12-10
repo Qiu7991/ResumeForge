@@ -7,6 +7,12 @@ declare const process: { cwd(): string };
 
 const css = readFileSync(`${process.cwd()}/src/styles/jobs-table-fill.css`, "utf8");
 
+it("lets rows keep their natural height when the page has few jobs", () => {
+  expect(css).not.toMatch(
+    /\.ant-table-content\s*>\s*table\s*\{\s*(?:[^}]*;\s*)?height:\s*100%\s*[;}]/,
+  );
+});
+
 it("keeps the header pinned to the scrollable table content and pagination below it", () => {
   expect(css).toMatch(/\.ant-table-thead\s*>\s*tr\s*>\s*th\s*\{[^}]*position:\s*sticky;/);
   expect(css).toMatch(/\.ant-table-thead\s*>\s*tr\s*>\s*th\s*\{[^}]*top:\s*0;/);
