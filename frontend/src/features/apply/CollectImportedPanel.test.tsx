@@ -69,8 +69,7 @@ function renderPanel() {
 }
 
 async function openImportedView() {
-  await screen.findByRole("radio", { name: t("collectResult.view.pending") });
-  fireEvent.click(screen.getByRole("radio", { name: t("collectResult.view.imported") }));
+  fireEvent.click(await screen.findByRole("radio", { name: t("collectResult.view.imported") }));
 }
 
 beforeEach(() => {

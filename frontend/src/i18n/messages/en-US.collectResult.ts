@@ -8,7 +8,6 @@
  * follows them and i18n has no rich-text interpolation.
  */
 const collectResult = {
-  "collectResult.filter.currentRunCount": "This run only ({count})",
   "collectResult.filter.keyword": "Search jobs, companies, or cities",
   "collectResult.emptySearch": "No jobs match your search",
   "collectResult.column.actions": "Actions",
@@ -19,6 +18,8 @@ const collectResult = {
   "collectResult.action.deleteHint": "You can restore these jobs from Trash.",
   "collectResult.action.deleted": "Discarded {count} candidate jobs",
   "collectResult.action.deleteFailed": "Could not discard jobs. Try again.",
+  "collectResult.action.batchLimit":
+    "You can process up to {limit} jobs at once. Select fewer jobs.",
   "collectResult.action.selectPriorities": "Select all priorities ({count})",
   "collectResult.action.scoreSelected": "Score selected ({count})",
   "collectResult.action.scoreUnscored": "Score unscored jobs ({count})",
@@ -43,13 +44,17 @@ const collectResult = {
     "Every collected job not yet imported to your Job Pool, across all runs. Only selected jobs are imported; the rest stay here so you can pick them later.",
   "collectResult.empty":
     "Nothing to import yet (everything may already be imported, or nothing was collected)",
-  "collectResult.filter.currentTaskOnly": "This run only",
-  "collectResult.hintCurrentTask": "Showing jobs from this run that are ready to import",
+  "collectResult.hintCurrentTask": "Import jobs newly staged or found again in this run.",
   "collectResult.emptyCurrentTask": "No jobs to import from this run",
 
-  /** Pending / imported view switch. */
-  "collectResult.view.pending": "Pending",
+  "collectResult.view.current": "This run ({count})",
+  "collectResult.view.pending": "All pending ({count})",
   "collectResult.view.imported": "Imported",
+  "collectResult.sort.label": "Sort jobs pending import",
+  "collectResult.sort.latest": "Newest collected",
+  "collectResult.sort.score": "Match score",
+  "collectResult.run.new": "New this run",
+  "collectResult.run.existing": "Already pending import",
   "collectResult.imported.hint":
     "Staged records already imported into Job Pool; remove entries whose job was deleted to collect them again.",
   "collectResult.imported.empty": "No imported staged records yet",

@@ -54,6 +54,10 @@ const applyCollect = {
   "applyCollect.history.noCity": "无城市",
   "applyCollect.outcome.listSeparator": "、",
   "applyCollect.outcome.interest.invalid": "已跳过 {count} 条失效岗位",
+  "applyCollect.outcome.interest.completed":
+    "{status} · 查看 {scanned} 个收藏 · 新暂存 {added} 个 · 原已在待导入 {pending} 个 · 已在岗位广场 {existing} 个。请在下方「本轮结果」处理待导入岗位。",
+  "applyCollect.outcome.interest.atLeast": "至少 {count}",
+  "applyCollect.outcome.interest.detailMissing": "有 {count} 个岗位未能采到详情",
   "applyCollect.outcome.interest.scan":
     "本轮查看了 {scanned} 个收藏岗位，其中 {known} 个之前已经采集过（不再重复入库）",
   "applyCollect.outcome.interest.scanHint": "调小「只看最新 N 个收藏」可减少查看的收藏。",

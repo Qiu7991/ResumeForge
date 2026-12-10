@@ -1,61 +1,54 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Segmented, Space, Switch, Typography } from "antd";
+import { Segmented, Space, Typography } from "antd";
+import { useId } from "react";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
-
-type View = "pending" | "imported";
+import type { CollectResultView } from "./useCollectResultState";
 
 interface Props {
-  view: View;
-  onViewChange: (view: View) => void;
-  taskId: number | null;
+  view: CollectResultView;
+  onViewChange: (view: CollectResultView) => void;
   hideTitle?: boolean;
-  currentRunCount?: number;
-  onlyCurrentTask: boolean;
-  onOnlyCurrentTaskChange: (checked: boolean) => void;
+  hasRun: boolean;
+  currentRunCount: number;
+  pendingCount: number;
 }
 
 export default function CollectResultHeader({
   view,
   onViewChange,
-  taskId,
   hideTitle = false,
-  currentRunCount = 0,
-  onlyCurrentTask,
-  onOnlyCurrentTaskChange,
+  hasRun,
+  currentRunCount,
+  pendingCount,
 }: Props) {
   useLocale();
-  const currentTaskLabel =
-    taskId === null
-      ? t("collectResult.filter.currentRunCount", { count: currentRunCount })
-      : t("collectResult.filter.currentTaskOnly");
-  const hint = onlyCurrentTask ? "collectResult.hintCurrentTask" : "collectResult.hint";
+  const groupId = useId();
+  const hints = {
+    current: "collectResult.hintCurrentTask",
+    pending: "collectResult.hint",
+    imported: "collectResult.imported.hint",
+  } as const;
   return (
     <Space size={8} wrap>
       {!hideTitle && <Typography.Text strong>{t("collectResult.title")}</Typography.Text>}
-      <Segmented<View>
+      <Segmented<CollectResultView>
         size="small"
+        name={`collect-result-view-${groupId}`}
+        aria-label={t("aiJobs.hunt.resultTitle")}
         value={view}
         onChange={onViewChange}
         options={[
-          { label: t("collectResult.view.pending"), value: "pending" },
+          {
+            label: t("collectResult.view.current", { count: currentRunCount }),
+            value: "current",
+            disabled: !hasRun || undefined,
+          },
+          { label: t("collectResult.view.pending", { count: pendingCount }), value: "pending" },
           { label: t("collectResult.view.imported"), value: "imported" },
         ]}
       />
-      {view === "pending" && (taskId !== null || currentRunCount > 0) && (
-        <Space size={4}>
-          <Switch
-            size="small"
-            aria-label={currentTaskLabel}
-            checked={onlyCurrentTask}
-            onChange={onOnlyCurrentTaskChange}
-          />
-          <Typography.Text>{currentTaskLabel}</Typography.Text>
-        </Space>
-      )}
-      <Typography.Text type="secondary">
-        {t(view === "pending" ? hint : "collectResult.imported.hint")}
-      </Typography.Text>
+      <Typography.Text type="secondary">{t(hints[view])}</Typography.Text>
     </Space>
   );
 }

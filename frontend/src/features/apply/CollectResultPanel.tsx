@@ -1,34 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Alert, App, Button, Collapse, Space, Tag, Typography } from "antd";
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  bulkDeleteCandidateJobs,
-  importCandidateJobs,
-  listCandidateJobs,
-  startCandidateScore,
-  type CandidateJobSort,
-} from "../../api/candidateJob";
+import { Alert, App, Collapse, Space, Tag, Typography } from "antd";
+import { useState } from "react";
 import { getExperiencePreference, saveExperiencePreference } from "../../api/jobHunt";
-import { restoreTrashItems } from "../../api/trash";
 import EmptyState from "../../components/common/EmptyState";
 import PageSkeleton from "../../components/common/PageSkeleton";
 import { useApi } from "../../hooks/useApi";
-import { useToast } from "../../hooks/useToast";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import type { CandidateJob, CandidateJobImportResult } from "../../types";
+import type { DuplicateItem } from "../../types/collectDuplicates";
 import type { MaxAcceptableYears } from "../../types/jobHunt";
 import { matchesExperienceFilter, type ExperienceFilter } from "../jobs/candidate/jdExperience";
-import { UNDO_MAX_IDS } from "../trash/trashType";
 import CollectImportedPanel from "./CollectImportedPanel";
 import CandidateInspectDrawer from "./collect/CandidateInspectDrawer";
 import CollectCandidateTable from "./collect/CollectCandidateTable";
 import CollectExperienceControls from "./collect/CollectExperienceControls";
-import CollectImportFeedback, { type ImportReview } from "./collect/CollectImportFeedback";
+import CollectImportFeedback from "./collect/CollectImportFeedback";
 import CollectResultActionBar from "./collect/CollectResultActionBar";
 import CollectResultHeader from "./collect/CollectResultHeader";
-import { bulkEnqueueJobs, bulkEnqueueSummary } from "./queue/bulkEnqueue";
+import { useCollectCandidateActions } from "./collect/useCollectCandidateActions";
+import { useCollectResultState, type CollectResultScope } from "./collect/useCollectResultState";
+import { usePendingCollectCandidates } from "./collect/usePendingCollectCandidates";
 
 interface Props {
   taskId: number | null;
@@ -38,13 +30,17 @@ interface Props {
   scoreThreshold?: number;
   onScoreThresholdChange?: (next: number) => void;
   currentRunIds?: number[];
+  runKey?: string | number | null;
+  completedRunKey?: string | number | null;
+  duplicateItems?: DuplicateItem[];
+  scope?: CollectResultScope;
+  onPendingChanged?: () => void;
   showDirectQueue?: boolean;
   showFolderImport?: boolean;
   hideQueueColumn?: boolean;
   hideTitle?: boolean;
   scoreRunning?: boolean;
   onScoreStarted?: () => void;
-  onPendingCountChange?: (count: number) => void;
 }
 
 export default function CollectResultPanel({
@@ -55,21 +51,20 @@ export default function CollectResultPanel({
   scoreThreshold,
   onScoreThresholdChange,
   currentRunIds,
+  runKey = taskId,
+  completedRunKey,
+  duplicateItems,
+  scope,
+  onPendingChanged,
   showDirectQueue = true,
   showFolderImport = false,
   hideQueueColumn = false,
   hideTitle = false,
   scoreRunning = false,
   onScoreStarted,
-  onPendingCountChange,
 }: Props) {
   useLocale();
   const { message } = App.useApp();
-  const toast = useToast();
-  const navigate = useNavigate();
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [view, setView] = useState<"pending" | "imported">("pending");
-  const [onlyCurrentTask, setOnlyCurrentTask] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [experienceFilter, setExperienceFilter] = useState<ExperienceFilter>("all");
   const [savingExperience, setSavingExperience] = useState(false);
@@ -78,50 +73,65 @@ export default function CollectResultPanel({
     refreshOnRequest: false,
   });
   const experienceLimit = experiencePreference.data?.max_acceptable_years;
-  const [inspectId, setInspectId] = useState<number | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [startingScore, setStartingScore] = useState(false);
-  const [lastResult, setLastResult] = useState<CandidateJobImportResult | null>(null);
-  const [review, setReview] = useState<ImportReview | null>(null);
-  const [sort, setSort] = useState<CandidateJobSort>(() =>
-    scoreThreshold === undefined ? "created_desc" : "score_desc",
-  );
-  const collectTaskId = onlyCurrentTask ? (taskId ?? undefined) : undefined;
-  const { data, loading, error, reload } = useApi<CandidateJob[]>(
-    () =>
-      listCandidateJobs({
-        status: "pending",
-        sort,
-        ...(collectTaskId === undefined ? {} : { collectTaskId }),
-      }),
-    [refreshKey, sort, collectTaskId],
-    { refetchOnFocus: {} },
-  );
+  const { view, setView, sort, setSort, hasRun, getRunRows } = useCollectResultState({
+    taskId,
+    runKey,
+    completedRunKey,
+    currentRunIds,
+    duplicateItems,
+    scope,
+    scoreThreshold,
+  });
+  const { data, loading, error, reload, setData } = usePendingCollectCandidates(refreshKey, sort);
+  const actions = useCollectCandidateActions({
+    reload: async () => {
+      if (onPendingChanged) onPendingChanged();
+      else await reload();
+    },
+    onProcessed: (ids) => setData((rows) => rows?.filter((row) => !ids.includes(row.id))),
+    onImported,
+    scoreRunning,
+    onScoreStarted,
+  });
+  const {
+    selectedIds,
+    setSelectedIds,
+    inspectId,
+    setInspectId,
+    importing,
+    deleting,
+    startingScore,
+    lastResult,
+    setLastResult,
+    review,
+    setReview,
+    doImport,
+    discard,
+    runScore,
+  } = actions;
 
-  const [prevTaskId, setPrevTaskId] = useState(taskId);
-  if (prevTaskId !== taskId) {
-    setPrevTaskId(taskId);
+  const [previousRun, setPreviousRun] = useState(runKey);
+  const [previousView, setPreviousView] = useState(view);
+  if (previousRun !== runKey || previousView !== view) {
+    setPreviousRun(runKey);
+    setPreviousView(view);
     setSelectedIds([]);
+    setInspectId(null);
     setLastResult(null);
     setReview(null);
-  }
-  if (onlyCurrentTask && taskId === null && !currentRunIds?.length) {
-    setOnlyCurrentTask(false);
-    setSelectedIds([]);
+    if (view === "current") {
+      setKeyword("");
+      setExperienceFilter("all");
+    }
   }
 
   const pendingCount = data?.length ?? 0;
-  useEffect(() => {
-    onPendingCountChange?.(pendingCount);
-  }, [pendingCount, onPendingCountChange]);
 
-  const currentRun = onlyCurrentTask && taskId === null ? new Set(currentRunIds) : null;
+  const current = view === "current";
+  const run = getRunRows(data ?? []);
   const query = keyword.trim().toLowerCase();
-  const candidates = (data ?? []).filter(
+  const candidates = (current ? run.rows : (data ?? [])).filter(
     (row) =>
-      (collectTaskId === undefined || row.collect_task_id === collectTaskId) &&
-      (!currentRun || currentRun.has(row.id)) &&
       matchesExperienceFilter(experienceFilter, row.jd_experience, experienceLimit) &&
       (!query ||
         [row.title, row.company, row.location].some((value) =>
@@ -130,10 +140,10 @@ export default function CollectResultPanel({
   );
   const visibleIds = new Set(candidates.map((row) => row.id));
   const selection = selectedIds.filter((id) => visibleIds.has(id));
-  const above =
-    scoreThreshold === undefined
-      ? []
-      : candidates.filter((row) => row.score_total != null && row.score_total >= scoreThreshold);
+  const splitByScore = !current && sort !== "created_desc" && scoreThreshold !== undefined;
+  const above = !splitByScore
+    ? []
+    : candidates.filter((row) => row.score_total != null && row.score_total >= scoreThreshold);
   const aboveIds = new Set(above.map((row) => row.id));
   const below = candidates.filter((row) => !aboveIds.has(row.id));
   const busy = disabled || importing || deleting;
@@ -150,139 +160,6 @@ export default function CollectResultPanel({
     }
   };
 
-  const doImport = async (
-    ids: number[],
-    { queue = false, folderId }: { queue?: boolean; folderId?: number | null } = {},
-  ) => {
-    if (!ids.length) return;
-    setImporting(true);
-    try {
-      const result =
-        folderId === undefined
-          ? await importCandidateJobs(ids)
-          : await importCandidateJobs(ids, folderId);
-      setLastResult(result);
-      if (queue) {
-        const jobIds = result.results.flatMap((item) =>
-          (item.outcome === "imported" || item.outcome === "duplicate") && item.job_id
-            ? [item.job_id]
-            : [],
-        );
-        if (!jobIds.length) {
-          message.warning(t("collectResult.queue.nothingToQueue"));
-          await reload();
-          return;
-        }
-        const outcome = await bulkEnqueueJobs(jobIds);
-        message.success({
-          content: (
-            <span>
-              {t("collectResult.queue.success", {
-                count: result.imported,
-                summary: bulkEnqueueSummary(outcome),
-              })}
-              <Button
-                type="link"
-                size="small"
-                style={{ padding: 0 }}
-                onClick={() => navigate("/apply?tab=queue")}
-              >
-                {t("collectResult.queue.successAction")}
-              </Button>
-            </span>
-          ),
-          duration: 6,
-        });
-      } else if (result.imported > 0) {
-        const importedJobIds = result.results.flatMap((item) =>
-          item.outcome === "imported" && item.job_id ? [item.job_id] : [],
-        );
-        setReview({ count: result.imported, ids: importedJobIds });
-        message.success({
-          content: (
-            <span>
-              {t("collectResult.import.success", { count: result.imported })}
-              <Button
-                type="link"
-                size="small"
-                style={{ padding: 0 }}
-                onClick={() => navigate("/jobs")}
-              >
-                {t("collectResult.import.successAction")}
-              </Button>
-            </span>
-          ),
-          duration: 6,
-        });
-      } else {
-        message.warning(
-          t("collectResult.import.noneAdded", {
-            count: result.results.filter((item) => item.outcome !== "imported").length,
-          }),
-        );
-      }
-      setSelectedIds((previous) => previous.filter((id) => !ids.includes(id)));
-      await reload();
-      onImported?.(result);
-    } catch (err) {
-      message.error(
-        err instanceof Error
-          ? err.message
-          : t(queue ? "collectResult.queue.failed" : "collectResult.import.failed"),
-      );
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const discard = async (ids: number[]) => {
-    if (!ids.length) return;
-    setDeleting(true);
-    try {
-      const { deleted } = await bulkDeleteCandidateJobs(ids);
-      const label = t("collectResult.action.deleted", { count: deleted });
-      if (deleted === ids.length && ids.length <= UNDO_MAX_IDS) {
-        toast.undo(label, {
-          label: t("toast.undo.label"),
-          onClick: async () => {
-            const result = await restoreTrashItems(
-              ids.map((id) => ({ type_key: "candidate_job", id })),
-            );
-            if (result.restored > 0) {
-              toast.success(t("toast.restored.batch", { count: result.restored }));
-              await reload();
-            } else {
-              toast.error(t("toast.restore.failed"));
-            }
-          },
-        });
-      } else {
-        toast.success(label);
-      }
-      setSelectedIds((previous) => previous.filter((id) => !ids.includes(id)));
-      setInspectId((previous) => (previous !== null && ids.includes(previous) ? null : previous));
-      await reload();
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : t("collectResult.action.deleteFailed"));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const runScore = async (ids: number[], force: boolean) => {
-    if (!ids.length || startingScore || scoreRunning) return;
-    setStartingScore(true);
-    try {
-      const scoreTask = await startCandidateScore({ candidateIds: ids, force });
-      if (scoreTask.error) message.error(scoreTask.error);
-      onScoreStarted?.();
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : t("collectResult.action.scoreFailed"));
-    } finally {
-      setStartingScore(false);
-    }
-  };
-
   const renderTable = (rows: CandidateJob[]) => (
     <CollectCandidateTable
       rows={rows}
@@ -290,9 +167,11 @@ export default function CollectResultPanel({
       selectedIds={selection}
       onSelect={setSelectedIds}
       sort={sort}
-      onSort={setSort}
+      onSort={current || busy ? undefined : setSort}
+      runLabels={current ? run.labels : undefined}
+      hideQueueColumn={hideQueueColumn}
       onInspect={setInspectId}
-      onDelete={hideQueueColumn ? (id) => void discard([id]) : undefined}
+      onDelete={hideQueueColumn || current ? (id) => void discard([id]) : undefined}
       disabled={busy}
     />
   );
@@ -303,14 +182,10 @@ export default function CollectResultPanel({
         <CollectResultHeader
           view={view}
           onViewChange={setView}
-          taskId={taskId}
           hideTitle={hideTitle}
-          currentRunCount={currentRunIds?.length}
-          onlyCurrentTask={onlyCurrentTask}
-          onOnlyCurrentTaskChange={(checked) => {
-            setOnlyCurrentTask(checked);
-            setSelectedIds([]);
-          }}
+          hasRun={hasRun}
+          currentRunCount={run.rows.length}
+          pendingCount={pendingCount}
         />
         {view === "imported" ? (
           <CollectImportedPanel
@@ -328,17 +203,17 @@ export default function CollectResultPanel({
               onCloseReview={() => setReview(null)}
               onCloseProblems={() => setLastResult(null)}
             />
-            {(!!data?.length || scoreThreshold !== undefined) && (
+            {(view === "pending" || candidates.length > 0) && (
               <CollectResultActionBar
                 candidates={candidates}
-                aboveIds={scoreThreshold === undefined ? undefined : Array.from(aboveIds)}
+                aboveIds={splitByScore ? Array.from(aboveIds) : undefined}
                 selectedIds={selection}
                 onSelect={setSelectedIds}
                 disabled={disabled}
                 importing={importing}
                 deleting={deleting}
                 onImport={(folderId) => void doImport(selection, { folderId })}
-                showFolderImport={showFolderImport}
+                showFolderImport={showFolderImport || current}
                 onImportAndQueue={
                   showDirectQueue ? () => void doImport(selection, { queue: true }) : undefined
                 }
@@ -352,7 +227,9 @@ export default function CollectResultPanel({
                   setKeyword(value);
                   setSelectedIds([]);
                 }}
-                scoreThreshold={scoreThreshold}
+                sort={current ? undefined : sort}
+                onSort={setSort}
+                scoreThreshold={current ? undefined : scoreThreshold}
                 onScoreThresholdChange={onScoreThresholdChange}
                 experienceControls={
                   scoreThreshold !== undefined && (
@@ -383,12 +260,12 @@ export default function CollectResultPanel({
                     ? "aiJobs.experience.noMatches"
                     : query
                       ? "collectResult.emptySearch"
-                      : onlyCurrentTask
+                      : current
                         ? "collectResult.emptyCurrentTask"
                         : "collectResult.empty",
                 )}
               />
-            ) : scoreThreshold === undefined ? (
+            ) : !splitByScore ? (
               renderTable(candidates)
             ) : (
               <>

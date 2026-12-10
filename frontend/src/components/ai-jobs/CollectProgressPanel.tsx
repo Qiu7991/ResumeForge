@@ -35,6 +35,9 @@ interface Props {
   collecting: boolean;
   onStartBrowser: () => void;
   startingBrowser: boolean;
+  disabled?: boolean;
+  pendingRefreshKey?: string | number;
+  onPendingChanged?: () => void;
 }
 
 /* 状态色走设计 token（`theme/design-tokens.css`），不写死十六进制：
@@ -224,6 +227,9 @@ export default function CollectProgressPanel({
   collecting,
   onStartBrowser,
   startingBrowser,
+  disabled,
+  pendingRefreshKey,
+  onPendingChanged,
 }: Props) {
   // 模块级 t() 必须订阅语言变化，否则切语言后这一块不重渲染。
   useLocale();
@@ -410,7 +416,12 @@ export default function CollectProgressPanel({
         (task.status === "completed" || task.status === "stopped") &&
         Boolean(task.duplicate_items?.length) && (
           <div style={{ marginTop: 8 }}>
-            <DuplicateItemsCollapse {...task} />
+            <DuplicateItemsCollapse
+              {...task}
+              disabled={disabled}
+              pendingRefreshKey={pendingRefreshKey}
+              onPendingChanged={onPendingChanged}
+            />
           </div>
         )}
     </div>

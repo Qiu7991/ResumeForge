@@ -39,6 +39,8 @@ interface Props {
    */
   refreshKey?: string | number;
   interestOnly?: boolean;
+  pendingRefreshKey?: string | number;
+  onPendingChanged?: () => void;
 }
 
 /**
@@ -115,10 +117,15 @@ export default function CollectRecordsPanel({
   disabled = false,
   refreshKey = 0,
   interestOnly = false,
+  pendingRefreshKey = 0,
+  onPendingChanged,
 }: Props) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后摘要行停在旧文案。
   useLocale();
   const [page, setPage] = useState(1);
+  const [pendingTick, setPendingTick] = useState(0);
+  const pendingKey = `${pendingRefreshKey}-${pendingTick}`;
+  const refreshPending = onPendingChanged ?? (() => setPendingTick((tick) => tick + 1));
   // 服务端分页：total 来自响应的 total 字段，翻页 / refreshKey 变化都重新拉取。
   const { data, loading, error } = useApi(
     () => listApplyTasksPage("collect", page, COLLECT_PAGE_SIZE),
@@ -173,8 +180,21 @@ export default function CollectRecordsPanel({
                       {...interestCollectionOutcome(record)}
                     />
                   )}
-                  <DuplicateItemsCollapse {...record.config} />
-                  {!interestOnly && <CollectResultPanel taskId={record.id} disabled={disabled} />}
+                  <DuplicateItemsCollapse
+                    {...record.config}
+                    disabled={disabled}
+                    pendingRefreshKey={pendingKey}
+                    onPendingChanged={refreshPending}
+                  />
+                  {!interestOnly && (
+                    <CollectResultPanel
+                      taskId={record.id}
+                      duplicateItems={record.config.duplicate_items}
+                      disabled={disabled}
+                      refreshKey={pendingKey}
+                      onPendingChanged={refreshPending}
+                    />
+                  )}
                   {/* 批次完成后给下一步入口（RF-Q1）：候选岗位的终点是岗位广场，不给入口
                     用户不知道"采完/导完然后呢"。投递批次的对应入口在 ApplyProgressPanel
                     （「去求职进度跟进」→ /tracker），那是另一条链路的终点。 */}

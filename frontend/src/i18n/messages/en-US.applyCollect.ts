@@ -58,6 +58,10 @@ const applyCollect = {
   "applyCollect.history.noCity": "No city",
   "applyCollect.outcome.listSeparator": ", ",
   "applyCollect.outcome.interest.invalid": "Skipped {count} expired Jobs",
+  "applyCollect.outcome.interest.completed":
+    "{status} · Checked {scanned} favorites · Staged {added} new · {pending} already pending · {existing} on the Job Board. Review pending jobs under This run below.",
+  "applyCollect.outcome.interest.atLeast": "at least {count}",
+  "applyCollect.outcome.interest.detailMissing": "Could not collect details for {count} jobs",
   "applyCollect.outcome.interest.scan":
     "Checked {scanned} favorite Jobs this run; {known} were already collected earlier (not added twice)",
   "applyCollect.outcome.interest.scanHint": 'Lower "Newest N favorites only" to check fewer.',

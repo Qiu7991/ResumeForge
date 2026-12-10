@@ -109,12 +109,16 @@ export default function NativeJobHuntView({ status }: Props) {
     normalizeBoolean(raw, false),
   );
   const [blocklistOpen, setBlocklistOpen] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
   const [refreshTick, setRefreshTick] = useState(0);
   const refreshResults = useCallback(() => setRefreshTick((tick) => tick + 1), []);
   const [mode, setMode] = useState<CollectSource | null>(null);
   const interestMode = mode === "interest";
   const interestCollection = useInterestCollectTask(mode !== null, refreshResults);
+  const interestTask = interestCollection.notFound ? null : interestCollection.task;
+  const pendingDisabled = collecting || interestCollection.active;
+  const runKey = interestMode ? (interestTask?.id ?? null) : (task?.task_id ?? null);
+  const runStatus = interestMode ? interestTask?.status : task?.status;
+  const completedRunKey = runStatus === "completed" || runStatus === "stopped" ? runKey : null;
   const { scoreTask, watchScoreTask } = useCandidates(undefined, {
     fetchList: false,
     onScoreFinished: refreshResults,
@@ -263,7 +267,12 @@ export default function NativeJobHuntView({ status }: Props) {
         ]}
       />
       {interestMode && (
-        <InterestCollectPanel collection={interestCollection} disabled={collecting} />
+        <InterestCollectPanel
+          collection={interestCollection}
+          disabled={collecting}
+          pendingRefreshKey={refreshTick}
+          onPendingChanged={refreshResults}
+        />
       )}
       {!interestMode && error && (
         <Alert
@@ -386,26 +395,30 @@ export default function NativeJobHuntView({ status }: Props) {
             collecting={collecting}
             onStartBrowser={() => void onStartBrowser()}
             startingBrowser={startingBrowser}
+            disabled={pendingDisabled}
+            pendingRefreshKey={refreshTick}
+            onPendingChanged={refreshResults}
           />
         )}
       </Card>
       <Card
         size="small"
-        title={
-          <Space>
-            {t("aiJobs.hunt.resultTitle")}
-            <Text type="secondary">{t("aiJobs.hunt.pendingCount", { count: pendingCount })}</Text>
-          </Space>
-        }
+        title={t("aiJobs.hunt.resultTitle")}
         extra={
-          <Button size="small" onClick={refreshResults}>
+          <Button size="small" aria-label={t("aiJobs.native.refresh")} onClick={refreshResults}>
             {t("aiJobs.native.refresh")}
           </Button>
         }
       >
         <CollectResultPanel
-          taskId={interestMode ? (interestCollection.task?.id ?? null) : null}
-          disabled={collecting || interestCollection.active}
+          taskId={interestMode ? (interestTask?.id ?? null) : null}
+          runKey={runKey}
+          completedRunKey={completedRunKey}
+          duplicateItems={
+            interestMode ? interestTask?.config.duplicate_items : task?.duplicate_items
+          }
+          scope={interestMode ? "interest" : "search"}
+          disabled={pendingDisabled}
           currentRunIds={interestMode ? undefined : (task?.candidate_ids ?? [])}
           scoreThreshold={threshold}
           onScoreThresholdChange={setThreshold}
@@ -416,7 +429,7 @@ export default function NativeJobHuntView({ status }: Props) {
           scoreRunning={scoreRunning}
           onScoreStarted={watchScoreTask}
           refreshKey={refreshTick}
-          onPendingCountChange={setPendingCount}
+          onPendingChanged={refreshResults}
         />
       </Card>
     </div>

@@ -155,33 +155,33 @@ describe("CollectResultPanel", () => {
     );
   });
 
-  it("filters pending jobs by the current run and restores the default query", async () => {
-    apiMocks.listCandidateJobs.mockResolvedValue([]);
+  it("filters the same pending list by collection task and restores the all-pending view", async () => {
+    apiMocks.listCandidateJobs.mockResolvedValue([
+      candidate({ title: "Current match" }),
+      candidate({ id: 2, title: "Earlier match", collect_task_id: 6 }),
+    ]);
     renderPanel();
 
     expect(t("collectResult.hint")).not.toContain("**");
     expect(screen.getByText(t("collectResult.hint"))).toBeInTheDocument();
-    await screen.findByText(t("collectResult.empty"));
-    const filter = screen.getByRole("switch", { name: t("collectResult.filter.currentTaskOnly") });
-    expect(filter).not.toBeChecked();
-    fireEvent.click(filter);
-    await waitFor(() =>
-      expect(apiMocks.listCandidateJobs).toHaveBeenLastCalledWith({
-        status: "pending",
-        sort: "created_desc",
-        collectTaskId: 7,
-      }),
-    );
-    expect(await screen.findByText(t("collectResult.emptyCurrentTask"))).toBeInTheDocument();
+    expect(await screen.findByText("Earlier match")).toBeInTheDocument();
+    const current = screen.getByRole("radio", {
+      name: t("collectResult.view.current", { count: 1 }),
+    });
+    expect(current).not.toBeChecked();
+    fireEvent.click(current);
+    expect(screen.getByText("Current match")).toBeInTheDocument();
+    expect(screen.queryByText("Earlier match")).not.toBeInTheDocument();
     expect(screen.getByText(t("collectResult.hintCurrentTask"))).toBeInTheDocument();
 
-    fireEvent.click(filter);
-    await waitFor(() =>
-      expect(apiMocks.listCandidateJobs).toHaveBeenLastCalledWith({
-        status: "pending",
-        sort: "created_desc",
-      }),
+    fireEvent.click(
+      screen.getByRole("radio", { name: t("collectResult.view.pending", { count: 2 }) }),
     );
+    expect(screen.getByText("Earlier match")).toBeInTheDocument();
+    expect(apiMocks.listCandidateJobs).toHaveBeenCalledExactlyOnceWith({
+      status: "pending",
+      sort: "created_desc",
+    });
   });
 
   it("没有勾选任何岗位时不能导入", async () => {

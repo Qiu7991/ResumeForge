@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { SendOutlined, UploadOutlined } from "@ant-design/icons";
-import { Button, Input, InputNumber, Popconfirm, Space, Tooltip } from "antd";
-import type { ReactNode } from "react";
+import { Button, Input, InputNumber, Popconfirm, Segmented, Space, Tooltip } from "antd";
+import { useId, type ReactNode } from "react";
+import type { CandidateJobSort } from "../../../api/candidateJob";
 import { listJobFolders } from "../../../api/jobFolders";
 import { useApi } from "../../../hooks/useApi";
 import { t } from "../../../i18n";
@@ -27,6 +28,8 @@ interface Props {
   scoreRunning: boolean;
   keyword: string;
   onKeywordChange: (value: string) => void;
+  sort?: CandidateJobSort;
+  onSort: (sort: CandidateJobSort) => void;
   scoreThreshold?: number;
   onScoreThresholdChange?: (next: number) => void;
   experienceControls?: ReactNode;
@@ -48,11 +51,14 @@ export default function CollectResultActionBar({
   scoreRunning,
   keyword,
   onKeywordChange,
+  sort,
+  onSort,
   scoreThreshold,
   onScoreThresholdChange,
   experienceControls,
 }: Props) {
   useLocale();
+  const groupId = useId();
   const folders = useApi(listJobFolders, [], { enabled: showFolderImport, refetchOnFocus: {} });
   const count = selectedIds.length;
   const busy = disabled || importing || deleting;
@@ -174,6 +180,20 @@ export default function CollectResultActionBar({
         />
       </Space>
       <div className="collect-result-action-filters">
+        {sort && (
+          <Segmented
+            size="small"
+            name={`collect-result-sort-${groupId}`}
+            aria-label={t("collectResult.sort.label")}
+            disabled={busy || undefined}
+            value={sort === "created_desc" ? "created_desc" : "score_desc"}
+            onChange={onSort}
+            options={[
+              { label: t("collectResult.sort.latest"), value: "created_desc" },
+              { label: t("collectResult.sort.score"), value: "score_desc" },
+            ]}
+          />
+        )}
         <Input.Search
           size="small"
           allowClear

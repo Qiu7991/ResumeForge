@@ -219,6 +219,12 @@ export default function CollectPanel({ disabled, onStarted, collectTask, progres
       {/* 采集结果只陈列、不入库：勾选后才进岗位广场。 */}
       <CollectResultPanel
         taskId={collectTask?.id ?? null}
+        completedRunKey={
+          collectTask?.status === "completed" || collectTask?.status === "stopped"
+            ? collectTask.id
+            : null
+        }
+        duplicateItems={collectTask?.config?.duplicate_items}
         disabled={disabled}
         refreshKey={`${collectTask?.status ?? ""}-${collectTask?.processed ?? 0}-${collectTask?.finished_at ?? ""}`}
       />

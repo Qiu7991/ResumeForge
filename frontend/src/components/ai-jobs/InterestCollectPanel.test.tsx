@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
+import { TASK_STATUS_LABEL_KEYS } from "../../i18n/enum/apply";
 import { SAVED_DUPLICATE } from "../../test/collectDuplicatesFixture";
 import type { ApplyTaskDetail, BrowserStatus, CollectConfig, CollectConfigOut } from "../../types";
 import InterestCollectPanel from "./InterestCollectPanel";
@@ -236,7 +237,7 @@ it("starts with all five settings while advanced is collapsed, then pauses, resu
 });
 
 it.each([0, 2])(
-  "shows progress for a failed run only after jobs were processed (%i)",
+  "keeps the processed count for a failed run without an active progress bar (%i)",
   async (processed) => {
     const task = { ...TASK, status: "failed", processed, message: "Browser disconnected" };
     api.getCurrentTask.mockResolvedValue(task);
@@ -246,11 +247,71 @@ it.each([0, 2])(
     const count = t("applyProgress.count.processed", { done: processed, total: task.total });
     if (processed) {
       expect(screen.getByText(count)).toBeVisible();
-      expect(screen.getByRole("progressbar")).toBeVisible();
     } else {
       expect(screen.queryByText(count)).not.toBeInTheDocument();
-      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     }
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  },
+);
+
+it.each(["completed", "stopped"] as const)(
+  "shows one compact summary and retains exception warnings for a %s run",
+  async (status) => {
+    const task = {
+      ...TASK,
+      status,
+      processed: 3,
+      succeeded: 3,
+      message: "The old completion message",
+      config: {
+        ...TASK.config,
+        interest_scanned: 12,
+        interest_previously_collected: 3,
+        interest_invalid: 2,
+        detail_missing: 1,
+        blocked: 2,
+        skipped_trashed: 1,
+        duplicate_items: [
+          SAVED_DUPLICATE,
+          { ...SAVED_DUPLICATE, existing_id: 24, reason: "existing_candidate" },
+          { ...SAVED_DUPLICATE, existing_id: 25, reason: "existing_candidate" },
+          { ...SAVED_DUPLICATE, existing_id: 26, reason: "trashed_job" },
+        ],
+      },
+    };
+    api.getCurrentTask.mockResolvedValue(task);
+    api.getCollectTaskDetail.mockResolvedValue(task);
+    renderPanel();
+
+    const statusLabel = t(TASK_STATUS_LABEL_KEYS[status]);
+    const summary = t("applyCollect.outcome.interest.completed", {
+      status: statusLabel,
+      scanned: 12,
+      added: 3,
+      pending: 2,
+      existing: 1,
+    });
+    expect(await screen.findByText(summary)).toBeVisible();
+    expect(screen.queryByText(statusLabel, { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByText(task.message)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        t("applyCollect.outcome.interest.scanWithTrashed", {
+          scanned: 12,
+          known: 3,
+          trashed: 1,
+        }),
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(t("applyCollect.outcome.interest.invalid", { count: 2 })),
+    ).toBeVisible();
+    expect(
+      screen.getByText(t("applyCollect.outcome.interest.detailMissing", { count: 1 })),
+    ).toBeVisible();
+    expect(screen.getByText(t("aiJobs.native.blockedCount", { count: 2 }))).toBeVisible();
+    expect(screen.getByText(t("applyCollect.outcome.trashed", { count: 1 }))).toBeVisible();
   },
 );
 

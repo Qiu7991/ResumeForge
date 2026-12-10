@@ -18,8 +18,7 @@ import { formatErrorGuidance } from "../../api/errorGuidance";
 import PageSkeleton from "../common/PageSkeleton";
 import BrowserStatusBar from "../../features/apply/BrowserStatusBar";
 import CollectRecordsPanel from "../../features/apply/CollectRecordsPanel";
-import CollectOutcomeAlerts from "../../features/apply/collect/CollectOutcomeAlerts";
-import { interestCollectionOutcome } from "../../features/apply/collect/collectTaskSummary";
+import { interestCollectionCompletion } from "../../features/apply/collect/collectTaskSummary";
 import { saveCollectConfig } from "../../features/apply/collect/saveCollectConfig";
 import { useApi } from "../../hooks/useApi";
 import { t, type MessageKey } from "../../i18n";
@@ -94,9 +93,16 @@ function InterestFields({ fields, locked }: { fields: InterestField[]; locked: b
 interface Props {
   collection: ReturnType<typeof useInterestCollectTask>;
   disabled: boolean;
+  pendingRefreshKey?: string | number;
+  onPendingChanged?: () => void;
 }
 
-export default function InterestCollectPanel({ collection, disabled }: Props) {
+export default function InterestCollectPanel({
+  collection,
+  disabled,
+  pendingRefreshKey,
+  onPendingChanged,
+}: Props) {
   useLocale();
   const { message } = App.useApp();
   const [form] = Form.useForm<InterestSettings>();
@@ -142,6 +148,8 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
   };
 
   const paused = task?.status === "paused" || task?.status === "breaker_paused";
+  const finished = !active && (task?.status === "completed" || task?.status === "stopped");
+  const completion = task && !active ? interestCollectionCompletion(task) : null;
   const currentStepKey = stepKey(task?.current_step ?? "");
   const statusKey = task && TASK_STATUS_LABEL_KEYS[task.status];
   const locked = disabled || active || starting || saving;
@@ -221,15 +229,35 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
           )}
           {task && !collection.notFound && (
             <Flex vertical gap={8}>
-              <Alert
-                type={task.status === "failed" ? "error" : paused ? "warning" : "info"}
-                showIcon
-                title={statusKey ? t(statusKey) : task.status}
-                description={
-                  task.message || (currentStepKey ? t(currentStepKey) : task.current_step)
-                }
-              />
-              {(task.status !== "failed" || task.processed > 0) && (
+              {finished && completion ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  title={t("applyCollect.outcome.interest.completed", {
+                    status: statusKey ? t(statusKey) : task.status,
+                    scanned: completion.hasScannedCount
+                      ? completion.scanned
+                      : t("applyCollect.outcome.interest.atLeast", { count: completion.scanned }),
+                    added: task.succeeded,
+                    pending: completion.incompleteBreakdown
+                      ? t("applyCollect.outcome.interest.atLeast", { count: completion.pending })
+                      : completion.pending,
+                    existing: completion.incompleteBreakdown
+                      ? t("applyCollect.outcome.interest.atLeast", { count: completion.existing })
+                      : completion.existing,
+                  })}
+                />
+              ) : (
+                <Alert
+                  type={task.status === "failed" ? "error" : paused ? "warning" : "info"}
+                  showIcon
+                  title={statusKey ? t(statusKey) : task.status}
+                  description={
+                    task.message || (currentStepKey ? t(currentStepKey) : task.current_step)
+                  }
+                />
+              )}
+              {(active || task.processed > 0) && !finished && (
                 <>
                   <span>
                     {t("applyProgress.count.processed", {
@@ -237,13 +265,15 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
                       total: task.total,
                     })}
                   </span>
-                  <Progress
-                    showInfo={false}
-                    aria-label={t("applyProgress.kind.collect")}
-                    percent={
-                      task.total > 0 ? Math.min(100, (task.processed / task.total) * 100) : 0
-                    }
-                  />
+                  {(task.status === "running" || paused) && (
+                    <Progress
+                      showInfo={false}
+                      aria-label={t("applyProgress.kind.collect")}
+                      percent={
+                        task.total > 0 ? Math.min(100, (task.processed / task.total) * 100) : 0
+                      }
+                    />
+                  )}
                 </>
               )}
               {active ? (
@@ -263,16 +293,52 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
                   </Button>
                 </Space>
               ) : (
-                <>
-                  <CollectOutcomeAlerts
-                    unmapped={[]}
-                    siteFiltered={null}
-                    {...interestCollectionOutcome(task)}
-                  />
-                  {(task.status === "completed" || task.status === "stopped") && (
-                    <DuplicateItemsCollapse {...task.config} />
-                  )}
-                </>
+                completion && (
+                  <>
+                    {completion.interestInvalid > 0 && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        title={t("applyCollect.outcome.interest.invalid", {
+                          count: completion.interestInvalid,
+                        })}
+                      />
+                    )}
+                    {completion.detailMissing > 0 && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        title={t("applyCollect.outcome.interest.detailMissing", {
+                          count: completion.detailMissing,
+                        })}
+                      />
+                    )}
+                    {completion.blocked > 0 && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        title={t("aiJobs.native.blockedCount", { count: completion.blocked })}
+                      />
+                    )}
+                    {completion.skippedTrashed > 0 && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        title={t("applyCollect.outcome.trashed", {
+                          count: completion.skippedTrashed,
+                        })}
+                      />
+                    )}
+                    {finished && (
+                      <DuplicateItemsCollapse
+                        {...task.config}
+                        disabled={disabled}
+                        pendingRefreshKey={pendingRefreshKey}
+                        onPendingChanged={onPendingChanged}
+                      />
+                    )}
+                  </>
+                )
               )}
             </Flex>
           )}
@@ -284,7 +350,15 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
           {
             key: "records",
             label: t("applyCollect.interestRecords.title"),
-            children: <CollectRecordsPanel interestOnly refreshKey={recordsKey} />,
+            children: (
+              <CollectRecordsPanel
+                interestOnly
+                disabled={disabled || active}
+                refreshKey={recordsKey}
+                pendingRefreshKey={pendingRefreshKey}
+                onPendingChanged={onPendingChanged}
+              />
+            ),
           },
         ]}
       />

@@ -230,13 +230,16 @@ describe("candidate triage", () => {
     expect(screen.getByRole("button", { name: high })).toBeInTheDocument();
     expect(screen.queryByText(t("aiJobs.hunt.below", { score: 70 }))).not.toBeInTheDocument();
     fireEvent.change(search, { target: { value: "" } });
-    const run = screen.getByRole("switch", {
-      name: t("collectResult.filter.currentRunCount", { count: 1 }),
+    const run = screen.getByRole("radio", {
+      name: t("collectResult.view.current", { count: 1 }),
     });
     fireEvent.click(run);
     expect(screen.queryByRole("button", { name: high })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: low })).toBeVisible();
     expect(api.listCandidateJobs).toHaveBeenCalledOnce();
-    fireEvent.click(run);
+    fireEvent.click(
+      screen.getByRole("radio", { name: t("collectResult.view.pending", { count: 3 }) }),
+    );
 
     fireEvent.change(screen.getByLabelText(t("aiJobs.hunt.threshold")), {
       target: { value: "50" },

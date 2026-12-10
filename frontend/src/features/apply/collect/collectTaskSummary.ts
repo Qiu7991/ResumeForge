@@ -30,6 +30,29 @@ export function interestCollectionOutcome(task: ApplyTask) {
   };
 }
 
+export function interestCollectionCompletion(task: ApplyTask) {
+  const outcome = interestCollectionOutcome(task);
+  const items = Array.isArray(task.config.duplicate_items) ? task.config.duplicate_items : [];
+  const pending = items.filter(({ reason }) => reason === "existing_candidate").length;
+  const existing = items.filter(({ reason }) => reason === "existing_job").length;
+  const incompleteBreakdown =
+    typeof task.config.interest_previously_collected === "number"
+      ? outcome.interestPreviouslyCollected > pending + existing
+      : task.config.duplicate_items_truncated ||
+        (task.config.duplicate_items_total ?? 0) > items.length;
+  const hasScannedCount = typeof task.config.interest_scanned === "number";
+  return {
+    ...outcome,
+    scanned: hasScannedCount ? outcome.interestScanned : task.processed + task.skipped,
+    hasScannedCount,
+    pending,
+    existing,
+    incompleteBreakdown,
+    detailMissing: Number(task.config.detail_missing) || 0,
+    blocked: Number(task.config.blocked) || 0,
+  };
+}
+
 export function unmappedConditions(task: ApplyTaskDetail | null): string[] {
   const raw = task?.config?.unmapped_conditions;
   if (!Array.isArray(raw)) return [];

@@ -20,7 +20,6 @@
  * `bulkEnqueue.*` 语言包里（2026-10-27 已迁移）。这里当参数接收，不重复存一份。
  */
 const collectResult = {
-  "collectResult.filter.currentRunCount": "仅看本轮（{count}）",
   "collectResult.filter.keyword": "搜索岗位、公司或城市",
   "collectResult.emptySearch": "没有找到匹配的岗位",
   "collectResult.column.actions": "操作",
@@ -31,6 +30,7 @@ const collectResult = {
   "collectResult.action.deleteHint": "岗位会移入回收站，可在回收站恢复",
   "collectResult.action.deleted": "已淘汰 {count} 个候选岗位",
   "collectResult.action.deleteFailed": "淘汰岗位失败，请重试",
+  "collectResult.action.batchLimit": "一次最多处理 {limit} 个岗位，请减少选中的岗位",
   "collectResult.action.selectPriorities": "全选优先处理（{count}）",
   "collectResult.action.scoreSelected": "为选中评分（{count}）",
   "collectResult.action.scoreUnscored": "补评未评分（{count}）",
@@ -52,14 +52,18 @@ const collectResult = {
   "collectResult.title": "采集到的岗位",
   "collectResult.hint":
     "列出所有批次采集到、尚未导入岗位广场的岗位（含此前几轮）。仅勾选的会导入，其余保留在此供后续挑选。",
-  "collectResult.filter.currentTaskOnly": "仅看本轮",
-  "collectResult.hintCurrentTask": "显示本轮采集的待导入岗位",
+  "collectResult.hintCurrentTask": "可导入本轮新增和本轮扫到的待导入岗位。",
   "collectResult.emptyCurrentTask": "本轮没有待导入的岗位",
   "collectResult.empty": "还没有待导入的岗位（可能都已导入，或一条都没采到）",
 
-  /** 「待导入 / 已导入」视图切换。 */
-  "collectResult.view.pending": "待导入",
+  "collectResult.view.current": "本轮结果（{count}）",
+  "collectResult.view.pending": "全部待导入（{count}）",
   "collectResult.view.imported": "已导入",
+  "collectResult.sort.label": "待导入岗位排序",
+  "collectResult.sort.latest": "最新采集",
+  "collectResult.sort.score": "按匹配分",
+  "collectResult.run.new": "本轮新增",
+  "collectResult.run.existing": "原已在待导入",
   "collectResult.imported.hint": "已导入岗位广场的暂存记录；原岗位删除后移出暂存区即可重新采集。",
   "collectResult.imported.empty": "还没有已导入的暂存记录",
   "collectResult.imported.column.jobStatus": "岗位状态",

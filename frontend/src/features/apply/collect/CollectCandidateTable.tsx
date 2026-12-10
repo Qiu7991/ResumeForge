@@ -11,6 +11,7 @@ import { safeExternalUrl } from "../../../utils/externalUrl";
 import { formatDateTime } from "../../../utils/format";
 import CandidateScoreCell from "../../jobs/candidate/CandidateScoreCell";
 import JdExperienceBadge from "../../jobs/candidate/JdExperienceBadge";
+import type { RunLabel } from "./useCollectResultState";
 
 interface Props {
   rows: CandidateJob[];
@@ -18,7 +19,9 @@ interface Props {
   selectedIds: number[];
   onSelect: (ids: number[]) => void;
   sort: CandidateJobSort;
-  onSort: (sort: CandidateJobSort) => void;
+  onSort?: (sort: CandidateJobSort) => void;
+  runLabels?: ReadonlyMap<number, RunLabel>;
+  hideQueueColumn: boolean;
   onInspect: (id: number) => void;
   onDelete?: (id: number) => void;
   disabled: boolean;
@@ -31,6 +34,8 @@ export default function CollectCandidateTable({
   onSelect,
   sort,
   onSort,
+  runLabels,
+  hideQueueColumn,
   onInspect,
   onDelete,
   disabled,
@@ -42,14 +47,22 @@ export default function CollectCandidateTable({
       dataIndex: "title",
       render: (value: string, row) => (
         <Space orientation="vertical" size={0}>
-          <Button
-            className="collect-title-trigger"
-            type="link"
-            size="small"
-            onClick={() => onInspect(row.id)}
-          >
-            {value || t("collectResult.row.unknownTitle")}
-          </Button>
+          <Space size={4} wrap>
+            <Button
+              className="collect-title-trigger"
+              type="link"
+              size="small"
+              onClick={() => onInspect(row.id)}
+            >
+              {value || t("collectResult.row.unknownTitle")}
+            </Button>
+            {runLabels?.get(row.id) === "new" && (
+              <Tag color="blue">{t("collectResult.run.new")}</Tag>
+            )}
+            {runLabels?.get(row.id) === "existing" && (
+              <Tag color="green">{t("collectResult.run.existing")}</Tag>
+            )}
+          </Space>
           <Space size={4} wrap>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {row.company ? (
@@ -85,7 +98,7 @@ export default function CollectCandidateTable({
     {
       title: t("collectResult.column.queue"),
       dataIndex: "in_apply_queue",
-      hidden: !!onDelete,
+      hidden: hideQueueColumn,
       width: 110,
       render: (value: boolean | undefined) =>
         value ? (
@@ -99,8 +112,13 @@ export default function CollectCandidateTable({
       key: "score_total",
       dataIndex: "score_total",
       width: 100,
-      sorter: true,
-      sortOrder: sort === "score_desc" ? "descend" : sort === "score_asc" ? "ascend" : null,
+      sorter: onSort ? true : undefined,
+      sortOrder:
+        onSort && sort === "score_desc"
+          ? "descend"
+          : onSort && sort === "score_asc"
+            ? "ascend"
+            : null,
       render: (_value, row) => (
         <Button
           className="collect-score-trigger"
@@ -163,13 +181,14 @@ export default function CollectCandidateTable({
       rowSelection={{
         preserveSelectedRowKeys: true,
         selectedRowKeys: selectedIds,
+        getCheckboxProps: () => ({ disabled }),
         onChange: (keys) => onSelect(keys as number[]),
       }}
       onChange={(_pagination, _filters, sorter, extra) => {
         if (extra.action !== "sort") return;
         const column = Array.isArray(sorter) ? sorter[0] : sorter;
         if (!column || (column.field && column.field !== "score_total")) return;
-        onSort(
+        onSort?.(
           column.order === "ascend"
             ? "score_asc"
             : column.order === "descend"
