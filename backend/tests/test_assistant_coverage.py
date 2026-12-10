@@ -63,6 +63,7 @@ COVERAGE: dict[str, tuple[str, ...] | str] = {
     "award": ("get_profile", "update_profile", "add_profile_entry"),
     # ===== 岗位与匹配 =====
     "job": ("list_jobs", "get_job", "create_job", "update_job"),
+    "job_folder": "不暴露：文件夹管理通过岗位广场接口，岗位读取结果附带归属字段。",
     "job_match_analysis": ("get_job", "list_jobs", "list_apply_queue", "list_match_analyses"),
     # ===== 二开表（0002 迁移）：登记「不暴露」决定（登记动作本身是该测试的约定用法）=====
     # 0070 的生成计划表：中间产物，计划内容已进简历与匹配报告；助手读结果即可。

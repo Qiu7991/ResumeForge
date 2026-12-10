@@ -33,6 +33,7 @@ def filtered_query(
     favorite: bool | None,
     source_kind: str,
     incomplete_only: bool = False,
+    folder_id: int | None = None,
 ):
     """列表页的共用筛选器：``/jobs``（分页列表）与 ``/jobs/ids``（跨页全选）同吃这一份，
     保证"看到的筛选结果"和"一键全选拿到的 id"永远是对同一批岗位的两种视图。
@@ -41,6 +42,8 @@ def filtered_query(
     采集失败留下的「首页」这类可疑条目。只做筛选，不判定真假、不自动删。
     """
     query = db.query(Job).filter(trash.live_only(Job))
+    if folder_id is not None:
+        query = query.filter(Job.folder_id == (folder_id or None))
     if incomplete_only:
         query = query.filter(
             _blank_text(Job.company),

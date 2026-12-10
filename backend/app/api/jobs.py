@@ -16,6 +16,7 @@ from ..schemas.job import (
     JobTextParseRequest,
     JobTextParseResult,
 )
+from ..schemas.job_folder import JobFolderFilter
 from ..services import trash
 from ..services.actions import add_action_route
 from ..services.actions.domains.jobs import job_actions
@@ -80,9 +81,10 @@ def _image_content_contributed(result, *, images_sent: bool, ocr_text: str) -> b
         return False
     if ocr_text.strip():
         return True
-    return bool(getattr(result, "recognized_text", "")) or filled_field_count(
-        result, JOB_CONTENT_FIELDS
-    ) > 0
+    return (
+        bool(getattr(result, "recognized_text", ""))
+        or filled_field_count(result, JOB_CONTENT_FIELDS) > 0
+    )
 
 
 add_action_route(router, job_actions()["list_jobs"])
@@ -97,6 +99,7 @@ def list_job_ids(
     favorite: bool | None = Query(default=None),
     source_kind: str = Query(default=""),
     incomplete_only: bool = Query(default=False),
+    folder_id: JobFolderFilter | None = Query(default=None),
     sort: JobSort = Query(default="created_desc"),
     order: JobSortOrder | None = Query(default=None),
 ):
@@ -111,7 +114,7 @@ def list_job_ids(
     return [
         job_id
         for (job_id,) in _filtered_query(
-            db, keyword, job_type, status, favorite, source_kind, incomplete_only
+            db, keyword, job_type, status, favorite, source_kind, incomplete_only, folder_id
         )
         .order_by(*job_order_by(sort, order))
         .with_entities(Job.id)
@@ -132,6 +135,7 @@ def job_position(
     favorite: bool | None = Query(default=None),
     source_kind: str = Query(default=""),
     incomplete_only: bool = Query(default=False),
+    folder_id: JobFolderFilter | None = Query(default=None),
     sort: JobSort = Query(default="created_desc"),
     order: JobSortOrder | None = Query(default=None),
     page_size: int = Query(default=10, ge=1, le=100),
@@ -154,6 +158,7 @@ def job_position(
         sort=sort,
         order=order,
         page_size=page_size,
+        folder_id=folder_id,
     )
 
 
@@ -269,12 +274,12 @@ async def parse_job_text_draft(payload: JobTextParseRequest, db: Session = Depen
         logger.exception("岗位文本 AI 识别发生内部错误，已回退本地解析")
         result = mark_local_fallback(
             local_draft,
-            ai_failed_warning(
-                has_images, has_documents=has_documents, images_sent=images_sent
-            ),
+            ai_failed_warning(has_images, has_documents=has_documents, images_sent=images_sent),
         )
-    if route == "vision" and setup.ocr_available and not filled_field_count(
-        result, JOB_CONTENT_FIELDS
+    if (
+        route == "vision"
+        and setup.ocr_available
+        and not filled_field_count(result, JOB_CONTENT_FIELDS)
     ):
         # 视觉跑完一个字段都没回填 = 前端不会有任何变化：补一次 OCR，取内容更多的那份。
         try:

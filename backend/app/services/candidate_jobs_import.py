@@ -16,6 +16,7 @@ from ..models.job import JOB_STATUS_OPEN
 from ..models.material import CANDIDATE_JOB_IMPORTED, CandidateJob
 from ..schemas.job import RECOGNITION_SOURCE_OFFICIAL, JobCreate
 from .candidate_origin import is_collected_candidate
+from .job.job_folders import require_job_folder
 from .job.job_service import create_job_record, find_job_by_identity
 from .job_hunt.candidate_scoring import migrate_candidate_score
 from .job_hunt.company_name import should_replace_company
@@ -63,7 +64,9 @@ def _resolve_import_job_type(candidate: CandidateJob) -> str:
     return "社招"
 
 
-def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
+def import_candidates(
+    db: Session, candidate_ids: list[int], *, folder_id: int | None = None
+) -> dict:
     """把选中的候选导入岗位广场：服务端建岗位并回填关联，**逐条如实反馈结果**。
 
     为什么由服务端建岗位而不是让前端逐条调保存接口：那样"导入 10 条"会变成 10 次网络往返，
@@ -76,6 +79,8 @@ def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
     原话：
     而不是再造一条——用户勾错了不该在岗位广场里留下第二个副本。
     """
+    if folder_id is not None:
+        require_job_folder(db, folder_id)
     imported = duplicate = missing = invalid = trashed = 0
     results: list[dict] = []
     # 去重且保序：同一个 id 传两次不该被导入两次。
@@ -159,6 +164,7 @@ def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
             db,
             JobCreate(
                 title=candidate.title,
+                folder_id=folder_id,
                 company=candidate.company,
                 location=candidate.location,
                 salary=candidate.salary,
@@ -187,6 +193,7 @@ def import_candidates(db: Session, candidate_ids: list[int]) -> dict:
             # 与旧采集器直写 `job.source` 的口径一致；不传的话会落到模型默认值「手动添加」，
             # 让"手动添加 vs 自动采集"这件事基于错误数据。
             source=candidate.source,
+            commit=False,
         )
         candidate.status = CANDIDATE_JOB_IMPORTED
         candidate.imported_job_id = job.id

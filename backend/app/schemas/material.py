@@ -8,6 +8,7 @@ from typing import Any, Literal, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .extraction import MAX_EXTRACTION_IMAGE_COUNT
+from .job_folder import JobFolderId
 from .profile import validate_photo_data_url
 
 # 一条资料能挂多少个附件。资料箱现在主要放找工作/面试相关的材料（JD 原文、面经、
@@ -61,7 +62,6 @@ class MaterialOrigin(BaseModel):
     id: int = Field(ge=1)
     file_id: int | None = Field(default=None, ge=1)
     saved_at: str = Field(default="", max_length=64)
-
 
 
 class MaterialFileInput(BaseModel):
@@ -121,6 +121,7 @@ class MaterialAttachmentOut(BaseModel):
     text: str = ""
     data_url: str = ""
     warnings: list[str] = Field(default_factory=list)
+
 
 class MaterialCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -381,6 +382,7 @@ class CandidateJobBulkImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     candidate_ids: list[int] = Field(min_length=1, max_length=MAX_CANDIDATE_IMPORT_BATCH)
+    folder_id: JobFolderId | None = None
 
 
 class CandidateJobImportOutcome(BaseModel):

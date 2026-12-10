@@ -40,6 +40,7 @@ from ..services.candidate_jobs import (
 )
 from ..services.candidate_jobs_read import candidates_by_ids, with_queue_flags
 from ..services.csv_io import MAX_IMPORT_FILE_CHARS
+from ..services.job.job_folders import JobFolderNotFound
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +115,10 @@ def import_candidate_jobs(payload: CandidateJobBulkImportRequest, db: Session = 
     但以后给 ``/{candidate_id}`` 加一个 POST 就会立刻踩中），返回的 422 看起来像前端传错、
     实际是路由顺序问题。
     """
-    return import_candidates(db, payload.candidate_ids)
+    try:
+        return import_candidates(db, payload.candidate_ids, folder_id=payload.folder_id)
+    except JobFolderNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/bulk-delete", response_model=CandidateJobBulkDeleteOut)
@@ -222,7 +226,9 @@ add_action_route(router, registered_action("get_candidate_job"), route_path="/{c
 add_action_route(router, registered_action("update_candidate_job"), route_path="/{candidate_id}")
 
 
-add_action_route(router, registered_action("import_candidate_job"), route_path="/{candidate_id}/imported")
+add_action_route(
+    router, registered_action("import_candidate_job"), route_path="/{candidate_id}/imported"
+)
 
 
 @router.delete("/{candidate_id}", status_code=204)

@@ -43,6 +43,7 @@
     "interview_review_record",
     "interview_session",
     "job",
+    "job_folder",
     "job_match_analysis",
     "job_match_batch",
     "job_preference",

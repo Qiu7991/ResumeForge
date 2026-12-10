@@ -23,6 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ....schemas.common import Page
 from ....schemas.job import JobCreate, JobListOut, JobOut, JobUpdate
+from ....schemas.job_folder import JobFolderFilter
+from ...job.job_folders import JobFolderNotFound
 from ...job.job_sorting import JobSort, JobSortOrder
 from ..spec import ActionError, ActionOutcome, ActionSpec, HttpRoute, permission_enum
 
@@ -58,6 +60,7 @@ class ListJobsInput(BaseModel):
         default=False,
         description="可选，只看缺公司、缺薪资且无来源链接的岗位（数据完整度筛选，只读）",
     )
+    folder_id: JobFolderFilter | None = None
     sort: JobSort = Field(
         default="created_desc",
         description="排序键：created_desc/updated_desc/title_asc/company_asc/posted_desc",
@@ -114,6 +117,7 @@ def _run_list_jobs(db: Session, payload: ListJobsInput) -> ActionOutcome:
         payload.favorite,
         payload.source_kind,
         payload.incomplete_only,
+        payload.folder_id,
     )
     total = query.count()
     jobs = (
@@ -152,7 +156,10 @@ def _run_create_job(db: Session, payload: CreateJobInput) -> ActionOutcome:
     from ...job.job_service import create_job_record
     from ...job.job_views import job_out
 
-    job = create_job_record(db, payload)
+    try:
+        job = create_job_record(db, payload)
+    except JobFolderNotFound as exc:
+        raise ActionError("not_found", str(exc)) from exc
     if payload.note_images:
         save_note_image_copies(db, job.id, payload.note_images)
     return ActionOutcome(
@@ -195,7 +202,10 @@ def _run_update_job(db: Session, payload: UpdateJobInput) -> ActionOutcome:
             data=job_out(job),
         )
     update_payload = JobUpdate.model_validate(fields)
-    updated = update_job_record(db, job, update_payload)
+    try:
+        updated = update_job_record(db, job, update_payload)
+    except JobFolderNotFound as exc:
+        raise ActionError("not_found", str(exc)) from exc
     if "note_images" in update_payload.model_fields_set:
         save_note_image_copies(db, job.id, update_payload.note_images)
     return ActionOutcome(

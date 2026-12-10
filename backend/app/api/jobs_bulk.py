@@ -12,6 +12,7 @@
 
 ===============================  ==========================================
 ``POST /batch-status``           批量改岗位状态
+``POST /batch-folder``           批量移动岗位到文件夹
 ``POST /batch-delete``           批量移入回收站（软删除）
 ``POST /export``                 把勾选的岗位导出成 CSV
 ``POST /import/preview``         解析上传的 CSV（不落库）
@@ -27,6 +28,7 @@ from ..database import get_db
 from ..models.job import JOB_STATUSES, Job
 from ..schemas.job import (
     JobBatchDeleteResult,
+    JobBatchFolderRequest,
     JobBatchRequest,
     JobBatchStatusRequest,
     JobBatchStatusResult,
@@ -44,6 +46,7 @@ from ..services.job.job_csv import (
     parse_job_csv,
     row_to_payload,
 )
+from ..services.job.job_folders import JobFolderNotFound, move_jobs_to_folder
 from ..services.job.job_queries import jobs_by_ids
 from ..services.job.job_service import create_job_record, find_job_by_identity
 
@@ -91,6 +94,16 @@ def batch_delete_jobs(payload: JobBatchRequest, db: Session = Depends(get_db)):
         trash.soft_delete(db, "job", job)
     _commit_batch(db)
     return JobBatchDeleteResult(deleted=len(jobs))
+
+
+@bulk_router.post("/batch-folder", response_model=JobBatchStatusResult)
+def batch_move_jobs(payload: JobBatchFolderRequest, db: Session = Depends(get_db)):
+    try:
+        updated = move_jobs_to_folder(db, payload.job_ids, payload.folder_id)
+    except JobFolderNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    _commit_batch(db)
+    return JobBatchStatusResult(updated=updated)
 
 
 @bulk_router.post("/export")

@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from ...schemas.job_folder import JobFolderFilter
+
 RecordId = Annotated[int, Field(ge=1, le=2**63 - 1)]
 Limit = Annotated[int, Field(ge=1, le=100)]
 SearchText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -23,6 +25,7 @@ class SearchJobs(Page):
     company: SearchText = ""
     status: SearchText = ""
     favorite: bool | None = None
+    folder_id: JobFolderFilter | None = None
 
 
 class JobDetail(ToolInput):

@@ -49,6 +49,7 @@ from .api import (
     interview_experiences,
     interview_history,
     job_favorites,
+    job_folders,
     job_hunt,
     job_hunt_score,
     job_hunt_tasks,
@@ -155,6 +156,7 @@ ROUTERS = (
     # #16 链接导入：独立前缀 /api/jobs/import/from-url，不与 /import、/{job_id} 抢路径。
     job_import_url.router,
     jobs.router,
+    job_folders.router,
     jobs_analysis.router,
     # Q12：登录状态面板（独立前缀 /api/login-status），三处登录态各自一行、可手动检测。
     login_status.router,

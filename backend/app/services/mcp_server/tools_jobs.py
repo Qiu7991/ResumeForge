@@ -17,6 +17,8 @@ from .inputs import CandidateJobDetail, CandidateJobs, JobDetail, RecordNotFound
 def _job_summary(job: Job) -> dict[str, Any]:
     return {
         "id": job.id,
+        "folder_id": job.folder_id,
+        "folder_name": job.folder_name,
         "title": job.title,
         "company": job.company,
         "salary": job.salary,
@@ -28,7 +30,9 @@ def _job_summary(job: Job) -> dict[str, Any]:
 
 
 def search_jobs(db: Session, args: SearchJobs) -> dict[str, Any]:
-    query = filtered_query(db, args.keyword, "", args.status, args.favorite, "")
+    query = filtered_query(
+        db, args.keyword, "", args.status, args.favorite, "", folder_id=args.folder_id
+    )
     if args.company:
         query = query.filter(Job.company.contains(args.company, autoescape=True))
     total = query.count()

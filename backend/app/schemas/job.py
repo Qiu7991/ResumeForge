@@ -22,6 +22,7 @@ from .extraction import (
     ExtractionDocumentInput,
     ExtractionImageInput,
 )
+from .job_folder import JobFolderId
 from .profile import validate_photo_data_url
 
 MAX_SQLITE_INTEGER = 2**63 - 1
@@ -117,6 +118,7 @@ class JobCreate(BaseModel):
     # 用户可见、可编辑的「来源」字段（0042 起）：这条招聘信息从哪来的。可留空、可随时
     # 清空——备注不再自动追加「来源：…」行，溯源信息住在这列里。
     origin_source: str = Field(default="", max_length=64)
+    folder_id: JobFolderId | None = None
     favorite: bool = False
 
     @field_validator("status")
@@ -159,6 +161,7 @@ class JobUpdate(BaseModel):
     recognition_source: str = Field(default="", max_length=32)
     # 提交空串 = 用户清空了来源：更新路径必须尊重这个动作，不能当"未提供"。
     origin_source: str = Field(default="", max_length=64)
+    folder_id: JobFolderId | None = None
     favorite: bool = False
 
     @field_validator("status")
@@ -197,6 +200,10 @@ class JobBatchRequest(BaseModel):
 
 class JobBatchStatusRequest(JobBatchRequest):
     status: str = Field(min_length=1, max_length=16)
+
+
+class JobBatchFolderRequest(JobBatchRequest):
+    folder_id: JobFolderId | None
 
 
 class JobBatchStatusResult(BaseModel):
@@ -310,6 +317,8 @@ class JobOut(JobCreate):
 
     model_config = ConfigDict(from_attributes=True)
     id: int
+    folder_id: int | None = None
+    folder_name: str | None = None
     source: str = Field(default="手动添加", max_length=64)
     keywords: list[SkillTag] = Field(default_factory=list, max_length=500)
     created_at: datetime

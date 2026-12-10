@@ -14,6 +14,7 @@ from ...schemas.job import JobCreate, JobUpdate
 from .. import trash
 from ..favorites import apply_favorite, update_favorite
 from ..jd_parser import parse_jd
+from .job_folders import require_job_folder
 
 
 def _keywords_for(job: Job) -> list[dict]:
@@ -136,7 +137,9 @@ def find_job_by_identity(
     return find_by_job_identity(db, Job, title=title, company=company, source_url=source_url)
 
 
-def create_job_record(db: Session, payload: JobCreate, *, source: str = "") -> Job:
+def create_job_record(
+    db: Session, payload: JobCreate, *, source: str = "", commit: bool = True
+) -> Job:
     """建立一条正式岗位。
 
     ``source``（这条招聘信息来自哪个站点）刻意**不进** ``JobCreate``：它是历史兼容列，
@@ -148,6 +151,8 @@ def create_job_record(db: Session, payload: JobCreate, *, source: str = "") -> J
     （录入方式）——溯源信息从"往备注里追加一行"改为"预填一个独立字段"，用户随后可以
     自由改写或清空；备注从此只存用户自己写的内容。
     """
+    if payload.folder_id is not None:
+        require_job_folder(db, payload.folder_id)
     data = payload.model_dump()
     favorite = bool(data.pop("favorite", False))
     if not (data.get("origin_source") or "").strip():
@@ -163,8 +168,11 @@ def create_job_record(db: Session, payload: JobCreate, *, source: str = "") -> J
         apply_favorite(job, True)
     refresh_job_keywords(job)
     db.add(job)
-    db.commit()
-    db.refresh(job)
+    if commit:
+        db.commit()
+        db.refresh(job)
+    else:
+        db.flush()
     return job
 
 
@@ -174,6 +182,8 @@ def update_job_record(db: Session, job: Job, payload: JobUpdate) -> Job:
     ``origin_source`` 只在请求里带了才更新——且空串就是"用户清空了来源"，
     必须照办（这正是把来源从备注拆成独立字段的意义：来源删得掉了）。
     """
+    if payload.folder_id is not None:
+        require_job_folder(db, payload.folder_id)
     data = payload.model_dump(exclude_unset=True)
     # favorite 单独走收藏写入口：它必须与 favorited_at 一起改（#28E），
     # 不能靠 setattr 只翻布尔列。

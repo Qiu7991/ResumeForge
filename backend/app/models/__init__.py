@@ -123,6 +123,7 @@ from .interview_experience import (
 )
 from .interview_review_record import InterviewReviewRecord
 from .job import Job
+from .job_folder import JobFolder
 from .job_match_batch import JobMatchBatch
 from .job_preference import (
     PREF_SOURCE_IMPORTED,
@@ -282,6 +283,7 @@ __all__ = [
     # T07 公司调研历史（0022）：每次调研一条，知识库仍原地覆盖。
     "CompanyResearchRun",
     "Job",
+    "JobFolder",
     "JobMatchBatch",
     # 15A/15B 岗位采样流水（0012）：一次采集一条，见 models/job_seen.py。
     "JobSeen",
@@ -435,7 +437,8 @@ __all__ = [
     "MCP_TOOL_SEPARATOR",
     "MCP_NAME_MAX_LENGTH",
     "TRANSPORT_HTTP",
-    "TRANSPORT_STDIO",    "LLMUsageRecord",
+    "TRANSPORT_STDIO",
+    "LLMUsageRecord",
     "UsagePricingRecord",
     "ResumeSource",
     "ResumeSourceRevision",

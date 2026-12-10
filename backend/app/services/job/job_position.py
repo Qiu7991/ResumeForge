@@ -39,13 +39,16 @@ def locate_job(
     sort: JobSort,
     order: JobSortOrder | None,
     page_size: int,
+    folder_id: int | None = None,
 ) -> JobPositionOut | None:
     """返回 ``job_id`` 在列表里的名次；被筛选排除或不存在时返回 ``None``。
 
     名次用窗口函数算而不是 ``offset`` 数行：软删/筛选都已在 ``filtered_query`` 里，
     一次排序即可，行数增长不会让深链多打几次查询。
     """
-    query = filtered_query(db, keyword, job_type, status, favorite, source_kind, incomplete_only)
+    query = filtered_query(
+        db, keyword, job_type, status, favorite, source_kind, incomplete_only, folder_id
+    )
     total = query.count()
     if total == 0:
         return None

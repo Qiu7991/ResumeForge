@@ -4,8 +4,8 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.vocabulary.job import JOB_STATUS_APPLIED as JOB_STATUS_APPLIED
 from app.vocabulary.job import JOB_STATUS_CLOSED as JOB_STATUS_CLOSED
@@ -13,6 +13,7 @@ from app.vocabulary.job import JOB_STATUS_OPEN as JOB_STATUS_OPEN
 from app.vocabulary.job import JOB_STATUSES as JOB_STATUSES
 
 from ..database import Base
+from .job_folder import JobFolder
 from .profile import utcnow
 
 # 岗位状态词表已下沉到 ``app/vocabulary/job.py``（D8：契约层不再经由 models 取词表）。
@@ -24,6 +25,11 @@ class Job(Base):
     __tablename__ = "job"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    folder_id: Mapped[int | None] = mapped_column(
+        ForeignKey("job_folder.id", name="fk_job_folder_id_job_folder", ondelete="SET NULL"),
+        index=True,
+    )
+    folder: Mapped[JobFolder | None] = relationship(lazy="joined")
     title: Mapped[str] = mapped_column(String(128))
     company: Mapped[str] = mapped_column(String(128), default="")
     location: Mapped[str] = mapped_column(String(64), default="")
@@ -76,3 +82,7 @@ class Job(Base):
     # 指纹在每次读取时与当前内容比对，不一致即标记"可能过期"，但**不自动作废**：
     # 用户可能只是补了个标签，旧解读仍值得看。
     analysis_cache: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+
+    @property
+    def folder_name(self) -> str | None:
+        return self.folder.name if self.folder is not None else None
