@@ -5,11 +5,11 @@
  * 从 `jobs.css` 搬出来：那边已 368 行，这套规则还要长（高度链 + 标签单行 + 分页贴底），
  * 留在原地会顶破 500 行硬闸门。
  *
- * 目标只有一句：**10 条/页时正好铺满一屏，不出现页面右侧竖滚条**。
+ * 10 条/页时铺满一屏；更长的列表在表格内滚动，表头和分页留在视口内。
  * 三件事一起做才成立——
  * 1. 技能标签单行（换行会把行高从 41px 顶到 111px）；
  * 2. 行内边距只定下限，余量由 `table { height: 100% }` 均分（窗口高就松，矮就紧）；
- * 3. 高度链从 `.jobs-page` 一路传到 `table`，分页 `margin-top: auto` 贴底。
+ * 3. 高度链从 `.jobs-page` 一路传到 `table`，分页占网格的最后一行。
  */
 
 /* ---------------------------------------------------------------------------
@@ -129,9 +129,12 @@
   height: 100%;
 }
 
-/* 表头也跟着收一点：它每天占 43px，10 行矮窗口时这 8px 就是最后一根稻草。 */
+/* 表头随表格滚动区吸顶，背景沿用 AntD 的不透明表头 token，随深浅主题变化。 */
 .jobs-page .job-table-host .ant-table-thead > tr > th {
   padding-block: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 /* 分页按自身高度贴底，不再被表格内容顶到视口外。 */
@@ -139,8 +142,8 @@
   margin-block: 6px 0;
 }
 
-/* 兜底：10 行 × 最小行高确实装不下时（窗口很矮），让表格自己滚，
-   页面级不再出现竖滚条。装得下的时候这条完全不起作用。 */
-.jobs-page .job-table-host .ant-table-content {
-  overflow-y: auto;
+/* 非空表由 JobTable 的 styles.content 覆盖 AntD 在仅设 scroll.x 时写入的内联 overflow-y。
+   容器装不下才出现滚动条；滚到表格边缘时，滚轮留在表格内。 */
+.jobs-page .job-table-host .ant-table-scroll-horizontal .ant-table-content {
+  overscroll-behavior-y: contain;
 }

@@ -175,6 +175,7 @@ describe("JobTable 空表可访问性", () => {
     expect(content).not.toBeNull();
     // 没有 overflow-x，容器就不是"可滚动区域"——空表不该出现一个没有任何可聚焦元素的滚动区。
     expect(content?.style.overflowX).toBe("");
+    expect(content?.style.overflowY).toBe("");
     // 空表也不钉表宽；auto 布局会把列宽压回容器宽度，不会反向造成页面级横向溢出。
     expect(container.querySelector<HTMLElement>("table")?.style.width).toBe("");
   });
@@ -184,6 +185,7 @@ describe("JobTable 空表可访问性", () => {
 
     const content = container.querySelector<HTMLElement>(".ant-table-content");
     expect(content?.style.overflowX).toBe("auto");
+    expect(content?.style.overflowY).toBe("auto");
 
     // 断言的是求解器的结果，而不是某个写死的数字：改列宽时 `scroll.x` 自动跟随，
     // 这正是条目 6 的病根（1350 vs 列宽和 1364 相差 14px，操作列被切）。

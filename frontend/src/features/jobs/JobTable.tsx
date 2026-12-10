@@ -11,13 +11,13 @@ import {
 import { Button, Table, Tag, Tooltip, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import type { SortOrder, TableRowSelection } from "antd/es/table/interface";
-import type { HTMLAttributes } from "react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import JobResumeGraphModal from "./graph/JobResumeGraphModal";
+import JobTableRow from "./JobTableRow";
+import { JobTableRowContext } from "./jobTableRowContext";
 import { JOB_STATUS_META, type JobList, type Page } from "../../types";
 import { formatDateTime } from "../../utils/format";
-import { RowActions, RowContextMenu, type RowActionItem } from "../../components/common/RowActions";
-import { jobRowMenuGroups } from "../context-menu/rowMenuGroups";
+import { RowActions, type RowActionItem } from "../../components/common/RowActions";
 import { useToast } from "../../hooks/useToast";
 import SkillTags from "./SkillTags";
 // 二开（2026-11-10）：公司名列换 CompanyName 组件（蓝底 chips + 悬停完整名）。
@@ -85,11 +85,25 @@ interface Props {
   onSortChange: (state: JobSortState) => void;
 }
 
+const TABLE_COMPONENTS = { body: { row: JobTableRow } };
+const SCROLL_STYLES = { content: { overflowY: "auto" } } as const;
+
+// The upload toast uses router context. Keep it outside the memoized table content.
+export default memo(function JobTable(props: Props) {
+  const { openForJob, modal } = useJobExternalResumeUpload();
+  return (
+    <>
+      <JobTableContent {...props} onAddExternalResume={openForJob} />
+      {modal}
+    </>
+  );
+});
+
 /**
  * `active` / `open` 是历史落库值：显示前先归一到「开放中」再查颜色与展示名。
  * 归一逻辑在 `jobStatusText.ts`，列表 Tag 与「复制整行」共用同一份。
  */
-export default function JobTable({
+const JobTableContent = memo(function JobTableContent({
   jobs,
   loading,
   selectionMode,
@@ -104,6 +118,7 @@ export default function JobTable({
   onGenerate,
   onWrite,
   onAddToTrack,
+  onAddExternalResume,
   onViewResumes,
   onEdit,
   onEditNote,
@@ -114,7 +129,7 @@ export default function JobTable({
   pageSizeOptions,
   sortState,
   onSortChange,
-}: Props) {
+}: Props & { onAddExternalResume: (job: JobList) => void }) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后列头与菜单不重渲染。
   useLocale();
   // 「复制」的 Toast：工厂用同一个 message key 覆盖，连点不会堆成一列。
@@ -127,8 +142,8 @@ export default function JobTable({
     selectionMode ? JOB_TABLE_IDEAL_WIDTH_WITH_SELECTION : JOB_TABLE_IDEAL_WIDTH,
   );
   const fit = useMemo(() => fitColumns(specs, containerWidth), [specs, containerWidth]);
-  // 「添加外部简历」的弹窗与上传流程（岗位由入口那一行预设，见 hook 文件头）。
-  const externalResumeUpload = useJobExternalResumeUpload();
+  const items = jobs?.items;
+  const jobsByKey = useMemo(() => new Map(items?.map((job) => [String(job.id), job])), [items]);
   const allColumns: TableColumnsType<JobList> = [
     {
       // 表头不折行：48px 时「收藏」会被挤成两行，整个表头跟着变高（standalone 单字换行看着像竖排）。
@@ -371,7 +386,7 @@ export default function JobTable({
     {
       key: "external-resume",
       label: t("resumesPage.external.addFromJob"),
-      onClick: () => externalResumeUpload.openForJob(job),
+      onClick: () => onAddExternalResume(job),
     },
     { key: "resumes", label: t("jobTable.action.resumes"), onClick: () => onViewResumes(job) },
     {
@@ -420,7 +435,9 @@ export default function JobTable({
         ];
 
   return (
-    <>
+    <JobTableRowContext
+      value={{ jobsByKey, menuActions: contextActions, batchBusy: batchAction !== null }}
+    >
       <div className="job-table-host" ref={hostRef}>
         <Table
           className="jobs-table"
@@ -429,34 +446,16 @@ export default function JobTable({
           rowClassName={(job) => (job.id === highlightedJobId ? "job-row-highlight" : "")}
           rowSelection={selectionMode ? rowSelection : undefined}
           columns={columns}
-          dataSource={jobs?.items ?? []}
+          dataSource={items ?? []}
           loading={loading}
           // 空表（无当前页行）时不启用横向滚动：否则 `.ant-table-content` 会变成
           // "可横滚、区域内却没有任何可聚焦元素"的容器，命中 axe 的
           // `scrollable-region-focusable`（serious）。有数据时表宽由 `fit.tableWidth` 给：
           // 放得下就等于容器宽（不横滚），落到第 4 档才大于容器（允许横滚）。多选态的
           // 勾选列已经算在 specs 里，所以这里不再额外相加。
-          scroll={jobs?.items?.length ? { x: fit.tableWidth } : undefined}
-          components={{
-            body: {
-              // 整行右键即可编辑/删除；批量模式下不拦截右键，避免和选择操作打架。
-              row: (props: HTMLAttributes<HTMLTableRowElement>) => {
-                const rowKey = String((props as { "data-row-key"?: string })["data-row-key"] ?? "");
-                const job = (jobs?.items ?? []).find((item) => String(item.id) === rowKey);
-                if (batchAction !== null || !job) return <tr {...props} />;
-                return (
-                  <RowContextMenu
-                    items={contextActions(job)}
-                    adaptive
-                    groups={jobRowMenuGroups()}
-                    menuClassName="rf-jobs-row-menu"
-                  >
-                    <tr {...props} />
-                  </RowContextMenu>
-                );
-              },
-            },
-          }}
+          scroll={items?.length ? { x: fit.tableWidth } : undefined}
+          styles={items?.length ? SCROLL_STYLES : undefined}
+          components={TABLE_COMPONENTS}
           pagination={{
             current: page,
             pageSize,
@@ -487,11 +486,9 @@ export default function JobTable({
           }}
         />
       )}
-      {/* 外部简历上传弹窗：没有目标行时 `open=false`，与表格同生共死（不需要页面层知道）。 */}
-      {externalResumeUpload.modal}
-    </>
+    </JobTableRowContext>
   );
-}
+});
 
 /** 把列 key 映回它的 spec（只需 key 与顺序，宽度从 fit.widths 取）。 */
 function columnFitSpec(key: string): ColumnFitSpec {

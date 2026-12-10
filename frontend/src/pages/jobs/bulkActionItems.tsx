@@ -15,7 +15,7 @@ import {
 } from "@ant-design/icons";
 import type { MenuProps } from "antd";
 import type { RowActionItem } from "../../components/common/RowActions";
-import { t } from "../../i18n";
+import { t, translate, type Locale } from "../../i18n";
 
 export type BulkMenuAction =
   "delete" | "export" | "generateResume" | "analyzeJob" | "matchAnalysis" | "enqueue";
@@ -47,46 +47,48 @@ export function buildBulkActionItems(
 export function buildBulkRowActions(
   onAction: (action: BulkMenuAction) => void,
   disabled: boolean,
+  locale?: Locale,
 ): RowActionItem[] {
+  const label = locale ? translate.bind(null, locale) : t;
   return [
     {
       key: "bulk_match",
-      label: t("jobsPage.toolbar.bulkMatch"),
+      label: label("jobsPage.toolbar.bulkMatch"),
       icon: <SolutionOutlined />,
       disabled,
       onClick: () => onAction("matchAnalysis"),
     },
     {
       key: "bulk_analyze",
-      label: t("jobsPage.toolbar.bulkAnalyze"),
+      label: label("jobsPage.toolbar.bulkAnalyze"),
       icon: <FileTextOutlined />,
       disabled,
       onClick: () => onAction("analyzeJob"),
     },
     {
       key: "bulk_generate",
-      label: t("jobsPage.toolbar.bulkGenerate"),
+      label: label("jobsPage.toolbar.bulkGenerate"),
       icon: <RobotOutlined />,
       disabled,
       onClick: () => onAction("generateResume"),
     },
     {
       key: "bulk_enqueue",
-      label: t("jobsPage.toolbar.bulkEnqueue"),
+      label: label("jobsPage.toolbar.bulkEnqueue"),
       icon: <SendOutlined />,
       disabled,
       onClick: () => onAction("enqueue"),
     },
     {
       key: "bulk_export",
-      label: t("jobsPage.toolbar.exportCsv"),
+      label: label("jobsPage.toolbar.exportCsv"),
       icon: <DownloadOutlined />,
       disabled,
       onClick: () => onAction("export"),
     },
     {
       key: "bulk_delete",
-      label: t("jobsPage.toolbar.delete"),
+      label: label("jobsPage.toolbar.delete"),
       icon: <DeleteOutlined />,
       danger: true,
       disabled,

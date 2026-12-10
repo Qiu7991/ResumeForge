@@ -26,6 +26,25 @@ afterEach(() => {
 
 const ACTIONS = [{ key: "edit", label: "编辑", onClick: () => undefined }];
 
+it("shares one window resize subscription and releases it when the last adaptive menu unmounts", () => {
+  const add = vi.spyOn(window, "addEventListener");
+  const remove = vi.spyOn(window, "removeEventListener");
+  const menu = (key: string) => (
+    <RowContextMenu key={key} items={ACTIONS} adaptive>
+      <div>{key}</div>
+    </RowContextMenu>
+  );
+  const { rerender, unmount } = render(<AntdApp>{[menu("first"), menu("second")]}</AntdApp>);
+  const subscriptions = add.mock.calls.filter(([type]) => type === "resize");
+  expect(subscriptions).toHaveLength(1);
+
+  rerender(<AntdApp>{[menu("second")]}</AntdApp>);
+  expect(remove.mock.calls.filter(([type]) => type === "resize")).toEqual([]);
+
+  unmount();
+  expect(remove.mock.calls.filter(([type]) => type === "resize")).toEqual(subscriptions);
+});
+
 describe("RowActions 的禁用语义", () => {
   it("未传 disabled 时跟随 Form 级禁用（DisabledContext=true）", () => {
     render(

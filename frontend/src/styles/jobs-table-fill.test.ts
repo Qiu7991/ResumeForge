@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// @ts-expect-error Vitest runs in Node; the frontend does not declare Node types.
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+declare const process: { cwd(): string };
+
+const css = readFileSync(`${process.cwd()}/src/styles/jobs-table-fill.css`, "utf8");
+
+it("keeps the header pinned to the scrollable table content and pagination below it", () => {
+  expect(css).toMatch(/\.ant-table-thead\s*>\s*tr\s*>\s*th\s*\{[^}]*position:\s*sticky;/);
+  expect(css).toMatch(/\.ant-table-thead\s*>\s*tr\s*>\s*th\s*\{[^}]*top:\s*0;/);
+  expect(css).toMatch(/\.ant-table-content\s*\{[^}]*overscroll-behavior-y:\s*contain;/);
+  expect(css).toMatch(/\.ant-spin-container\s*\{[^}]*grid-template-rows:\s*minmax\(0, 1fr\) auto;/);
+});

@@ -11,7 +11,7 @@
  */
 import { App } from "antd";
 import dayjs from "dayjs";
-import { useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { exportJobsCsv } from "../../api/jobs";
 import { startBulkAi, stopBulkAi, useBulkAiState } from "../../features/jobs/jobBulkAiRunner";
 import type { BatchConfigValues } from "../../features/batch/BatchConfigModal";
@@ -98,6 +98,16 @@ export function useJobBulkActions({
     }
   };
 
+  // Keep the menu callbacks stable while dispatching with the current selection and state.
+  const latestBulkAction = useRef(handleBulkAction);
+  useLayoutEffect(() => {
+    latestBulkAction.current = handleBulkAction;
+  });
+  const dispatchBulkAction = useCallback(
+    (action: BulkMenuAction) => latestBulkAction.current(action),
+    [],
+  );
+
   /** 传给 `BatchConfigModal`（mode="generation"）的打开态与两个回调。 */
   const configModal = {
     open: generateTargets !== null,
@@ -111,5 +121,5 @@ export function useJobBulkActions({
     },
   };
 
-  return { handleBulkAction, exporting, bulkAi, stopBulkAi, configModal };
+  return { handleBulkAction: dispatchBulkAction, exporting, bulkAi, stopBulkAi, configModal };
 }

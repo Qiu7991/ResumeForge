@@ -2,7 +2,7 @@
 /** 岗位广场：搜索筛选、手动添加、详情与生成简历入口。 */
 import { App } from "antd";
 import type { TableRowSelection } from "antd/es/table/interface";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { markCandidateJobImported } from "../api/candidateJob";
 import { getJob } from "../api/jobs";
@@ -48,7 +48,7 @@ import { useLocale } from "../i18n/i18nContext";
 import { DEFAULT_JOB_SORT_STATE, isDefaultJobSort } from "../utils/jobSort";
 
 export default function JobsPage() {
-  useLocale();
+  const locale = useLocale();
   const navigate = useNavigate();
   const { message } = App.useApp();
 
@@ -262,14 +262,50 @@ export default function JobsPage() {
     openMatchBatch,
   });
   const busy = batchAction !== null || bulk.bulkAi.running;
+  const { handleBulkAction } = bulk;
 
-  const rowSelection: TableRowSelection<JobList> = {
-    selectedRowKeys: selectedJobIds,
-    preserveSelectedRowKeys: true,
-    // 选择不设条数上限：批量端点已放宽到 5000，勾选时不再拦（超出由动作时报错兜底）。
-    onChange: (keys) => setSelectedJobIds(keys.map(Number)),
-    getCheckboxProps: () => ({ disabled: batchAction !== null }),
-  };
+  // Event handlers keep a stable identity for the table and read the latest committed page state.
+  const tableHandlers = useRef({ openDetail, removeJob, navigate });
+  useLayoutEffect(() => {
+    tableHandlers.current = { openDetail, removeJob, navigate };
+  }, [openDetail, removeJob, navigate]);
+
+  const tableActions = useMemo(
+    () => ({
+      onOpenDetail: (job: JobList) => tableHandlers.current.openDetail(job),
+      onGenerate: (job: JobList) => void getJob(job.id).then(setGenerateJob),
+      onWrite: (job: JobList) => void getJob(job.id).then(setManualResumeJob),
+      onViewResumes: (job: JobList) => tableHandlers.current.navigate(`/resumes?job_id=${job.id}`),
+      onEdit: (job: JobList) => {
+        // 列表项已瘦身（无 JD 全文），编辑前先取全量。
+        void getJob(job.id).then((full) => {
+          setEditingJob(full);
+          setFormOpen(true);
+        });
+      },
+      onDelete: (job: JobList) => void tableHandlers.current.removeJob(job.id),
+      onPageChange: (nextPage: number, nextPageSize: number) => {
+        setPage(nextPage);
+        setPageSize(nextPageSize);
+      },
+    }),
+    [setPage, setPageSize],
+  );
+  const bulkActions = useMemo(
+    () => (selectionMode ? buildBulkRowActions(handleBulkAction, busy, locale) : []),
+    [busy, handleBulkAction, locale, selectionMode],
+  );
+
+  const rowSelection = useMemo<TableRowSelection<JobList>>(
+    () => ({
+      selectedRowKeys: selectedJobIds,
+      preserveSelectedRowKeys: true,
+      // 选择不设条数上限：批量端点已放宽到 5000，勾选时不再拦（超出由动作时报错兜底）。
+      onChange: (keys) => setSelectedJobIds(keys.map(Number)),
+      getCheckboxProps: () => ({ disabled: batchAction !== null }),
+    }),
+    [batchAction, selectedJobIds],
+  );
 
   /** 「数据完整度」切换：换口径回第 1 页，并清掉跨口径的勾选（旧勾选可能不在新结果里）。 */
   const toggleIncomplete = (next: boolean) => {
@@ -341,6 +377,7 @@ export default function JobsPage() {
         <ErrorState description={error} onRetry={() => void reload()} />
       ) : (
         <JobTable
+          {...tableActions}
           jobs={jobs}
           loading={loading}
           selectionMode={selectionMode}
@@ -350,29 +387,13 @@ export default function JobsPage() {
           highlightedJobId={highlightedJobId}
           page={page}
           pageSize={pageSize}
-          onToggleFavorite={(job) => void toggleFavorite(job)}
-          onOpenDetail={openDetail}
-          onGenerate={(job) => void getJob(job.id).then(setGenerateJob)}
-          onWrite={(job) => void getJob(job.id).then(setManualResumeJob)}
+          onToggleFavorite={toggleFavorite}
           onAddToTrack={trackForm.openFor}
-          onViewResumes={(job) => navigate("/resumes?job_id=" + job.id)}
-          onEdit={(job) => {
-            // 列表项已瘦身（无 JD 全文），编辑前先取全量。
-            void getJob(job.id).then((full) => {
-              setEditingJob(full);
-              setFormOpen(true);
-            });
-          }}
-          onDelete={(job) => void removeJob(job.id)}
           onEditNote={jobNote.open}
           onEnterSelecting={enterSelectionMode}
-          bulkActions={buildBulkRowActions(bulk.handleBulkAction, busy)}
+          bulkActions={bulkActions}
           sortState={sortState}
           onSortChange={applySort}
-          onPageChange={(nextPage, nextPageSize) => {
-            setPage(nextPage);
-            setPageSize(nextPageSize);
-          }}
           pageSizeOptions={JOB_PAGE_SIZE_OPTIONS}
         />
       )}

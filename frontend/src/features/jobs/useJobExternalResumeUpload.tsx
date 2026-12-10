@@ -11,7 +11,7 @@
  * （`/resumes/external?job_id=N`，这是 §0 里约定的外部简历深链）。
  */
 import { App } from "antd";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { uploadExternalResume } from "../../api/externalResumes";
@@ -34,9 +34,9 @@ export function useJobExternalResumeUpload(): JobExternalResumeUpload {
   const [target, setTarget] = useState<ExternalResumeUploadPresetJob | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  const openForJob = (job: { id: number; title: string }): void => {
+  const openForJob = useCallback((job: ExternalResumeUploadPresetJob) => {
     setTarget({ id: job.id, title: job.title });
-  };
+  }, []);
 
   /**
    * 提交：关联的岗位始终是**入口那一行**（`options.jobId` 只用于不带 preset 的旧路径，

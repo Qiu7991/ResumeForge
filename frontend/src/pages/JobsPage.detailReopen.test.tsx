@@ -9,6 +9,7 @@
 
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useMemo } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, JobList } from "../types";
@@ -19,8 +20,20 @@ const mocks = vi.hoisted(() => ({
   startBackfill: vi.fn(),
   getJob: vi.fn(),
   getJobAnalysis: vi.fn(),
+  buildJobMenu: vi.fn(),
   jobs: [] as JobList[],
 }));
+
+vi.mock("../features/jobs/jobRowCopyActions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../features/jobs/jobRowCopyActions")>();
+  return {
+    ...actual,
+    jobCopyMenu: (...args: Parameters<typeof actual.jobCopyMenu>) => {
+      mocks.buildJobMenu();
+      return actual.jobCopyMenu(...args);
+    },
+  };
+});
 
 // 详情统一经 getJob 拉全量（列表项已瘦身），点击行会触发；不 mock 会在 jsdom 里真发请求。
 // getJobAnalysis 同理：解读弹窗一打开就去读缓存，不挡掉也会真发 fetch。
@@ -40,12 +53,11 @@ mocks.getJobAnalysis.mockResolvedValue({
 });
 
 vi.mock("../hooks/useApi", () => ({
-  useApi: () => ({
-    data: { items: mocks.jobs, total: mocks.jobs.length },
-    loading: false,
-    reload: mocks.reload,
-    error: null,
-  }),
+  useApi: () => {
+    const items = mocks.jobs;
+    const data = useMemo(() => ({ items, total: items.length }), [items]);
+    return { data, loading: false, reload: mocks.reload, error: null };
+  },
 }));
 
 // 只替换要断言的 `startBackfill`，其余导出（addToQueue / QueueConflictError）保持真实，
@@ -135,6 +147,24 @@ describe("岗位详情重复打开（R2：双击、重开与竞态）", () => {
   function drawerOpened(): boolean {
     return document.querySelector(".ant-drawer-open") !== null;
   }
+
+  it("keeps the same table row and skips rebuilding its menu when opening and closing detail", async () => {
+    const { container } = renderPageWithProbe();
+    const rowSelector = 'tr[data-row-key="1"]';
+    const firstTr = container.querySelector(rowSelector);
+    expect(firstTr).toBeInTheDocument();
+    expect(mocks.buildJobMenu).toHaveBeenCalled();
+    mocks.buildJobMenu.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: BASE_JOB.title }));
+    await screen.findByText(BASE_JOB.description);
+    expect(container.querySelector(rowSelector)).toBe(firstTr);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(drawerOpened()).toBe(false));
+    expect(container.querySelector(rowSelector)).toBe(firstTr);
+    expect(mocks.buildJobMenu).not.toHaveBeenCalled();
+  });
 
   it("连续两次点击同一岗位标题，抽屉仍然显示详情，且不重复请求", async () => {
     // **这条守的是一个真实缺陷**：openDetail 原先无条件 setDetailJob(null)，而

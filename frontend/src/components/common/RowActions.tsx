@@ -12,7 +12,13 @@
 import { MoreOutlined } from "@ant-design/icons";
 import { Button, Dropdown, Space, Tooltip } from "antd";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { cloneElement, isValidElement, useEffect, useEffectEvent, useState } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useEffectEvent,
+  useSyncExternalStore,
+} from "react";
 import { useRowActionMenu, type RowActionItem, type RowMenuItem } from "./rowActionMenu";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
@@ -102,15 +108,29 @@ interface RowContextMenuProps {
   groups?: readonly RowMenuGroupSpec[];
 }
 
-/** 视口高度：只在窗口尺寸变化时更新，避免每帧读 `innerHeight` 引起重排。 */
+const viewportHeightListeners = new Set<() => void>();
+
+function notifyViewportResize() {
+  viewportHeightListeners.forEach((listener) => listener());
+}
+
+function subscribeViewportHeight(listener: () => void) {
+  if (viewportHeightListeners.size === 0) window.addEventListener("resize", notifyViewportResize);
+  viewportHeightListeners.add(listener);
+  return () => {
+    viewportHeightListeners.delete(listener);
+    if (viewportHeightListeners.size === 0) {
+      window.removeEventListener("resize", notifyViewportResize);
+    }
+  };
+}
+
+function getViewportHeight() {
+  return window.innerHeight;
+}
+
 function useViewportHeight(): number {
-  const [height, setHeight] = useState(() => window.innerHeight);
-  useEffect(() => {
-    const onResize = () => setHeight(window.innerHeight);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  return height;
+  return useSyncExternalStore(subscribeViewportHeight, getViewportHeight);
 }
 
 /** 拼 `classNames.root`：共用类 + 调用方类 + 自适应修饰类，空串一律不拼。 */
