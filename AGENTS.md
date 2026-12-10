@@ -2,6 +2,19 @@
 
 本文件是 ResumeForge 仓库的长期项目规则，适用于项目根目录及其所有子目录。维护者和协作代理在提出建议、修改代码、补充测试或更新文档时，都应遵守本文件。系统级安全、工具和用户明确提出的要求优先于本文件。
 
+## 求职通 Fork 本地二开覆盖规则（优先于下文上游规范）
+
+本仓为「求职通（JobForge）」个人二开主线，下文保留上游完整维护规则以降低后续合并冲突；凡与本节冲突的条文，**一律以本节为准**：
+
+1. **三档测试门禁（覆盖下文「交付前必跑一次全量 + 覆盖率」条文）**：
+   - **日常单功能 / 修 Bug（默认）**：仅跑改动直连业务测试 + 全部仓库硬守卫（`test_file_size_budget.py`、`test_assistant_coverage.py`、前端 `theme/*.test.ts` / `i18n/*.test.ts` / `popup*.test.ts` / `userGuideCopyRef.test.ts` / `deepLinks.guard.test.ts`、`scripts/check_docs_pii.py`）+ `ruff` / `pyright` / `pnpm run format:check` / `lint` / `typecheck` / `build`。**本机免跑长耗时串行全量覆盖率**。
+   - **新增表 / 改 Schema / 改备份**：在第一档基础上加跑迁移升级/降级幂等测试与备份表快照守卫。
+   - **合并上游大版本 / 改公共底座与依赖锁 / 推远端前**：再跑一次全量回归，或推送后由 GitHub CI 跑完整矩阵。
+2. **同步盘 IO 红线**：仓库位于局域网同步盘时，禁止在 `runtime/` 下复制整目录或存放 pytest `--basetemp`、临时 SQLite 库与 `.coverage`；临时测试目录统一建在系统 `%TEMP%`，结束前清理全部临时进程与夹具。
+3. **日常文档减负**：日常本地二开保持成对语言包与 `CHANGELOG.md` 同步即可；`README.md`、`docs/user-guide.md` 与 `userGuideSteps.ts` 仅在触发仓库守卫或准备对外发布时同步，不强制每个小改动连带修改。
+4. **生产库与运行服务红线**：开发与测试期间禁止触碰真实生产库 `backend/data/resume_forge.db` 或擅自重启运行中的本机服务；改库前必须经 `sqlite3.Connection.backup()` 备份；提交禁带任何 AI 署名 trailer；`git push` 必须由维护者明确发起。
+5. **防误伤与行尾**：非 `.cmd`/`.bat` 文本统一纯 LF；禁止使用 `git checkout --` / `git stash` / `git restore`。
+
 ## 项目背景
 
 - ResumeForge 是一个处于持续开发阶段的 FastAPI + React 简历工具。
