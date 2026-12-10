@@ -15,9 +15,10 @@ import { t } from "../../i18n";
 interface Args {
   setSelectedJobIds: Dispatch<SetStateAction<number[]>>;
   onReload: () => void;
+  onRemoved: (id: number) => void;
 }
 
-export function useRemoveJob({ setSelectedJobIds, onReload }: Args) {
+export function useRemoveJob({ setSelectedJobIds, onReload, onRemoved }: Args) {
   const { message } = App.useApp();
   const deleteUndo = useDeleteUndo();
   return useCallback(
@@ -27,6 +28,7 @@ export function useRemoveJob({ setSelectedJobIds, onReload }: Args) {
           onRestored: onReload,
         });
         setSelectedJobIds((current) => current.filter((jobId) => jobId !== id));
+        onRemoved(id);
         onReload();
       } catch (err) {
         message.error(
@@ -34,6 +36,6 @@ export function useRemoveJob({ setSelectedJobIds, onReload }: Args) {
         );
       }
     },
-    [deleteUndo, message, onReload, setSelectedJobIds],
+    [deleteUndo, message, onReload, onRemoved, setSelectedJobIds],
   );
 }

@@ -88,6 +88,17 @@ const jobsPage = {
   "jobsPage.completeness.count": "{count} suspicious",
   "jobsPage.completeness.counting": "Counting…",
 
+  "jobsPage.triage.previous": "Previous job",
+  "jobsPage.triage.next": "Next job",
+  "jobsPage.triage.progress": "{position} of {count}",
+  "jobsPage.triage.autoAdvance": "Open the next job after filing",
+  "jobsPage.triage.pageDone": "Job filed. You've reached the end of this page",
+  "jobsPage.triage.lastItem": "Job filed. This is the last job on the page",
+  "jobsPage.triage.reviewed": "Viewed",
+  "jobsPage.triage.reviewedCount": "{count} viewed",
+  "jobsPage.triage.clearReviewed": "Clear viewed marks",
+  "jobsPage.triage.cleared": "Cleared viewed marks for jobs in this dataset",
+
   "jobsPage.batch.needSelection": "Select jobs first",
   "jobsPage.batch.needStatus": "Select a status to apply",
   "jobsPage.batch.statusUpdated": "Updated the status of {count} jobs",

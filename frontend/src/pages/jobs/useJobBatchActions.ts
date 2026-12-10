@@ -29,6 +29,7 @@ export function useJobBatchActions({
   batchAction,
   folderId,
   folderItems,
+  onFolderMoved,
 }: {
   jobs: Page<JobList> | undefined;
   page: number;
@@ -43,6 +44,7 @@ export function useJobBatchActions({
   batchAction: BatchAction;
   folderId?: number;
   folderItems: readonly JobFolder[];
+  onFolderMoved: (id: number, destination: number | null) => boolean;
 }) {
   const { message } = App.useApp();
 
@@ -142,6 +144,7 @@ export function useJobBatchActions({
       setBatchAction("folder");
       try {
         const result = await moveJobsToFolder(jobIds, destination);
+        if (result.updated === 1 && jobIds.length === 1) onFolderMoved(jobIds[0], destination);
         const name = folderItems.find((folder) => folder.id === destination)?.name ?? null;
         setDetailJob((job) =>
           job && ids.has(job.id) ? { ...job, folder_id: destination, folder_name: name } : job,
@@ -171,6 +174,7 @@ export function useJobBatchActions({
       folderItems,
       jobs,
       message,
+      onFolderMoved,
       page,
       reload,
       selectedJobIds,

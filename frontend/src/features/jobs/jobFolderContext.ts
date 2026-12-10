@@ -10,6 +10,6 @@ export const JobFolderContext = createContext<{
   busy: boolean;
   drag: ReturnType<typeof createJobFolderDrag>;
   movingJobId: number | null;
-  moveJob: (id: number, folderId: number | null) => void;
+  moveJob: (id: number, folderId: number | null, source?: "detail") => void;
   moveJobs: (folderId: number | null, jobIds?: number[]) => void;
 } | null>(null);

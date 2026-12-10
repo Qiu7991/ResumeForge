@@ -408,13 +408,17 @@ it("drags one unchecked row or all checked rows in selection mode", async () => 
   await waitFor(() => expect(uncategorized).toHaveTextContent("(3)"));
 });
 
-it("keeps detail open and changes the folder immediately", async () => {
+it("changes the folder from the detail capsule and keeps the last job open in All", async () => {
   openPage();
   fireEvent.click(within(await row()).getByRole("button", { name: t("jobTable.action.detail") }));
-  await chooseFolder("jobFolders.field", FOLDER_NAME);
+  const drawer = await screen.findByRole("dialog");
+  const quick = within(drawer).getByRole("group", { name: t("jobFolders.quickMove") });
+  fireEvent.click(within(quick).getByRole("button", { name: FOLDER_NAME }));
   await waitFor(() => expect(folderPill()).toHaveTextContent("(1)"));
   expect(calls).toHaveBeenCalledWith("PUT /api/jobs/1", { folder_id: FOLDER_ID });
-  expect(screen.getByRole("dialog")).toHaveTextContent(FOLDER_NAME);
+  expect(screen.getByRole("dialog")).toBe(drawer);
+  expect(within(quick).getByRole("button", { name: FOLDER_NAME })).toBeDisabled();
+  expect(await screen.findByText(t("jobsPage.triage.lastItem"))).toBeInTheDocument();
 });
 
 it("assigns the folder when saving a candidate through the new job form", async () => {

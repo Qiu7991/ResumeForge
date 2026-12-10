@@ -27,11 +27,12 @@ import {
   Drawer,
   Image,
   Space,
+  Spin,
   Tooltip,
   Typography,
 } from "antd";
 import type { ReactNode } from "react";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Job, Track } from "../../types";
 import { listTracksPage } from "../../api/tracker";
@@ -40,8 +41,8 @@ import { todayIsoDate } from "../../utils/format";
 import { getMatchAnalyzingIds, subscribeMatchAnalysis } from "../../utils/jobMatchAnalysisState";
 import RelatedKnowledgeBlock from "./RelatedKnowledgeBlock";
 import JobResearchHistory from "./JobResearchHistory";
-import JobFolderSelect from "./JobFolderSelect";
-import { JobFolderContext } from "./jobFolderContext";
+import { JobDetailNavigation, JobDetailQuickFolders } from "./JobDetailTriage";
+import type { JobTriageControls } from "./jobTriageContext";
 import SkillTags from "./SkillTags";
 // 二开（2026-11-10）：公司名换 CompanyName 组件（蓝底 chips + 悬停完整名）。
 import CompanyName from "../../components/common/CompanyName";
@@ -65,6 +66,8 @@ function protocolLabel(key: MessageKey | undefined, value: string): string {
 
 interface Props {
   job: Job | null;
+  pending?: boolean;
+  triage?: JobTriageControls;
   onClose: () => void;
   onGenerate: (job: Job) => void;
   onWrite: (job: Job) => void;
@@ -103,6 +106,8 @@ function TextSection({ title, icon, content, emptyText, variant }: TextSectionPr
 
 export default function JobDetailDrawer({
   job,
+  pending = false,
+  triage,
   onClose,
   onGenerate,
   onWrite,
@@ -118,7 +123,6 @@ export default function JobDetailDrawer({
 }: Props) {
   useLocale();
   const navigate = useNavigate();
-  const folders = useContext(JobFolderContext);
   const [trackFormJobId, setTrackFormJobId] = useState<number | null>(null);
   const [trackRefresh, setTrackRefresh] = useState(0);
   const [trackLink, setTrackLink] = useState<{ jobId: number; record: Track | null } | null>(null);
@@ -169,14 +173,21 @@ export default function JobDetailDrawer({
     [],
   );
   const matchAnalyzing = job != null && matchAnalyzingIds.has(job.id);
+  const titleRow = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = titleRow.current?.closest<HTMLElement>(".job-detail-drawer-body");
+    if (body) body.scrollTop = 0;
+  }, [job?.id]);
   return (
     <>
       {!trackFormOpen && (
         <Drawer
           title={t("jobDetail.title")}
+          extra={triage && (job || pending) && <JobDetailNavigation controls={triage} />}
           size="min(640px, 100vw)"
-          open={!!job && !trackFormOpen}
+          open={!!job || pending}
           onClose={onClose}
+          classNames={{ header: "job-detail-drawer-header", body: "job-detail-drawer-body" }}
           styles={{ footer: { padding: "12px 24px" } }}
           footer={
             job && (
@@ -280,6 +291,8 @@ export default function JobDetailDrawer({
             )
           }
         >
+          {job && <JobDetailQuickFolders controls={triage} job={job} />}
+          {pending && <Spin />}
           {job && (
             <>
               {job.source_url ? (
@@ -287,7 +300,7 @@ export default function JobDetailDrawer({
                   {t("jobDetail.hint.goApplyBrowser")}
                 </Typography.Paragraph>
               ) : null}
-              <div className="job-detail-title-row">
+              <div className="job-detail-title-row" ref={titleRow}>
                 <Typography.Title level={4} style={{ margin: 0 }}>
                   {job.title}
                 </Typography.Title>
@@ -358,16 +371,7 @@ export default function JobDetailDrawer({
                   {protocolLabel(jobStatusLabelKey(job.status), job.status)}
                 </Descriptions.Item>
                 <Descriptions.Item label={t("jobFolders.field")}>
-                  {folders ? (
-                    <JobFolderSelect
-                      value={job.folder_id}
-                      currentName={job.folder_name}
-                      disabled={folders.loading || folders.movingJobId !== null}
-                      onChange={(id) => folders.moveJob(job.id, id)}
-                    />
-                  ) : (
-                    (job.folder_name ?? t("jobFolders.uncategorized"))
-                  )}
+                  {job.folder_name ?? t("jobFolders.uncategorized")}
                 </Descriptions.Item>
                 <Descriptions.Item label={t("jobDetail.field.postedAt")}>
                   {job.posted_at || "-"}

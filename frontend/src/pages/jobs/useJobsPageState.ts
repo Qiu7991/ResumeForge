@@ -15,6 +15,8 @@ import { t } from "../../i18n";
 import type { Job, JobList } from "../../types";
 import { DEFAULT_JOB_SORT_STATE, type JobSortState } from "../../utils/jobSort";
 import { useJobPositionDeepLink } from "./useJobPositionDeepLink";
+import { useJobsTriage } from "./useJobsTriage";
+import { useReviewedJobs } from "./useReviewedJobs";
 
 /** 岗位广场的每页条数选项（Q1：显式传给分页器，保证存储值一定在选项内）。 */
 export const JOB_PAGE_SIZE_OPTIONS = DEFAULT_PAGE_SIZE_OPTIONS;
@@ -75,11 +77,16 @@ export function useJobsPageState() {
   // 操作）通过返回的 setDetailJob 更新它。详情必须是 getJob 的**全量**那份——列表项
   // 已不带 JD 全文（JobList），直接复用会让抽屉空着一份岗位描述。
   const [detailJob, setDetailJob] = useState<Job | null>(null);
+  const [detailPending, setDetailPending] = useState(false);
+  const reviewed = useReviewedJobs();
+  const { markReviewed } = reviewed;
   // 已发起过详情请求的 job_id：防止 jobs 重载时重复拉取。用 ref 而不是 state，是因为
   // 它只在 effect 内部被读写，变成 state 会让"清空锁存允许重试"和 effect 依赖互相触发。
   const openedLinkedJobId = useRef<number | null>(null);
   // 详情请求序号：只接受**最后一次**请求的结果。快速 A→B 时，A 的慢响应不能覆盖 B。
   const detailRequestSeq = useRef(0);
+  // Router transitions can lag behind local state changes and list reloads.
+  const pendingDetailLink = useRef<{ id: number | null } | null>(null);
   // 显式重试信号：只有用户动作（打开详情）会递增它，effect 因此永远不会自我重触发。
   // 失败时锁存已被清空，这一次递增就是"再试一次"的唯一入口（R2）。
   const [detailRequestTick, setDetailRequestTick] = useState(0);
@@ -171,9 +178,18 @@ export function useJobsPageState() {
   // R2：**不能无条件清空 detailJob**。双击同一行（或重新点开刚看过的岗位）时，清空会
   // 让抽屉空着，而 effect 又因为 job_id 没变、锁存仍是该 id 而不重新拉取——于是详情永远
   // 不出现。只有换成**另一个**岗位时才清空（避免把上一个岗位的内容当成新的显示）。
-  const openDetail = useCallback(
+  const detailJobId = detailJob?.id;
+  const requestDetail = useCallback(
     (job: Pick<JobList, "id">) => {
-      if (detailJob?.id !== job.id) setDetailJob(null);
+      pendingDetailLink.current = { id: job.id };
+      if (detailJobId !== job.id) {
+        if (detailJobId !== undefined) setDetailPending(true);
+        setDetailJob(null);
+      }
+      if (openedLinkedJobId.current !== job.id) {
+        detailRequestSeq.current += 1;
+        openedLinkedJobId.current = null;
+      }
       setDetailRequestTick((tick) => tick + 1);
       setSearchParams(
         (previous) => {
@@ -184,15 +200,17 @@ export function useJobsPageState() {
         { replace: true },
       );
     },
-    [detailJob?.id, setSearchParams],
+    [detailJobId, setSearchParams],
   );
 
-  const closeDetail = useCallback(() => {
+  const dismissDetail = useCallback(() => {
+    pendingDetailLink.current = { id: null };
     // 作废所有在途请求：关闭之后它们的结果不该再写回抽屉。
     detailRequestSeq.current += 1;
     // 清空锁存，否则再次打开同一个岗位时 effect 会因为 id 相同而跳过拉取。
     openedLinkedJobId.current = null;
     setDetailJob(null);
+    setDetailPending(false);
     setSearchParams(
       (previous) => {
         const next = new URLSearchParams(previous);
@@ -203,10 +221,24 @@ export function useJobsPageState() {
     );
   }, [setSearchParams]);
 
+  const triage = useJobsTriage({
+    items: jobs?.items,
+    folderId,
+    view: reloadJobs,
+    loading,
+    linkedJobId,
+    requestDetail,
+    dismissDetail,
+  });
+
   // 从 ?job_id= 恢复详情：统一走 getJob 单取全量（列表项已瘦身，不带 JD 全文）。
   // openedLinkedJobId 标记防止重复拉取（jobs 每次重载都是新对象，没有这个锁存就会重复请求）。
   useEffect(() => {
-    if (!linkedJobId || loading) return;
+    if (pendingDetailLink.current) {
+      if (pendingDetailLink.current.id !== linkedJobId) return;
+      pendingDetailLink.current = null;
+    }
+    if (!linkedJobId || (loading && detailRequestTick === 0)) return;
     if (openedLinkedJobId.current === linkedJobId) return;
     openedLinkedJobId.current = linkedJobId;
     const seq = (detailRequestSeq.current += 1);
@@ -214,9 +246,12 @@ export function useJobsPageState() {
       .then((job) => {
         if (seq !== detailRequestSeq.current) return;
         setDetailJob(job);
+        setDetailPending(false);
+        markReviewed(linkedJobId);
       })
       .catch((err) => {
         if (seq !== detailRequestSeq.current) return;
+        setDetailPending(false);
         if (err instanceof ApiError && err.status === 404) {
           // 岗位已被软删：toast 一次并把 job_id 从 URL 去掉。否则每个 jobs 重载都
           // 会重新拉一次、再报一次（锁存在失败分支被清空正是为了"再点一次可重试"）。
@@ -236,7 +271,7 @@ export function useJobsPageState() {
         openedLinkedJobId.current = null;
         message.error(err instanceof Error ? err.message : t("jobsPage.detail.loadFailed"));
       });
-  }, [detailRequestTick, jobs, linkedJobId, loading, message, setSearchParams]);
+  }, [detailRequestTick, jobs, linkedJobId, loading, markReviewed, message, setSearchParams]);
 
   /** 只合并行内可写字段（收藏与备注；列表项是瘦身版 JobList，整对象替换会丢 has_description）。 */
   const patchJob = useCallback(
@@ -293,8 +328,9 @@ export function useJobsPageState() {
     setPageSize,
     detailJob,
     setDetailJob,
-    openDetail,
-    closeDetail,
+    detailPending,
+    triage,
+    reviewed,
     patchJob,
     highlightedJobId,
     positionMissing,

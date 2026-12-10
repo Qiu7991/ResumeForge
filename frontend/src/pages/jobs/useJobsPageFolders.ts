@@ -11,6 +11,7 @@ export function useJobsPageFolders({
   selectFolder,
   clearSelection,
   setDetailJob,
+  onFolderMoved,
 }: {
   folderId?: number;
   folders: { data?: JobFolders; loading: boolean; setData: (data: JobFolders) => void };
@@ -18,17 +19,20 @@ export function useJobsPageFolders({
   selectFolder: (id?: number) => void;
   clearSelection: () => void;
   setDetailJob: Dispatch<SetStateAction<Job | null>>;
+  onFolderMoved: (id: number, destination: number | null, source?: "detail") => boolean;
 }) {
   const onMoved = useCallback(
-    async (job: Job) => {
+    async (job: Job, source?: "detail") => {
       setDetailJob((current) =>
         current?.id === job.id
           ? { ...current, folder_id: job.folder_id, folder_name: job.folder_name }
           : current,
       );
+      const hasFeedback = onFolderMoved(job.id, job.folder_id ?? null, source);
       await reload();
+      return hasFeedback;
     },
-    [reload, setDetailJob],
+    [onFolderMoved, reload, setDetailJob],
   );
   const context = useJobFolders(folders.data?.items, folders.loading, onMoved);
 

@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useContext, useEffect, useState, type ComponentPropsWithRef } from "react";
+import { useContext, useEffect, useMemo, useState, type ComponentPropsWithRef } from "react";
 import { RowContextMenu } from "../../components/common/RowActions";
 import { jobRowMenuGroups } from "../context-menu/rowMenuGroups";
 import JobFolderQuickMove from "./JobFolderQuickMove";
 import { JobFolderContext } from "./jobFolderContext";
 import { JOB_FOLDER_DRAG_TYPE } from "./jobFolderDrag";
 import { JobRowMenuOpenContext, JobTableRowContext } from "./jobTableRowContext";
+import { JobAnchorContext } from "./jobTriageContext";
 
 type Props = ComponentPropsWithRef<"tr"> & { "data-row-key"?: string | number };
 
 export default function JobTableRow(props: Props) {
   const context = useContext(JobTableRowContext);
   const folders = useContext(JobFolderContext);
+  const anchorJobId = useContext(JobAnchorContext);
   const [menuOpen, setMenuOpen] = useState(false);
   const job = context?.jobsByKey.get(String(props["data-row-key"]));
   const drag = folders?.drag;
   const jobId = job?.id;
+  const menuActions = context?.menuActions;
+  const items = useMemo(() => (job ? menuActions?.(job) : undefined), [job, menuActions]);
   useEffect(
     () => () => {
       if (jobId !== undefined) drag?.end(jobId);
@@ -23,7 +27,7 @@ export default function JobTableRow(props: Props) {
     [drag, jobId],
   );
 
-  if (!context || !job) return <tr {...props} />;
+  if (!context || !job || !items) return <tr {...props} />;
 
   const selected = context.selectedJobIds;
   const folderBusy = context.batchBusy || !!folders?.busy || folders?.movingJobId != null;
@@ -37,7 +41,7 @@ export default function JobTableRow(props: Props) {
 
   return (
     <RowContextMenu
-      items={context.menuActions(job)}
+      items={items}
       disabled={context.batchBusy}
       adaptive
       groups={jobRowMenuGroups()}
@@ -62,6 +66,9 @@ export default function JobTableRow(props: Props) {
     >
       <tr
         {...props}
+        className={
+          job.id === anchorJobId ? `${props.className ?? ""} job-row-anchor` : props.className
+        }
         draggable={draggable || props.draggable}
         onDragStart={(event) => {
           props.onDragStart?.(event);

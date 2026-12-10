@@ -94,6 +94,17 @@ const jobsPage = {
   "jobsPage.completeness.count": "{count} 条可疑",
   "jobsPage.completeness.counting": "统计中…",
 
+  "jobsPage.triage.previous": "上一条",
+  "jobsPage.triage.next": "下一条",
+  "jobsPage.triage.progress": "{position} / {count}",
+  "jobsPage.triage.autoAdvance": "归类后自动下一条",
+  "jobsPage.triage.pageDone": "已归类，且本页岗位已处理完",
+  "jobsPage.triage.lastItem": "已归类。当前是本页最后一条岗位",
+  "jobsPage.triage.reviewed": "已看",
+  "jobsPage.triage.reviewedCount": "已看 {count} 条",
+  "jobsPage.triage.clearReviewed": "清除已看标记",
+  "jobsPage.triage.cleared": "已清除当前数据集的岗位已看标记",
+
   // ── 批量动作的提示（useJobBatchActions） ────────────────
   "jobsPage.batch.needSelection": "请先选择岗位",
   "jobsPage.batch.needStatus": "请选择要设置的状态",

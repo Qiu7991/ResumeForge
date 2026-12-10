@@ -7,6 +7,7 @@ import type { JobList } from "../../types";
 import { formatDateTime } from "../../utils/format";
 import { JOB_SOURCE_LABEL_KEYS, jobSourceKind } from "../../utils/jobSource";
 import { JobRowMenuOpenContext } from "./jobTableRowContext";
+import { ReviewedJobsContext } from "./jobTriageContext";
 import SkillTags from "./SkillTags";
 
 export default function JobTitleCell({
@@ -20,6 +21,7 @@ export default function JobTitleCell({
 }) {
   useLocale();
   const menuOpen = useContext(JobRowMenuOpenContext);
+  const reviewed = useContext(ReviewedJobsContext)?.has(job.id);
   const source = jobSourceKind(job) === "collected" ? "collected" : "manual";
 
   return (
@@ -40,6 +42,7 @@ export default function JobTitleCell({
           <Tag color={source === "collected" ? "purple" : undefined} style={{ marginInlineEnd: 0 }}>
             {t(JOB_SOURCE_LABEL_KEYS[source])}
           </Tag>
+          {reviewed && <span className="job-reviewed-label">{t("jobsPage.triage.reviewed")}</span>}
         </div>
         <div style={{ marginTop: 4, minWidth: 0 }}>
           <SkillTags tags={job.keywords} max={4} nowrap />

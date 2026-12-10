@@ -326,6 +326,54 @@
   transition: background 240ms ease-out;
 }
 
+.jobs-table .job-row-anchor:not(.job-row-highlight) > td {
+  background: var(--rf-brand-tint) !important;
+}
+
+.jobs-table .job-row-anchor > td:first-child {
+  box-shadow: inset 3px 0 var(--rf-brand);
+}
+
+.job-reviewed-label {
+  color: var(--rf-text-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.job-reviewed-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--rf-text-secondary);
+}
+
+.job-reviewed-summary button {
+  padding-inline: 0;
+}
+
+.job-detail-drawer-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.job-detail-triage-folders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  margin-block-end: 16px;
+  background: var(--rf-surface-alt);
+  border-radius: 8px;
+}
+
+.job-detail-triage-folders .job-folder-quick-move {
+  flex: 1 1 16rem;
+  min-width: 0;
+  width: auto;
+  padding: 0;
+}
+
 /* ===== 岗位表单「备注」合并区（#16）=====
    文字与图片进同一个区域：文本框在上，添加按钮与用法说明在下一行，缩略图更下。
    粘贴监听就挂在这块容器上，所以它要自己成组，不靠相邻选择器猜结构。 */

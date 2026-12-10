@@ -12,21 +12,21 @@ const EMPTY_FOLDERS: readonly JobFolder[] = [];
 export function useJobFolders(
   items: readonly JobFolder[] | undefined,
   loading: boolean,
-  onMoved: (job: Job) => Promise<void>,
+  onMoved: (job: Job, source?: "detail") => Promise<boolean>,
 ) {
   const { message } = App.useApp();
   const [movingJobId, setMovingJobId] = useState<number | null>(null);
   const [drag] = useState(createJobFolderDrag);
   const moving = useRef(false);
   const moveJob = useCallback(
-    async (id: number, folderId: number | null) => {
+    async (id: number, folderId: number | null, source?: "detail") => {
       if (moving.current) return;
       moving.current = true;
       setMovingJobId(id);
       try {
         const job = await updateJob(id, { folder_id: folderId });
-        await onMoved(job);
-        message.success(t("jobFolders.moved", { count: 1 }));
+        const hasFeedback = await onMoved(job, source);
+        if (!hasFeedback) message.success(t("jobFolders.moved", { count: 1 }));
       } catch {
         message.error(t("jobFolders.moveFailed"));
       } finally {
@@ -44,7 +44,7 @@ export function useJobFolders(
       available: items !== undefined && !loading,
       drag,
       movingJobId,
-      moveJob: (id: number, folderId: number | null) => void moveJob(id, folderId),
+      moveJob,
     }),
     [items, loading, drag, movingJobId, moveJob],
   );
