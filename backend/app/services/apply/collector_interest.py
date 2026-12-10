@@ -19,7 +19,7 @@ from .blocklist import drop_if_blocked, load_blocklist
 
 # 去重判据与「采样留痕」都在 collector_history（15A/15B，上游 2.1.0）：interest 路径
 # 与搜索路径同一套——`Collector._already_known` 已被上游删掉，这里改用模块级函数。
-from .collector_history import already_known, known_job_of, record_sighting
+from .collector_history import duplicate_match_of, known_job_of, record_sighting
 
 if TYPE_CHECKING:
     from .collector import Collector, CollectReport
@@ -78,11 +78,10 @@ def collect_interest(
     # 没有 scan_limit 时，已收藏的因为被跳过而**不占** limit 名额，于是一路翻到很旧的收藏，
     # 用户无法表达"我只要最近收藏的这一批"——这正是这条配置存在的理由。
     scan_limit = config.interest_scan_limit
-    scanned = 0          # 已"看过"的收藏位置数（含已跳过、已失效之外的每一条有效卡）
     seen: set[str] = set()
     page = 1
     while page <= config.interest_max_pages and len(pending) < limit:
-        if scan_limit and scanned >= scan_limit:
+        if scan_limit and report.interest_scanned >= scan_limit:
             break
         checkpoint()
         # 页级步骤先落库再读取：界面上的"正在读取第 N 页"与浏览器动作同帧可见。
@@ -90,7 +89,7 @@ def collect_interest(
         task.current_step = (
             f"正在读取「感兴趣」第 {page} 页"
             f"（已就绪 {len(pending)} 个"
-            + (f"，已查看 {scanned}/{scan_limit} 个收藏" if scan_limit else "")
+            + (f"，已查看 {report.interest_scanned}/{scan_limit} 个收藏" if scan_limit else "")
             + "）"
         )
         session.commit()
@@ -100,24 +99,21 @@ def collect_interest(
         for item in page_result.results:
             if len(pending) >= limit:
                 break
-            if scan_limit and scanned >= scan_limit:
+            if scan_limit and report.interest_scanned >= scan_limit:
                 break
             key = item.url.strip()
             if key in seen:
-                report.skipped += 1
+                report.skip_duplicate(item)
                 continue
             seen.add(key)
             # 这一条占掉一个"收藏位置"——不管它后面是被跳过还是被采走。
-            scanned += 1
+            report.interest_scanned += 1
             # 15A/15B：**每一条**结果都记一次采样；去重判据与搜索路径同一份实现。
             known_job = known_job_of(session, item)
             record_sighting(session, item, known_job=known_job, run_id=run_id)
-            known = already_known(session, item, job=known_job)
-            if known:
-                report.skipped += 1
-                if known == "trashed":
-                    # 单独计数：这是"你之前删过它"，不是"早就在库里了"。
-                    report.skipped_trashed += 1
+            existing = duplicate_match_of(session, item, job=known_job)
+            if existing is not None:
+                report.skip_duplicate(item, existing, run_id=run_id)
                 continue
             # 14E：屏蔽清单对 interest 路径同样生效（用户拉黑的公司不该换个入口又回来）。
             if drop_if_blocked(report, blocklist, item.company, item.title):
@@ -129,9 +125,6 @@ def collect_interest(
         collector._pace(
             config.interval_seconds, config.interval_jitter_seconds, checkpoint, sleeper, clock
         )
-    # 记账：这轮实际看了多少个收藏位置。用户下次想调 scan_limit 时靠它判断该给多大。
-    report.interest_scanned = scanned
-
     # 3) 统一抓详情并暂存（与搜索路径阶段二同一套）。
     if pending:
         task.current_step = f"正在读取岗位详情（共 {len(pending)} 个）"

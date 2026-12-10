@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import CollectProgressPanel from "./CollectProgressPanel";
 import { t } from "../../i18n";
+import { SAVED_DUPLICATE } from "../../test/collectDuplicatesFixture";
 import type { CollectTaskSnapshot } from "../../types/jobHunt";
 
 function task(overrides: Partial<CollectTaskSnapshot> = {}): CollectTaskSnapshot {
@@ -61,6 +62,24 @@ function renderPanel(props: Partial<React.ComponentProps<typeof CollectProgressP
 afterEach(cleanup);
 
 describe("CollectProgressPanel 状态判定", () => {
+  it.each(["completed", "stopped", "running"] as const)(
+    "only shows duplicate details for terminal collection results (%s)",
+    (status) => {
+      const finished = status !== "running";
+      renderPanel({
+        task: task({ status, finished, duplicate_items: [SAVED_DUPLICATE] }),
+        collecting: !finished,
+      });
+      const duplicates = screen.queryByRole("button", {
+        name: t("aiJobs.duplicates.title", { count: 1 }),
+      });
+      if (finished) {
+        expect(duplicates).toHaveAttribute("aria-expanded", "false");
+      } else {
+        expect(duplicates).not.toBeInTheDocument();
+      }
+    },
+  );
   it("一批全是重复时：显示「都已收过」，不是「进行中」", () => {
     // 这是用户实际遇到的那种：采 12 条全重复 → 没有新候选 → 没有补 JD/评分。
     // 采集线程结束了，界面就不能还转着蓝圈。

@@ -31,10 +31,10 @@ from sqlalchemy.orm import Session
 
 from ...models.job import Job
 from ...models.job_seen import JobSeen
+from ...models.material import CandidateJob
 from ...models.profile import utcnow
 from .. import trash
-from ..candidate_jobs import find_staged_candidate
-from ..job.job_service import find_job_by_identity
+from ..collect_duplicates import known_job_of, known_record_of
 from ..sites.base import SearchResult
 
 # ``already_known`` 的三种返回值。空串沿用旧名（"没采过"），不提成常量是为了让
@@ -63,19 +63,11 @@ def _clip(value: object, limit: int) -> str:
     return text.strip()[:limit]
 
 
-def known_job_of(session: Session, result: SearchResult) -> Job | None:
-    """按去重判据里的同一组身份字段，查一次岗位广场。
-
-    返回 ``None`` 表示"岗位上没有这条"（它可能还在备选暂存区里，也可能两条都没有——
-    后者由 :func:`already_known` 区分）。调用方拿这次结果同时喂给
-    :func:`already_known` 与 :func:`record_sighting`，两边不再各查一次。
-    """
-    return find_job_by_identity(
-        session,
-        title=result.title,
-        company=result.company,
-        source_url=result.url,
-    )
+def duplicate_match_of(
+    session: Session, result: SearchResult, *, job: Job | None
+) -> Job | CandidateJob | None:
+    """Resolve the existing row using the same job lookup as the sighting."""
+    return known_record_of(session, result, job=job)
 
 
 def already_known(session: Session, result: SearchResult, *, job: Job | None) -> str:
@@ -99,12 +91,10 @@ def already_known(session: Session, result: SearchResult, *, job: Job | None) ->
     ``job`` 必须是调用方用 :func:`known_job_of` 查出来的那一次结果（可空）：15A 起每条
     结果都要记采样，两处各查一次会让每条结果多一次 SQL。
     """
-    if job is not None:
-        return KNOWN_TRASHED if trash.is_deleted(job) else KNOWN_EXISTING
-    candidate = find_staged_candidate(
-        session, title=result.title, company=result.company, source_url=result.url
-    )
-    return KNOWN_EXISTING if candidate is not None else KNOWN_NEW
+    existing = duplicate_match_of(session, result, job=job)
+    if isinstance(existing, Job) and trash.is_deleted(existing):
+        return KNOWN_TRASHED
+    return KNOWN_EXISTING if existing is not None else KNOWN_NEW
 
 
 def description_snapshot(description: str) -> tuple[str, str]:
@@ -168,6 +158,7 @@ __all__ = [
     "MAX_DESCRIPTION_SNAPSHOT",
     "already_known",
     "description_snapshot",
+    "duplicate_match_of",
     "known_job_of",
     "record_sighting",
 ]

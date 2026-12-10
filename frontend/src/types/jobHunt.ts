@@ -6,6 +6,8 @@
  * native = 工作通自研采集（services/job_hunt）。新老并存，删旧要等 native 稳定。
  */
 
+import type { DuplicateItemsSummary } from "./collectDuplicates";
+
 export interface JobHuntPlatform {
   key: string;
   name: string;
@@ -120,7 +122,7 @@ export interface SkillMatch {
 /** 采集任务状态（与后端 collect_task.py 的取值一致）。 */
 export type CollectTaskStatus = "running" | "paused" | "completed" | "stopped" | "failed";
 
-export interface CollectTaskSnapshot {
+export interface CollectTaskSnapshot extends DuplicateItemsSummary {
   task_id: string;
   site_key: string;
   keywords: string;

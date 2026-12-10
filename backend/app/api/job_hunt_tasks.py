@@ -20,14 +20,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..services.job_hunt.base import JobStub
+from ..services.job_hunt.collect_results import deduplicate_keywords, list_result, stub_salary
+from ..services.job_hunt.collect_results import stage_results as _stage_results
 from ..services.job_hunt.collect_task import (
     TASK_COMPLETED,
     TASK_FAILED,
     TASK_STOPPED,
+    CollectTask,
     get_collect_manager,
 )
 from ..services.job_hunt.registry import get_registry
-from ..services.job_hunt.sites.boss_font import salary_for_display
 from .job_hunt_shared import acquire_client, is_blocked, read_blocklist_config
 
 logger = logging.getLogger(__name__)
@@ -110,7 +113,7 @@ def start_collect_task(
     client = acquire_client(db)
     blocklist = read_blocklist_config(db)
 
-    def worker(task: Any) -> None:
+    def worker(task: CollectTask) -> None:
         from ..services.job_hunt.collect_task import control_hook
         from ..services.job_hunt.runner import HuntCriteria, JobHuntRunner, cdp_fetcher
         from ..services.session_scope import open_session
@@ -157,7 +160,7 @@ def start_collect_task(
             # 每个关键词各自跑一次 run：**独立游标、独立进度、天然串行**。
             # 不在 runner 里做多词循环——那会改动 `hash_criteria` 的键（keywords 参与
             # 游标哈希），把已有的断点全部作废。
-            all_stubs: list[Any] = []
+            all_stubs: list[JobStub] = []
             total_blocked = 0
             stopped = False
             last_reason = ""
@@ -178,11 +181,12 @@ def start_collect_task(
                     criteria,
                     fetch=cdp_fetcher(client, adapter),
                     on_progress=control_hook(task),
+                    on_duplicate=lambda stub: task.record_duplicate(list_result(stub)),
                     client=client,
                 )
                 all_stubs.extend(report.stubs)
                 last_reason = report.stopped_reason
-                if report.stopped_reason == "stopped":
+                if report.stopped_reason == "stopped" or task._stop.is_set():
                     stopped = True
                     break
 
@@ -195,7 +199,7 @@ def start_collect_task(
                 for stub in all_stubs:
                     stub.job_type = stored_job_type
 
-            kept: list[Any] = []
+            kept: list[JobStub] = []
             tag_filtered = 0
             salary_filtered = 0
             for stub in all_stubs:
@@ -210,11 +214,7 @@ def start_collect_task(
                     continue
                 # 薪资：站点只按档位粗筛，这里精筛到用户填的区间。
                 if not salary_passes(
-                    salary_for_display(
-                        getattr(stub, "salary_decoded", ""),
-                        getattr(stub, "salary_raw", ""),
-                        ok=bool(getattr(stub, "salary_decoded_ok", False)),
-                    ),
+                    stub_salary(stub),
                     req.salary_min_k,
                     req.salary_max_k,
                 ):
@@ -222,15 +222,7 @@ def start_collect_task(
                     continue
                 kept.append(stub)
             # 跨关键词去重：同一个岗位可能在多个关键词的结果里出现。
-            deduped: list[Any] = []
-            seen_urls: set[str] = set()
-            for stub in kept:
-                url = (getattr(stub, "url", "") or "").strip().split("#", 1)[0]
-                if not url or url in seen_urls:
-                    continue
-                seen_urls.add(url)
-                deduped.append(stub)
-            kept = deduped
+            kept = deduplicate_keywords(task, kept)
 
             task.blocked = total_blocked
             task.tag_filtered = tag_filtered
@@ -251,8 +243,10 @@ def start_collect_task(
             # 与 BossHunter 的差距也在这里：它的采集/评分是**一条串行管道，末端才终态**。
             # 现在改成同样的口径：整个 worker 结束才落终态。
 
-            # 用户主动停止：不再做后续两步，直接终态。
-            if stopped:
+            # 停止仍会查已采到的重复岗位，保留结果供用户查看。
+            if stopped or task._stop.is_set():
+                _stage_results(session, task, kept, adapter, persist=False)
+                task.stopped_reason = "stopped"
                 task.status = TASK_STOPPED
                 task.stage = "done"
                 return
@@ -283,6 +277,8 @@ def start_collect_task(
                     # 判成"写入待导入进行中"，于是永远转着蓝圈、总进度卡在 25%。
                     # 实测就是这个：采 12 条全重复，界面看着像卡住，实际早跑完了。
                     task.stage = "done"
+            elif kept:
+                _stage_results(session, task, kept, adapter, persist=False)
 
             # 全部步骤做完，这才算完成。**必须放在最后**：这里的 status 是界面判断
             # "还要不要等"的唯一依据。
@@ -380,62 +376,8 @@ def stop_collect_task(task_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 采集结果的后续两步：落暂存区 → 补 JD → 评分
+# 落暂存区后的补 JD 与评分
 # ---------------------------------------------------------------------------
-
-
-def _stage_results(session: Any, task: Any, stubs: list[Any], adapter: Any) -> list[int]:
-    """把采集结果写进备选岗位暂存区，返回新建的候选 id。
-
-    **为什么要落库**（2026-11-11 用户反馈）：之前任务式采集只把结果放在
-    ``task.stubs`` 内存里，采完刷新页面就没了，也没有任何后续动作——用户看到的就是
-    「采完就停」。落库后才有东西可评分、可勾选。
-
-    去重口径与投递台采集保持一致：先查正式岗位（同链接/同公司同标题），再查暂存区。
-    命中就跳过——重复采集同一个岗位不该在备选里堆第二份。
-    """
-    from ..models.material import CANDIDATE_JOB_PENDING
-    from ..services.candidate_jobs import find_staged_candidate, stage_candidate_job
-    from ..services.job.job_service import find_job_by_identity
-
-    created: list[int] = []
-    duplicates = 0
-    for stub in stubs:
-        title = (getattr(stub, "title", "") or "").strip()
-        if not title:
-            continue
-        company = (getattr(stub, "company", "") or "").strip()
-        url = (getattr(stub, "url", "") or "").strip()
-
-        if find_job_by_identity(session, title=title, company=company, source_url=url):
-            duplicates += 1
-            continue
-        if find_staged_candidate(session, title=title, company=company, source_url=url):
-            duplicates += 1
-            continue
-
-        candidate = stage_candidate_job(
-            session,
-            title=title,
-            company=company,
-            location=(getattr(stub, "location", "") or "").strip(),
-            salary=salary_for_display(
-                getattr(stub, "salary_decoded", ""),
-                getattr(stub, "salary_raw", ""),
-                ok=bool(getattr(stub, "salary_decoded_ok", False)),
-            ).strip(),
-            source_url=url,
-            source=adapter.name,
-            task_id=None,
-            job_type=(getattr(stub, "job_type", "") or "").strip(),
-        )
-        candidate.status = CANDIDATE_JOB_PENDING
-        created.append(candidate.id)
-
-    session.commit()
-    task.duplicates = duplicates
-    logger.info("采集落暂存区：新建 %s 条，重复跳过 %s 条", len(created), duplicates)
-    return created
 
 
 def _auto_score(

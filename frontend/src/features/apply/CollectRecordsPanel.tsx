@@ -8,6 +8,7 @@
  */
 import { HistoryOutlined } from "@ant-design/icons";
 import { Alert, Button, Collapse, Pagination, Space, Tag, Typography } from "antd";
+import DuplicateItemsCollapse from "../../components/ai-jobs/DuplicateItemsCollapse";
 import EmptyState from "../../components/common/EmptyState";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -172,6 +173,7 @@ export default function CollectRecordsPanel({
                       {...interestCollectionOutcome(record)}
                     />
                   )}
+                  <DuplicateItemsCollapse {...record.config} />
                   {!interestOnly && <CollectResultPanel taskId={record.id} disabled={disabled} />}
                   {/* 批次完成后给下一步入口（RF-Q1）：候选岗位的终点是岗位广场，不给入口
                     用户不知道"采完/导完然后呢"。投递批次的对应入口在 ApplyProgressPanel

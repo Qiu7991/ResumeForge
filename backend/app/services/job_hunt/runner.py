@@ -135,6 +135,7 @@ class JobHuntRunner:
         *,
         fetch: Callable[[str], str] | None = None,
         on_progress: Callable[[int, int, int], bool | None] | None = None,
+        on_duplicate: Callable[[JobStub], None] | None = None,
         cursor: HuntCursor | None = None,
         client: Any = None,
     ) -> HuntReport:
@@ -145,6 +146,7 @@ class JobHuntRunner:
             fetch: 取页面回调（url → HTML）。必填——生产用 ``cdp_fetcher(client)``，
                 测试注入假抓取器。
             on_progress: 每页回调 ``(page, new_count, total)``；返回 False 主动停止。
+            on_duplicate: 每条因链接重复被跳过的岗位。
             cursor: 断点游标（J7）。给了就 ``site``/``hash`` 匹配则从 last_page+1 续翻，
                 已见 URL 按重复计；site/hash 不匹配时按从头开始。
             client: CDP 客户端（可选）。给了就交给 ``adapter.fetch_page()``，让它决定
@@ -208,9 +210,11 @@ class JobHuntRunner:
             for stub in page_stubs:
                 if not stub.url:
                     continue  # 没有链接的卡片无法去重也无法投递，直接丢弃
-                key = _dedup_key(stub.url)
+                key = dedup_key(stub.url)
                 if key in seen:
                     report.duplicates += 1
+                    if on_duplicate is not None:
+                        on_duplicate(stub)
                     continue
                 seen.add(key)
                 fresh.append(stub)
@@ -230,7 +234,7 @@ class JobHuntRunner:
         return _finalize(report)
 
 
-def _dedup_key(url: str) -> str:
+def dedup_key(url: str) -> str:
     """URL 归一化：去 fragment 与尾部空白（query 保留——那是翻页/筛选的一部分）。"""
     return url.strip().split("#", 1)[0]
 

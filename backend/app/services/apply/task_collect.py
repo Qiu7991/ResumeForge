@@ -25,6 +25,8 @@ from ..browser.sample_recorder import SampleRecordingCdpClient
 from ..sites.base import SiteFailure
 from ..sites.registry import get_registry
 from .collector import Collector
+from .collector_report import CollectReport
+from .collector_summary import build_collection_counts
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +109,7 @@ def run_collect(
     # client 拿到之后的全部装配（wrap、样例录制器目录创建）都必须在 try/finally
     # 之内：录制装配走文件系统、可能抛 OSError，任务由 ``_run`` 兜底置 failed，
     # 但 ``finally: client.close()`` 是这条路径上唯一关掉 CDP 连接的地方。
+    report = CollectReport()
     try:
         # recorder 先绑定再做事：下方 except 分支会引用它，装配段任何一步
         # 抛异常都不能让它处于未绑定状态。
@@ -133,8 +136,11 @@ def run_collect(
             backfill_job_ids=backfill_job_ids or None,
             backfill_candidate_ids=candidate_ids or None,
             backfill_include_short_company=include_short_company,
+            report=report,
         )
     except stopped_error:
+        task.config = {**(task.config or {}), **build_collection_counts(report, source=config.source)}
+        task.skipped = report.skipped + report.backfill_skipped
         runner._record_sample_result(task, recorder)
         runner._stop_remaining(session, task, [], 0, reason=STOP_REASON_USER, message="")
         return

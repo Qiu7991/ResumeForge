@@ -244,14 +244,9 @@ _EXEMPTIONS: dict[str, Exemption] = {
     # 结构重构混在一批，回滚粒度变差，所以本批只登记、不拆。
     #
     # 到期日 2026-12-31，与二开移植那批同批处理。逐文件说明为什么现在不拆：
-    # - job_hunt_tasks.py：整条「采集→落候选→补 JD→建评分任务」的编排在这一个文件里，
-    #   拆开会让一次采集跨两个模块（同 apply.py 的理由）。
     # - settings.py / _site_browser.py：上游已逼近预算，我们各自加了几行；跟着上游拆更省冲突。
     # - apply.css：投递页样式（501 行），二开加投递结果列样式。
     # - ApplyQueuePanel.test.tsx：测试豁免见 _TEST_EXEMPTIONS。
-    "backend/app/api/job_hunt_tasks.py": Exemption(
-        "二开采集全链路编排（采集→落候选→补JD→评分）在同一文件，拆开会切断单次采集", _FORK_BACKSTOP
-    ),
     "backend/app/api/settings.py": Exemption(
         "合并后 502 行：上游已到 479，二开加采集相关设置读写；拆它属上游结构问题", _FORK_BACKSTOP
     ),

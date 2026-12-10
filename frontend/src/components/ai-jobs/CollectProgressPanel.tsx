@@ -20,6 +20,7 @@ import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import type { CollectTaskSnapshot } from "../../types/jobHunt";
 import type { CandidateScoreTask } from "../../api/candidateJob";
+import DuplicateItemsCollapse from "./DuplicateItemsCollapse";
 
 const { Text } = Typography;
 
@@ -405,6 +406,13 @@ export default function CollectProgressPanel({
           description={scoreTask.errors.slice(0, 5).join(t("aiJobs.native.errorSeparator"))}
         />
       ) : null}
+      {task?.finished &&
+        (task.status === "completed" || task.status === "stopped") &&
+        Boolean(task.duplicate_items?.length) && (
+          <div style={{ marginTop: 8 }}>
+            <DuplicateItemsCollapse {...task} />
+          </div>
+        )}
     </div>
   );
 }

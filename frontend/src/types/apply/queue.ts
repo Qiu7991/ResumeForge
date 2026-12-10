@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { DuplicateItemsSummary } from "../collectDuplicates";
 import type { AdmissionResult, HardGateResult } from "./match";
 import type { QueueStatus, TaskItemStatus, TaskKind, TaskStatus } from "./tasks";
 
@@ -144,7 +145,7 @@ export interface ApplyTask {
   skipped: number;
   current_step: string;
   stop_reason: string;
-  config: Record<string, unknown>;
+  config: Record<string, unknown> & DuplicateItemsSummary;
   message: string;
   started_at: string | null;
   finished_at: string | null;

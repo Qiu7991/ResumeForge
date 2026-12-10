@@ -28,6 +28,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...models.job import Job
+from ...models.material import CandidateJob
+from ..collect_duplicates import MAX_DUPLICATE_ITEMS, DuplicateItem, build_duplicate_item
+from ..sites.base import SearchResult
+
 logger = logging.getLogger(__name__)
 
 # 任务状态（与前端流程条的取值一致）。
@@ -70,6 +75,8 @@ class CollectTask:
     candidate_ids: list[int] = field(default_factory=list)
     # 与正式岗位/暂存区重复而跳过的条数。
     duplicates: int = 0
+    duplicate_items: list[DuplicateItem] = field(default_factory=list)
+    duplicate_items_total: int = 0
     # 多关键词的进度：当前第几个 / 共几个、当前关键词。界面上要能看出"在跑第 2 个词"，
     # 否则一趟 4 个关键词 × 3 页要跑好几分钟，用户只看到一个总数在慢慢涨。
     keyword_index: int = 0
@@ -98,6 +105,11 @@ class CollectTask:
     def __post_init__(self) -> None:
         self._resume.set()
 
+    def record_duplicate(self, result: SearchResult, existing: Job | CandidateJob | None = None) -> None:
+        self.duplicate_items_total += 1
+        if len(self.duplicate_items) < MAX_DUPLICATE_ITEMS:
+            self.duplicate_items.append(build_duplicate_item(result, existing))
+
     def snapshot(self) -> dict[str, Any]:
         """给前端的只读快照（不含 Event 这类不可序列化对象）。"""
         return {
@@ -121,6 +133,8 @@ class CollectTask:
             "candidate_count": len(self.candidate_ids),
             "candidate_ids": list(self.candidate_ids),
             "duplicates": self.duplicates,
+            "duplicate_items": [item.copy() for item in self.duplicate_items],
+            "duplicate_items_total": self.duplicate_items_total,
             "unapplied_filters": list(self.unapplied_filters),
             "tag_filtered": self.tag_filtered,
             "salary_filtered": self.salary_filtered,

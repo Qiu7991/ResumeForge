@@ -22,7 +22,7 @@ from .collect_filters import FilterTally, evaluate_filters
 
 # 去重判据与「采样留痕」都在 collector_history（15A/15B，上游 2.1.0）：
 # 重采不再"跳过即无痕"。
-from .collector_history import already_known, known_job_of, record_sighting
+from .collector_history import duplicate_match_of, known_job_of, record_sighting
 
 if TYPE_CHECKING:
     from .collector import Collector, CollectReport
@@ -104,7 +104,7 @@ def collect_search(
                     result.company.strip().casefold(),
                 )
                 if identity in seen_results:
-                    report.skipped += 1
+                    report.skip_duplicate(result)
                     continue
                 seen_results.add(identity)
                 # 15A/15B：**每一条**结果都记一次采样（已知岗位也记，新岗位 job_id 为空）。
@@ -112,12 +112,9 @@ def collect_search(
                 # 永远没有证据。岗位只查一次，两处复用（见 collector_history 的纪律②）。
                 known_job = known_job_of(session, result)
                 record_sighting(session, result, known_job=known_job, run_id=run_id)
-                known = already_known(session, result, job=known_job)
-                if known:
-                    report.skipped += 1
-                    if known == "trashed":
-                        # 单独计数：这是"你之前删过它"，不是"早就在库里了"。
-                        report.skipped_trashed += 1
+                existing = duplicate_match_of(session, result, job=known_job)
+                if existing is not None:
+                    report.skip_duplicate(result, existing, run_id=run_id)
                     continue
                 page_new += 1
                 # 条件筛选放在抓详情**之前**：按列表字段就能判定的不符合项，没必要再为它

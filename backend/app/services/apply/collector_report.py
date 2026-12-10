@@ -1,20 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
-"""从 ``apply/collector.py`` 拆出：一次采集的统计结果 ``CollectReport``。
-
-纯数据类：字段与说明和拆分前逐字一致；``collector.py`` 的模块命名空间里 re-export。
-"""
+"""Counters and bounded duplicate details for a Collector batch."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+from ...models.job import Job
+from ...models.material import CandidateJob
+from .. import trash
+from ..collect_duplicates import MAX_DUPLICATE_ITEMS, DuplicateItem, build_duplicate_item
+from ..sites.base import SearchResult
 
 
 @dataclass
 class CollectReport:
     """一次采集的统计结果。
 
-    ``collected`` 是**已暂存**的候选数（不是"已进入岗位广场"）；``skipped`` 是重复数
-    （岗位广场里已有，或暂存区里已有）。
+    ``collected`` 是**已暂存**的候选数（不是"已进入岗位广场"）；``skipped`` 是重复数。
     """
 
     collected: int = 0
@@ -41,3 +43,26 @@ class CollectReport:
     interest_invalid: int = 0
     interest_scanned: int = 0
     unmapped_conditions: list[str] = field(default_factory=list)
+    duplicate_items: list[DuplicateItem] = field(default_factory=list)
+    skipped_in_run: int = 0
+
+    def skip_duplicate(
+        self,
+        result: SearchResult,
+        existing: Job | CandidateJob | None = None,
+        *,
+        run_id: int | None = None,
+    ) -> None:
+        if (
+            isinstance(existing, CandidateJob)
+            and run_id is not None
+            and existing.collect_task_id == run_id
+        ):
+            existing = None
+        self.skipped += 1
+        if existing is None:
+            self.skipped_in_run += 1
+        elif isinstance(existing, Job) and trash.is_deleted(existing):
+            self.skipped_trashed += 1
+        if len(self.duplicate_items) < MAX_DUPLICATE_ITEMS:
+            self.duplicate_items.append(build_duplicate_item(result, existing))

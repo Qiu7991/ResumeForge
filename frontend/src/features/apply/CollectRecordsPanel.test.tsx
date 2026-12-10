@@ -7,10 +7,11 @@
  * 各自正确，且互不串味。
  */
 import { App as AntdApp } from "antd";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
+import { SAVED_DUPLICATE } from "../../test/collectDuplicatesFixture";
 import type { ApplyTask } from "../../types";
 import { formatDateTime } from "../../utils/format";
 import CollectRecordsPanel from "./CollectRecordsPanel";
@@ -213,6 +214,7 @@ describe("CollectRecordsPanel", () => {
     fireEvent.click(await screen.findByText("已暂存 3 个，重复 2 个"));
     const link = await screen.findByRole("link", { name: "查看候选岗位" });
     expect(link).toHaveAttribute("href", "/jobs");
+    expect(screen.queryByText(t("aiJobs.duplicates.title", { count: 2 }))).not.toBeInTheDocument();
   });
 
   it("仍在推进的批次不显示下一步跳转（跑完之前没有「然后呢」可看）", async () => {
@@ -246,6 +248,8 @@ describe("CollectRecordsPanel", () => {
                 interest_previously_collected: 4,
                 interest_invalid: 1,
                 skipped_trashed: 3,
+                duplicate_items: [SAVED_DUPLICATE],
+                duplicate_items_total: 7,
               },
             }),
           ],
@@ -267,5 +271,11 @@ describe("CollectRecordsPanel", () => {
     expect(
       screen.getByText(t("applyCollect.outcome.interest.invalid", { count: 1 })),
     ).toBeInTheDocument();
+    const duplicates = screen.getByRole("button", {
+      name: t("aiJobs.duplicates.title", { count: 7 }),
+    });
+    expect(duplicates).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(duplicates);
+    await waitFor(() => expect(screen.getByText(SAVED_DUPLICATE.title)).toBeVisible());
   });
 });

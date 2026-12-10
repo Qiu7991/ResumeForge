@@ -13,6 +13,7 @@ import { useApi } from "../../hooks/useApi";
 import { t, type MessageKey } from "../../i18n";
 import { TASK_STATUS_LABEL_KEYS, stepKey } from "../../i18n/enum/apply";
 import { useLocale } from "../../i18n/i18nContext";
+import DuplicateItemsCollapse from "./DuplicateItemsCollapse";
 import type { InterestSettings, useInterestCollectTask } from "./useInterestCollectTask";
 
 const FIELDS: {
@@ -202,11 +203,16 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
                   </Button>
                 </Space>
               ) : (
-                <CollectOutcomeAlerts
-                  unmapped={[]}
-                  siteFiltered={null}
-                  {...interestCollectionOutcome(task)}
-                />
+                <>
+                  <CollectOutcomeAlerts
+                    unmapped={[]}
+                    siteFiltered={null}
+                    {...interestCollectionOutcome(task)}
+                  />
+                  {(task.status === "completed" || task.status === "stopped") && (
+                    <DuplicateItemsCollapse {...task.config} />
+                  )}
+                </>
               )}
             </Flex>
           )}

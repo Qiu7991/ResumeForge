@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
+import { SAVED_DUPLICATE } from "../../test/collectDuplicatesFixture";
 import type { ApplyTaskDetail, BrowserStatus, CollectConfig, CollectConfigOut } from "../../types";
 import InterestCollectPanel from "./InterestCollectPanel";
 import { useInterestCollectTask } from "./useInterestCollectTask";
@@ -174,12 +175,23 @@ it("starts with source=interest and no search conditions, then pauses, resumes a
   await waitFor(() => expect(button("applyProgress.action.pause")).toBeEnabled());
   expect(api.resumeTask).toHaveBeenCalledExactlyOnceWith(42);
 
-  const stopped = { ...TASK, status: "stopped" };
+  const stopped = {
+    ...TASK,
+    status: "stopped",
+    skipped: 1,
+    config: { ...TASK.config, duplicate_items: [SAVED_DUPLICATE], duplicate_items_total: 1 },
+  };
   api.stopTask.mockResolvedValue(stopped);
   api.getCollectTaskDetail.mockResolvedValue(stopped);
   fireEvent.click(button("applyProgress.action.stop"));
   await waitFor(() => expect(onFinished).toHaveBeenCalledOnce());
   expect(api.stopTask).toHaveBeenCalledExactlyOnceWith(42);
+  const duplicates = await screen.findByRole("button", {
+    name: t("aiJobs.duplicates.title", { count: 1 }),
+  });
+  expect(duplicates).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(duplicates);
+  await waitFor(() => expect(screen.getByText(SAVED_DUPLICATE.title)).toBeVisible());
 });
 
 it("does not adopt a running keyword batch and loads sync history only when opened", async () => {

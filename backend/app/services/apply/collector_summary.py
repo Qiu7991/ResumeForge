@@ -15,6 +15,22 @@ from .collect_filters import FilterTally
 from .collector_report import CollectReport
 
 
+def build_collection_counts(report: CollectReport, *, source: str) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "duplicate_items": list(report.duplicate_items),
+        "duplicate_items_total": report.skipped,
+        "duplicate_items_truncated": report.skipped > len(report.duplicate_items),
+    }
+    if report.skipped_trashed:
+        summary["skipped_trashed"] = report.skipped_trashed
+    if report.interest_invalid:
+        summary["interest_invalid"] = report.interest_invalid
+    if source == "interest":
+        summary["interest_scanned"] = report.interest_scanned
+        summary["interest_previously_collected"] = report.skipped - report.skipped_trashed - report.skipped_in_run
+    return summary
+
+
 def build_task_config_summary(
     report: CollectReport,
     *,
@@ -30,21 +46,14 @@ def build_task_config_summary(
     # 筛选的账目写进 ``task.config``（不新增数据库列，与 ``unmapped_conditions`` 同一套做法）：
     # 「筛掉几条、按哪条筛的、有几条因为岗位没给字段而没能判断」都要给用户看到——
     # 只留一个"已暂存 N 个"会让人以为筛选生效了，而不知道实际筛掉了多少、漏了多少。
-    summary: dict[str, Any] = {}
+    summary = build_collection_counts(report, source=source)
     if report.unmapped_conditions:
         summary["unmapped_conditions"] = report.unmapped_conditions
-    if report.skipped_trashed:
-        summary["skipped_trashed"] = report.skipped_trashed
     if report.backfilled or report.backfill_skipped:
         # 补详情的账目：补到几条、跳过几条（跳过包括"已经有描述"和"仍然抓不到"）。
         # 不给这两个数，用户看到"任务完成"却不知道到底补上没有。
         summary["backfilled"] = report.backfilled
         summary["backfill_skipped"] = report.backfill_skipped
-    if report.interest_invalid:
-        summary["interest_invalid"] = report.interest_invalid
-    if source == "interest":
-        summary["interest_scanned"] = report.interest_scanned
-        summary["interest_previously_collected"] = max(0, report.skipped - report.skipped_trashed)
     if not backfill_job_ids and not backfill_candidate_ids:
         # 只有**搜索采集**才写"详情缺失"这条账目：它是站点漂移的早期信号，站点健康度靠它
         # 识别"能采到列表却抓不到 JD"。补详情模式（含候选补全）不写这个键，

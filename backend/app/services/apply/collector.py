@@ -32,7 +32,7 @@ from ..job_hunt.company_name import (
 from ..job_hunt.company_sync import sync_company_name_by_url
 from ..sites.base import CollectQuery, FilterResolution, SearchResult, SiteAdapter, SiteFailure
 from .collect_filters import FilterTally, job_type_from_code
-from .collector_history import already_known, known_job_of
+from .collector_history import duplicate_match_of, known_job_of
 from .collector_interest import collect_interest
 from .collector_report import CollectReport
 from .collector_search import collect_search
@@ -76,6 +76,7 @@ class Collector:
         backfill_job_ids: Sequence[int] | None = None,
         backfill_candidate_ids: Sequence[int] | None = None,
         backfill_include_short_company: bool = False,
+        report: CollectReport | None = None,
     ) -> CollectReport:
         """一次采集。``backfill_job_ids`` / ``backfill_candidate_ids`` 非空时改成**只补详情**。
 
@@ -83,7 +84,8 @@ class Collector:
         搜索模式从关键词翻页来，补详情模式由用户点名，interest 模式读 BOSS 的「感兴趣」列表
         （2026-11-09）。暂停/停止、进度显示、失败语义全都不用重写一遍。
         """
-        report = CollectReport()
+        if report is None:
+            report = CollectReport()
         # 站点侧筛选：**整个批次只解析一次**——校验编码要读一次站点清单，逐页重复读没有意义。
         # 解析不出来（站点改版 / 清单读不到）时按"这次没筛"如实记账，绝不发未经校验的编码：
         # 旧编码在站点看来同样"合法"，发出去会静默筛错，比不筛更糟。
@@ -192,14 +194,11 @@ class Collector:
         detail: dict[str, Any], task_id: int | None, report: CollectReport, *, job_type: str = "",
     ) -> bool:
         title, company = _detail_identity(result, detail)
-        if title.strip() != (result.title or "").strip() or company.strip() != (result.company or "").strip():
-            enriched = replace(result, company=company, title=title)
-            known = already_known(session, enriched, job=known_job_of(session, enriched))
-            if known:
-                report.skipped += 1
-                if known == "trashed":
-                    report.skipped_trashed += 1
-                return False
+        enriched = replace(result, company=company, title=title)
+        existing = duplicate_match_of(session, enriched, job=known_job_of(session, enriched))
+        if existing is not None:
+            report.skip_duplicate(enriched, existing, run_id=task_id)
+            return False
         self._stage_candidate(session, adapter, result, detail, task_id, job_type=job_type)
         return True
 

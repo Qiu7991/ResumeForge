@@ -51,7 +51,7 @@ Version: `2.6.0` · [Releases](https://github.com/magicapple123/ResumeForge/rele
 
 In Smart Job Hunt, set your **Experience limit** (1 year by default), then use **Experience filter** to narrow collected jobs before importing them. New scores are capped at 65 or 55 when a required minimum exceeds your limit by 1 or 2+ years. Preferred experience and jobs open to new graduates are exempt.
 
-Use **My interests (BOSS sync)** in Smart Job Hunt to collect your BOSS favorites, review sync history, and score or import candidate jobs.
+Use **My interests (BOSS sync)** in Smart Job Hunt to collect your BOSS favorites, review sync history, and score or import candidate jobs. After either a keyword search or a sync, expand **Duplicates skipped** to see where each job was already saved and when.
 
 ```bash
 git clone -b feat/jobforge https://github.com/Qiu7991/ResumeForge.git JobForge

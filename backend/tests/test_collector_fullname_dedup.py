@@ -61,6 +61,14 @@ def test_collection_rechecks_identity_after_fetching_full_name(db_session, sourc
     assert report.collected == int(existing == "other_title")
     assert report.skipped == int(existing != "other_title")
     assert report.skipped_trashed == int(existing == "trashed")
+    expected_reason = {"active": "existing_job", "trashed": "trashed_job", "pending": "existing_candidate"}
+    if existing in expected_reason:
+        [item] = task.config["duplicate_items"]
+        assert item["reason"] == expected_reason[existing]
+        assert item["company"] == FULL_COMPANY
+        assert item["source_url"] != OLD_URL
+    else:
+        assert task.config["duplicate_items"] == []
     candidates = db_session.query(CandidateJob).all()
     assert len(candidates) == int(existing in {"pending", "other_title"})
     if candidates:
