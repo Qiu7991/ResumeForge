@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Alert, App, Button, Card, Collapse, Flex, Form, InputNumber, Progress, Space } from "antd";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Collapse,
+  Flex,
+  Form,
+  InputNumber,
+  Progress,
+  Space,
+  Typography,
+} from "antd";
 import { useState } from "react";
 import { getCollectConfig } from "../../api/apply";
 import { formatErrorGuidance } from "../../api/errorGuidance";
@@ -13,17 +25,19 @@ import { useApi } from "../../hooks/useApi";
 import { t, type MessageKey } from "../../i18n";
 import { TASK_STATUS_LABEL_KEYS, stepKey } from "../../i18n/enum/apply";
 import { useLocale } from "../../i18n/i18nContext";
+import type { BrowserStatus } from "../../types";
 import DuplicateItemsCollapse from "./DuplicateItemsCollapse";
 import type { InterestSettings, useInterestCollectTask } from "./useInterestCollectTask";
 
-const FIELDS: {
+interface InterestField {
   name: keyof InterestSettings;
   label: MessageKey;
   hint?: MessageKey;
   min: number;
   max: number;
-}[] = [
-  { name: "per_task_limit", label: "applyCollect.field.perTaskLimit", min: 1, max: 200 },
+}
+
+const CORE_FIELDS: InterestField[] = [
   {
     name: "interest_scan_limit",
     label: "applyCollect.field.interestScanLimit",
@@ -31,6 +45,16 @@ const FIELDS: {
     min: 0,
     max: 500,
   },
+  {
+    name: "per_task_limit",
+    label: "applyCollect.field.perTaskLimit",
+    hint: "applyCollect.interest.batchLimitHint",
+    min: 1,
+    max: 200,
+  },
+];
+
+const ADVANCED_FIELDS: InterestField[] = [
   {
     name: "interest_max_pages",
     label: "applyCollect.field.interestMaxPages",
@@ -42,6 +66,31 @@ const FIELDS: {
   { name: "interval_jitter_seconds", label: "applyCollect.field.jitterSeconds", min: 0, max: 300 },
 ];
 
+function InterestFields({ fields, locked }: { fields: InterestField[]; locked: boolean }) {
+  return (
+    <Flex wrap gap="0 16px">
+      {fields.map(({ name, label, hint, min, max }) => (
+        <Form.Item
+          key={name}
+          name={name}
+          label={t(label)}
+          extra={hint && t(hint)}
+          rules={[{ required: true, type: "integer", min, max }]}
+          style={{ flex: "1 1 150px" }}
+        >
+          <InputNumber
+            min={min}
+            max={max}
+            precision={0}
+            disabled={locked || undefined}
+            style={{ width: "100%" }}
+          />
+        </Form.Item>
+      ))}
+    </Flex>
+  );
+}
+
 interface Props {
   collection: ReturnType<typeof useInterestCollectTask>;
   disabled: boolean;
@@ -52,6 +101,7 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
   const { message } = App.useApp();
   const [form] = Form.useForm<InterestSettings>();
   const config = useApi(getCollectConfig, [], { refreshOnRequest: false });
+  const [browserStatus, setBrowserStatus] = useState<BrowserStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [controlling, setControlling] = useState(false);
   const { task, active, starting } = collection;
@@ -95,11 +145,13 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
   const currentStepKey = stepKey(task?.current_step ?? "");
   const statusKey = task && TASK_STATUS_LABEL_KEYS[task.status];
   const locked = disabled || active || starting || saving;
+  const browserUnavailable =
+    browserStatus?.state === "stopped" || browserStatus?.state === "not_found";
   const recordsKey = task ? `${task.id}-${active ? "running" : task.status}` : 0;
 
   return (
     <Flex vertical gap={12}>
-      <BrowserStatusBar />
+      <BrowserStatusBar onStatusChange={setBrowserStatus} />
       <Card size="small" title={t("applyCollect.source.interest")}>
         <Flex vertical gap={12}>
           {config.error && (
@@ -117,43 +169,42 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
           {config.loading && !config.data && <PageSkeleton rows={3} card={false} />}
           {config.data && (
             <Form form={form} layout="vertical" initialValues={config.data}>
-              <Flex wrap gap="0 16px">
-                {FIELDS.map(({ name, label, hint, min, max }) => (
-                  <Form.Item
-                    key={name}
-                    name={name}
-                    label={t(label)}
-                    extra={hint && t(hint)}
-                    rules={[{ required: true, type: "integer", min, max }]}
-                    style={{ flex: "1 1 150px" }}
+              <Flex vertical gap={12}>
+                <InterestFields fields={CORE_FIELDS} locked={locked} />
+                <Collapse
+                  size="small"
+                  items={[
+                    {
+                      key: "advanced",
+                      label: t("applyCollect.interest.advanced"),
+                      forceRender: true,
+                      children: <InterestFields fields={ADVANCED_FIELDS} locked={locked} />,
+                    },
+                  ]}
+                />
+                <Space wrap>
+                  <Button
+                    loading={saving}
+                    disabled={locked || undefined}
+                    onClick={() => void submit(false)}
                   >
-                    <InputNumber
-                      min={min}
-                      max={max}
-                      precision={0}
-                      disabled={locked || undefined}
-                      style={{ width: "100%" }}
-                    />
-                  </Form.Item>
-                ))}
+                    {t("applyCollect.action.save")}
+                  </Button>
+                  <Button
+                    type="primary"
+                    loading={starting}
+                    disabled={locked || browserUnavailable || undefined}
+                    onClick={() => void submit(true)}
+                  >
+                    {t("applyCollect.action.start")}
+                  </Button>
+                  {browserUnavailable && (
+                    <Typography.Text type="secondary">
+                      {t("applyCollect.interest.browserRequired")}
+                    </Typography.Text>
+                  )}
+                </Space>
               </Flex>
-              <Space wrap>
-                <Button
-                  loading={saving}
-                  disabled={locked || undefined}
-                  onClick={() => void submit(false)}
-                >
-                  {t("applyCollect.action.save")}
-                </Button>
-                <Button
-                  type="primary"
-                  loading={starting}
-                  disabled={locked || undefined}
-                  onClick={() => void submit(true)}
-                >
-                  {t("applyCollect.action.start")}
-                </Button>
-              </Space>
             </Form>
           )}
           {(collection.error || collection.notFound) && (
@@ -178,14 +229,23 @@ export default function InterestCollectPanel({ collection, disabled }: Props) {
                   task.message || (currentStepKey ? t(currentStepKey) : task.current_step)
                 }
               />
-              <span>
-                {t("applyProgress.count.processed", { done: task.processed, total: task.total })}
-              </span>
-              <Progress
-                showInfo={false}
-                aria-label={t("applyProgress.kind.collect")}
-                percent={task.total > 0 ? Math.min(100, (task.processed / task.total) * 100) : 0}
-              />
+              {(task.status !== "failed" || task.processed > 0) && (
+                <>
+                  <span>
+                    {t("applyProgress.count.processed", {
+                      done: task.processed,
+                      total: task.total,
+                    })}
+                  </span>
+                  <Progress
+                    showInfo={false}
+                    aria-label={t("applyProgress.kind.collect")}
+                    percent={
+                      task.total > 0 ? Math.min(100, (task.processed / task.total) * 100) : 0
+                    }
+                  />
+                </>
+              )}
               {active ? (
                 <Space wrap>
                   <Button

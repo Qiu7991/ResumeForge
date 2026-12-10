@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """任务查询与批次创建（投递 / 采集 / 补详情）。"""
+
 from __future__ import annotations
 
 import logging
@@ -54,12 +55,7 @@ def list_apply_tasks_page(
     if kind:
         query = query.filter(ApplyTask.kind == kind)
     total = query.count()
-    rows = (
-        query.order_by(ApplyTask.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-    )
+    rows = query.order_by(ApplyTask.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     return rows, total
 
 
@@ -326,10 +322,14 @@ def create_collect_task(db: Session, *, save_site_samples: bool = False) -> Appl
     if save_site_samples:
         task_config["save_site_samples"] = True
 
+    total = config.per_task_limit
+    if config.source == "interest" and config.interest_scan_limit > 0:
+        total = min(total, config.interest_scan_limit)
+
     task = ApplyTask(
         kind=TASK_KIND_COLLECT,
         status=TASK_STATUS_PENDING,
-        total=config.per_task_limit,
+        total=total,
         config=task_config,
     )
     db.add(task)

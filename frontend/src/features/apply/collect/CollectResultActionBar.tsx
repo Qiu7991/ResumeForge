@@ -2,9 +2,12 @@
 import { SendOutlined, UploadOutlined } from "@ant-design/icons";
 import { Button, Input, InputNumber, Popconfirm, Space, Tooltip } from "antd";
 import type { ReactNode } from "react";
+import { listJobFolders } from "../../../api/jobFolders";
+import { useApi } from "../../../hooks/useApi";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { CandidateJob } from "../../../types";
+import CandidateFolderImport from "../../jobs/candidate/CandidateFolderImport";
 import { UNDO_MAX_IDS } from "../../trash/trashType";
 import BackfillCandidateCompanyButton from "../BackfillCandidateCompanyButton";
 
@@ -16,7 +19,8 @@ interface Props {
   disabled: boolean;
   importing: boolean;
   deleting: boolean;
-  onImport: () => void;
+  onImport: (folderId?: number | null) => void;
+  showFolderImport: boolean;
   onImportAndQueue?: () => void;
   onBulkDelete: () => void;
   onStartScore?: (ids: number[], force: boolean) => void;
@@ -37,6 +41,7 @@ export default function CollectResultActionBar({
   importing,
   deleting,
   onImport,
+  showFolderImport,
   onImportAndQueue,
   onBulkDelete,
   onStartScore,
@@ -48,6 +53,7 @@ export default function CollectResultActionBar({
   experienceControls,
 }: Props) {
   useLocale();
+  const folders = useApi(listJobFolders, [], { enabled: showFolderImport, refetchOnFocus: {} });
   const count = selectedIds.length;
   const busy = disabled || importing || deleting;
   const unscored = candidates.filter((row) => row.score_total == null).map((row) => row.id);
@@ -72,17 +78,29 @@ export default function CollectResultActionBar({
   return (
     <div className="collect-result-action-bar">
       <Space size={8} wrap>
-        <Button
-          size="small"
-          type="primary"
-          icon={<UploadOutlined />}
-          loading={importing}
-          disabled={busy || !count || undefined}
-          aria-label={importLabel}
-          onClick={onImport}
-        >
-          {importLabel}
-        </Button>
+        {showFolderImport ? (
+          <CandidateFolderImport
+            busy={busy}
+            importing={importing}
+            hasSelection={count > 0}
+            folders={folders.data?.items}
+            label={importLabel}
+            icon={<UploadOutlined />}
+            onImport={onImport}
+          />
+        ) : (
+          <Button
+            size="small"
+            type="primary"
+            icon={<UploadOutlined />}
+            loading={importing}
+            disabled={busy || !count || undefined}
+            aria-label={importLabel}
+            onClick={() => onImport()}
+          >
+            {importLabel}
+          </Button>
+        )}
         {onImportAndQueue && (
           <Tooltip title={t("collectResult.queue.tooltip")}>
             <Button

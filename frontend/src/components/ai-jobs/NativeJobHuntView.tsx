@@ -410,6 +410,7 @@ export default function NativeJobHuntView({ status }: Props) {
           scoreThreshold={threshold}
           onScoreThresholdChange={setThreshold}
           showDirectQueue={false}
+          showFolderImport
           hideQueueColumn
           hideTitle
           scoreRunning={scoreRunning}

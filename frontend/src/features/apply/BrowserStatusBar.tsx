@@ -28,10 +28,10 @@ import {
   WarningFilled,
 } from "@ant-design/icons";
 import { App, Badge, Button, Dropdown, Modal, Skeleton, Space, Tooltip, Typography } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getBrowserStatus, openBrowserSite, startBrowser, stopBrowser } from "../../api/apply";
 import { BROWSER_STATUS_POLL_INTERVAL_MS, useBrowserStatus } from "../../hooks/useBrowserStatus";
-import { BROWSER_STATE_META } from "../../types";
+import { BROWSER_STATE_META, type BrowserStatus } from "../../types";
 import { t } from "../../i18n";
 import { BROWSER_STATE_LABEL_KEYS } from "../../i18n/enum/apply";
 import { useLocale } from "../../i18n/i18nContext";
@@ -46,7 +46,11 @@ function hasSeenHint() {
   }
 }
 
-export default function BrowserStatusBar() {
+interface Props {
+  onStatusChange?: (status: BrowserStatus | null) => void;
+}
+
+export default function BrowserStatusBar({ onStatusChange }: Props) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后这一块不重渲染。
   useLocale();
   const { message } = App.useApp();
@@ -56,6 +60,10 @@ export default function BrowserStatusBar() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [hintSeen, setHintSeen] = useState(hasSeenHint);
   const [detailsOpen, setDetailsOpen] = useState(false);
+
+  useEffect(() => {
+    onStatusChange?.(data ?? null);
+  }, [data, onStatusChange]);
 
   const handleStart = async () => {
     setBusy(true);
@@ -250,7 +258,7 @@ export default function BrowserStatusBar() {
           </div>
           {/* 第二行两条互斥分支：还没读到状态时给**等高的骨架**，读到之后才换成真实内容。
               此前这一行只在 data 到位时渲染，于是首屏卡片只有一行高、数据回来时整条长高，
-              正是那次布局跳动（CLS）的来源。骨架宽度按容器百分比走（见 apply.css 的
+              正是那次布局跳动（CLS）的来源。骨架宽度按容器百分比走（见 apply-browser-status.css 的
               `.apply-browser-skeleton`），不写死像素，窄屏不会撑出横向滚动。 */}
           {pending ? (
             <div className="apply-browser-meta" data-testid="browser-status-skeleton">

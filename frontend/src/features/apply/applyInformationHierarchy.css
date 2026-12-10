@@ -30,111 +30,6 @@
 .apply-page .apply-funnel-item .ant-statistic-content {
   font-weight: 500;
 }
-/* ===== 投递专用浏览器：两行卡片（2026-11-13 用户反馈「单独一张窄卡片不美观」）=====
- * 此前所有元素平铺在一行（图标 / 标题 / 状态标签 / 端口 / 整句琥珀提示 / 按钮 / ⋯），
- * 拉满页宽后没有边界感，琥珀那句比主按钮还抢眼。现在：
- *   第一行 = 图标 + 标题 + 状态（圆点）+ 右侧按钮；
- *   第二行 = 端口 +（有则）扫码提示 +（有则）沿用说明。
- * 卡片外观与队列表格、采集表单同一套：1px 边 + 8px 圆角（不加左侧色条、不加彩色底）。 */
-.apply-page .apply-browser-bar {
-  padding: 10px 12px;
-  border: 1px solid var(--rf-border-subtle);
-  border-radius: 8px;
-  background: var(--rf-surface);
-}
-
-.apply-page .apply-browser-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-height: 0;
-}
-
-/* 图标砖：中性底 + 细边，只用来"认出这是浏览器"，不承载状态。 */
-.apply-page .apply-browser-tile {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  margin-top: 2px;
-  border: 1px solid var(--rf-border-subtle);
-  border-radius: 8px;
-  background: var(--rf-surface-alt);
-  color: var(--rf-brand);
-  font-size: 15px;
-}
-
-.apply-page .apply-browser-main {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.apply-page .apply-browser-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-/* 状态文字跟着 antd 的 Badge 语义色走，这里只压字号：它是前提信息，不该和标题一样重。 */
-.apply-page .apply-browser-state {
-  font-size: 12px;
-}
-
-.apply-page .apply-browser-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-}
-
-/* 提示：只有感叹号是琥珀色，正文回到次要色——整句染黄会让"待办提示"变成"警告"。 */
-.apply-page .apply-browser-login-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--rf-warning-text);
-}
-
-.apply-page .apply-browser-login-text {
-  font-size: 12px;
-}
-
-/* 提示正文回次要色、只有感叹号是琥珀：
-   它是一条「首次使用做一次」的待办，不该整句染黄（整句黄=警告，会让用户以为出错了）。
-   对比度：`--rf-text-secondary` 在白底约 5.9:1，仍过 AA；图标用深琥珀同样过 3:1。
-   （`styles/accessibility.css` 里那条把内层 Typography 压成 warning 文字的规则
-   是为了修 `type="warning"` 的 1.9:1，这里已经不用那个 type，靠更高特异性覆盖。） */
-.apply-page .apply-browser-login-hint > .anticon {
-  color: var(--rf-warning-text);
-}
-
-.apply-page .apply-browser-login-hint .ant-typography {
-  color: var(--rf-text-secondary);
-}
-
-.apply-page .apply-browser-actions {
-  flex: 0 0 auto;
-}
-
-.apply-page .apply-browser-compact {
-  padding: 6px 12px;
-}
-
-.apply-page .apply-browser-adopted {
-  display: block;
-  margin-top: 6px;
-  white-space: normal;
-}
 /* ===== F09：队列头部三组，宽屏并成一行 =====
  * 原来是两个各自 `space-between` 的整行容器（筛选+图标 / 计数+批量动作），
  * 直接并排会把右侧图标插到行中间，所以只能占两行、白吃一行高度。
@@ -401,9 +296,6 @@
 .apply-page .apply-funnel-bar .ant-statistic-title {
   font-size: 13px;
 }
-
-/* 9. 浏览器状态条：密度档把它压成 32px 一行（`3px 12px`）。为了和全站一致放到
-   正常内边距，但仍保持**一行**——多行状态条会把首屏吃掉一整行。 */
 
 /* 队列头部的行距（两行模式下两条基线之间 12px）已写在 F09 那条网格规则里：
    这里再给一份 `gap` 会按"同特异性、后出现"覆盖掉列距，改阈值时容易漏看。 */

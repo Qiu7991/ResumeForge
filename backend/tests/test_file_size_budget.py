@@ -245,7 +245,6 @@ _EXEMPTIONS: dict[str, Exemption] = {
     #
     # 到期日 2026-12-31，与二开移植那批同批处理。逐文件说明为什么现在不拆：
     # - settings.py / _site_browser.py：上游已逼近预算，我们各自加了几行；跟着上游拆更省冲突。
-    # - apply.css：投递页样式（501 行），二开加投递结果列样式。
     # - ApplyQueuePanel.test.tsx：测试豁免见 _TEST_EXEMPTIONS。
     "backend/app/api/settings.py": Exemption(
         "合并后 502 行：上游已到 479，二开加采集相关设置读写；拆它属上游结构问题", _FORK_BACKSTOP
@@ -254,9 +253,6 @@ _EXEMPTIONS: dict[str, Exemption] = {
         "合并后 502 行：上游已到 455，二开加投递专用浏览器实例隔离", _FORK_BACKSTOP
     ),
     # interview.py / ApplyQueuePanel.tsx / JobsPage.tsx 在合并上游 2.3.1 后已降至 ≤500 行，删除幽灵豁免。
-    "frontend/src/styles/apply.css": Exemption(
-        "合并后 501 行：上游已到 466，二开加投递结果列样式", _FORK_BACKSTOP
-    ),
     # ---- 合并上游 2.4.0（2026-12-02）：合并后逐个实测"单侧未超、合起来超" ----
     #
     # 与 2.1.0 段同一口径：二开与上游**各自**都在 500 行内，超线全部来自

@@ -56,9 +56,10 @@ export const TASK_ITEM_STATUS_LABEL_KEYS: Record<TaskItemStatus, MessageKey> = {
   skipped: "enumsApply.taskItemStatus.skipped",
 };
 
-/** `BROWSER_STATE_META`：受控浏览器的四态。 */
+/** `BROWSER_STATE_META`：受控浏览器状态。 */
 export const BROWSER_STATE_LABEL_KEYS: Record<BrowserState, MessageKey> = {
   stopped: "enumsApply.browserState.stopped",
+  not_found: "enumsApply.browserState.stopped",
   starting: "enumsApply.browserState.starting",
   running: "enumsApply.browserState.running",
   unknown: "enumsApply.browserState.unknown",

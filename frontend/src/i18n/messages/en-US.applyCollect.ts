@@ -11,6 +11,10 @@ const applyCollect = {
   "applyCollect.source.search": "Keyword search",
   "applyCollect.source.interest": "My interests",
   "applyCollect.source.interestSync": "My interests (BOSS sync)",
+  "applyCollect.interest.advanced": "Advanced settings (pages and rate limits)",
+  "applyCollect.interest.browserRequired": "Start the browser above before collecting.",
+  "applyCollect.interest.batchLimitHint":
+    "When Newest N favorites only is above 0, this run uses the smaller of the two limits.",
   "applyCollect.interestRecords.title": "Sync history",
   "applyCollect.interestRecords.emptyPage": "No favorites sync records on this page",
   "applyCollect.field.interestScanLimit": "Newest N favorites only",

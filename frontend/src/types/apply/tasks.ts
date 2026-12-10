@@ -12,7 +12,7 @@ export type TaskItemStatus = "pending" | "running" | "success" | "failed" | "ski
  * `failed` 是"投了但没成"（页面结构变化等），值得重试。
  */
 export type QueueStatus = "pending" | "skipped" | "done" | "failed";
-export type BrowserState = "stopped" | "starting" | "running" | "unknown";
+export type BrowserState = "stopped" | "not_found" | "starting" | "running" | "unknown";
 
 export const TASK_STATUS_META: Record<TaskStatus, { label: string; color: string }> = {
   pending: { label: "等待中", color: "default" },
@@ -42,6 +42,7 @@ export const QUEUE_STATUS_META: Record<QueueStatus, { label: string; color: stri
 
 export const BROWSER_STATE_META: Record<BrowserState, { label: string; color: string }> = {
   stopped: { label: "未启动", color: "default" },
+  not_found: { label: "", color: "default" },
   starting: { label: "启动中", color: "processing" },
   running: { label: "运行中", color: "success" },
   unknown: { label: "状态未知", color: "warning" },

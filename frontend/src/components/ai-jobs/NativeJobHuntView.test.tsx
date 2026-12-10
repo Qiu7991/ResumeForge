@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   control: vi.fn(),
   listCandidateJobs: vi.fn(),
+  importCandidateJobs: vi.fn(),
+  listJobFolders: vi.fn(),
   getCandidateScoreTask: vi.fn(),
   getCollectConfig: vi.fn(),
   getCurrentTask: vi.fn(),
@@ -33,8 +35,11 @@ vi.mock("../../hooks/useCollectTask", () => ({
 vi.mock("../../api/candidateJob", async (original) => ({
   ...(await original<typeof import("../../api/candidateJob")>()),
   listCandidateJobs: mocks.listCandidateJobs,
+  importCandidateJobs: mocks.importCandidateJobs,
   getCandidateScoreTask: mocks.getCandidateScoreTask,
 }));
+
+vi.mock("../../api/jobFolders", () => ({ listJobFolders: mocks.listJobFolders }));
 
 vi.mock("../../api/apply", async (original) => ({
   ...(await original<typeof import("../../api/apply")>()),
@@ -83,6 +88,7 @@ beforeEach(() => {
   window.localStorage.clear();
   mocks.task = null;
   mocks.listCandidateJobs.mockResolvedValue([]);
+  mocks.listJobFolders.mockResolvedValue({ items: [] });
   mocks.getCandidateScoreTask.mockResolvedValue({ running: false });
 });
 afterEach(cleanup);
@@ -133,6 +139,46 @@ it("refreshes once when the observed scoring task is already finished", async ()
   await waitFor(() => expect(mocks.listCandidateJobs).toHaveBeenCalledTimes(2));
   expect(mocks.getCandidateScoreTask).toHaveBeenCalledOnce();
 });
+
+it.each([null, 23])(
+  "imports selected jobs to the destination folder (%s) and refreshes the pending count",
+  async (folderId) => {
+    const candidate = { id: 7, title: "Platform Engineer", score_total: 93 };
+    mocks.listCandidateJobs.mockResolvedValue([candidate]);
+    mocks.listJobFolders.mockResolvedValue({ items: [{ id: 23, name: "Platform Roles" }] });
+    mocks.importCandidateJobs.mockImplementation(async () => {
+      mocks.listCandidateJobs.mockResolvedValue([]);
+      return {
+        imported: 1,
+        results: [{ candidate_id: 7, job_id: 19, outcome: "imported" }],
+      };
+    });
+    render(page());
+
+    const row = await screen.findByRole("row", { name: /Platform Engineer/ });
+    expect(screen.getByText(t("aiJobs.hunt.pendingCount", { count: 1 }))).toBeVisible();
+    expect(screen.getByText(t("jobFolders.uncategorized"))).toBeVisible();
+    if (folderId) {
+      fireEvent.mouseDown(screen.getByRole("combobox", { name: t("jobFolders.target") }));
+      fireEvent.click(
+        await screen.findByText(
+          (text, element) =>
+            text === "Platform Roles" && !!element?.closest(".ant-select-item-option"),
+        ),
+      );
+    }
+    fireEvent.click(within(row).getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("button", { name: t("collectResult.import.labelWithCount", { count: 1 }) }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.importCandidateJobs).toHaveBeenCalledExactlyOnceWith([7], folderId),
+    );
+    expect(await screen.findByText(t("aiJobs.hunt.pendingCount", { count: 0 }))).toBeVisible();
+    expect(screen.getByText(t("collectResult.review.title", { count: 1 }))).toBeVisible();
+  },
+);
 
 it("refreshes the shared candidate list after favorites sync and preserves keyword settings", async () => {
   window.localStorage.setItem(HUNT_STORAGE_KEYS.keywords, JSON.stringify(["Platform Engineer"]));

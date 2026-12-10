@@ -111,6 +111,9 @@ afterEach(cleanup);
 
 it("offers the dedicated browser start and login entry", async () => {
   renderPanel();
+  expect(await screen.findByText(t("applyCollect.interest.browserRequired"))).toBeVisible();
+  expect(button("applyCollect.action.start")).toBeDisabled();
+  expect(button("applyCollect.action.save")).toBeEnabled();
   const startBrowser = await screen.findByRole("button", {
     name: new RegExp(t("browserStatus.action.start")),
   });
@@ -119,19 +122,45 @@ it("offers the dedicated browser start and login entry", async () => {
   expect(
     await screen.findByRole("button", { name: new RegExp(t("browserStatus.action.openSite")) }),
   ).toBeEnabled();
+  expect(button("applyCollect.action.start")).toBeEnabled();
+  expect(screen.queryByText(t("applyCollect.interest.browserRequired"))).not.toBeInTheDocument();
   expect(api.createCollectTask).not.toHaveBeenCalled();
 });
 
-it("loads and saves favorites settings without changing the keyword configuration", async () => {
+it("blocks collection when the browser cannot be found", async () => {
+  api.getBrowserStatus.mockResolvedValue({ ...BROWSER, state: "not_found" });
+  renderPanel();
+  expect(await screen.findByText(t("applyCollect.interest.browserRequired"))).toBeVisible();
+  expect(button("applyCollect.action.start")).toBeDisabled();
+});
+
+function expectAdvancedClosed() {
+  const advanced = button("applyCollect.interest.advanced");
+  expect(advanced).toHaveAttribute("aria-expanded", "false");
+  for (const field of [
+    "applyCollect.field.interestMaxPages",
+    "applyCollect.field.intervalSeconds",
+    "applyCollect.field.jitterSeconds",
+  ] as const) {
+    expect(screen.queryByRole("spinbutton", { name: t(field) })).not.toBeInTheDocument();
+  }
+}
+
+it("saves all five settings while advanced settings stay collapsed", async () => {
   renderPanel();
   const scan = await screen.findByRole("spinbutton", {
     name: t("applyCollect.field.interestScanLimit"),
   });
   expect(scan).toHaveValue("15");
-  expect(screen.getByLabelText(t("applyCollect.field.interestMaxPages"))).toHaveValue("10");
   expect(screen.getByLabelText(t("applyCollect.field.perTaskLimit"))).toHaveValue("20");
-  expect(screen.getByLabelText(t("applyCollect.field.intervalSeconds"))).toHaveValue("3");
-  expect(screen.getByLabelText(t("applyCollect.field.jitterSeconds"))).toHaveValue("0");
+  expectAdvancedClosed();
+  api.getCollectConfig.mockResolvedValue({
+    ...CONFIG,
+    defaults: CONFIG,
+    interest_max_pages: 7,
+    interval_seconds: 9,
+    interval_jitter_seconds: 2,
+  });
   fireEvent.change(scan, { target: { value: "25" } });
   fireEvent.click(button("applyCollect.action.save"));
 
@@ -144,16 +173,28 @@ it("loads and saves favorites settings without changing the keyword configuratio
   expect(api.createCollectTask).not.toHaveBeenCalled();
 });
 
-it("starts with source=interest and no search conditions, then pauses, resumes and stops", async () => {
+it("starts with all five settings while advanced is collapsed, then pauses, resumes and stops", async () => {
   const config = { ...CONFIG, source: "search", keywords: [], city: "", defaults: CONFIG };
   api.getCollectConfig.mockResolvedValue(config);
+  api.getBrowserStatus.mockResolvedValue({ ...BROWSER, state: "running", owned: true });
   const onFinished = renderPanel();
-  await screen.findByLabelText(t("applyCollect.field.interestScanLimit"));
+  const batchLimit = await screen.findByLabelText(t("applyCollect.field.perTaskLimit"));
+  expectAdvancedClosed();
+  api.getCollectConfig.mockResolvedValue({
+    ...config,
+    interest_max_pages: 7,
+    interval_seconds: 9,
+    interval_jitter_seconds: 2,
+  });
+  fireEvent.change(batchLimit, { target: { value: "11" } });
   fireEvent.click(button("applyCollect.action.start"));
   await waitFor(() => expect(api.createCollectTask).toHaveBeenCalledOnce());
-  expect(api.updateCollectConfig).toHaveBeenCalledWith(
-    expect.objectContaining({ source: "interest", keywords: [], city: "" }),
-  );
+  expect(api.updateCollectConfig).toHaveBeenCalledExactlyOnceWith({
+    ...CONFIG,
+    keywords: [],
+    city: "",
+    per_task_limit: 11,
+  });
   expect(api.updateCollectConfig.mock.invocationCallOrder[0]).toBeLessThan(
     api.createCollectTask.mock.invocationCallOrder[0],
   );
@@ -193,6 +234,25 @@ it("starts with source=interest and no search conditions, then pauses, resumes a
   fireEvent.click(duplicates);
   await waitFor(() => expect(screen.getByText(SAVED_DUPLICATE.title)).toBeVisible());
 });
+
+it.each([0, 2])(
+  "shows progress for a failed run only after jobs were processed (%i)",
+  async (processed) => {
+    const task = { ...TASK, status: "failed", processed, message: "Browser disconnected" };
+    api.getCurrentTask.mockResolvedValue(task);
+    api.getCollectTaskDetail.mockResolvedValue(task);
+    renderPanel();
+    expect(await screen.findByText(task.message)).toBeVisible();
+    const count = t("applyProgress.count.processed", { done: processed, total: task.total });
+    if (processed) {
+      expect(screen.getByText(count)).toBeVisible();
+      expect(screen.getByRole("progressbar")).toBeVisible();
+    } else {
+      expect(screen.queryByText(count)).not.toBeInTheDocument();
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    }
+  },
+);
 
 it("does not adopt a running keyword batch and loads sync history only when opened", async () => {
   api.getCurrentTask.mockResolvedValue({ ...TASK, config: { source: "search" } });

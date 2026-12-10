@@ -39,6 +39,7 @@ interface Props {
   onScoreThresholdChange?: (next: number) => void;
   currentRunIds?: number[];
   showDirectQueue?: boolean;
+  showFolderImport?: boolean;
   hideQueueColumn?: boolean;
   hideTitle?: boolean;
   scoreRunning?: boolean;
@@ -55,6 +56,7 @@ export default function CollectResultPanel({
   onScoreThresholdChange,
   currentRunIds,
   showDirectQueue = true,
+  showFolderImport = false,
   hideQueueColumn = false,
   hideTitle = false,
   scoreRunning = false,
@@ -148,11 +150,17 @@ export default function CollectResultPanel({
     }
   };
 
-  const doImport = async (ids: number[], queue = false) => {
+  const doImport = async (
+    ids: number[],
+    { queue = false, folderId }: { queue?: boolean; folderId?: number | null } = {},
+  ) => {
     if (!ids.length) return;
     setImporting(true);
     try {
-      const result = await importCandidateJobs(ids);
+      const result =
+        folderId === undefined
+          ? await importCandidateJobs(ids)
+          : await importCandidateJobs(ids, folderId);
       setLastResult(result);
       if (queue) {
         const jobIds = result.results.flatMap((item) =>
@@ -329,9 +337,10 @@ export default function CollectResultPanel({
                 disabled={disabled}
                 importing={importing}
                 deleting={deleting}
-                onImport={() => void doImport(selection)}
+                onImport={(folderId) => void doImport(selection, { folderId })}
+                showFolderImport={showFolderImport}
                 onImportAndQueue={
-                  showDirectQueue ? () => void doImport(selection, true) : undefined
+                  showDirectQueue ? () => void doImport(selection, { queue: true }) : undefined
                 }
                 onBulkDelete={() => void discard(selection)}
                 onStartScore={

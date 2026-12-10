@@ -1,6 +1,56 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* I-16：浏览器状态条的骨架与「同高」约束。从 `apply.css` 拆出——那个文件已贴 500 行
-   硬预算，而这组规则只服务一个组件，独立成文件更好定位。 */
+/* Shared by the application desk and smart job hunt. */
+.apply-browser-bar {
+  padding: 10px 12px;
+  border: 1px solid var(--rf-border-subtle);
+  border-radius: 8px;
+  background: var(--rf-surface);
+  container: rf-browser-bar / inline-size;
+}
+
+.apply-browser-bar.apply-browser-compact {
+  padding-block: 6px;
+}
+
+.apply-browser-bar .apply-browser-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.apply-browser-bar .apply-browser-tile {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-top: 2px;
+  border: 1px solid var(--rf-border-subtle);
+  border-radius: 8px;
+  background: var(--rf-surface-alt);
+  color: var(--rf-brand);
+  font-size: 15px;
+}
+
+.apply-browser-bar .apply-browser-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.apply-browser-bar .apply-browser-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+}
+
+.apply-browser-bar .apply-browser-state {
+  font-size: 12px;
+}
 
 /*
  * I-16 状态条第二行的"占位"与"内容"必须同高。
@@ -8,15 +58,47 @@
  * 首屏还没读到状态时这一行渲染骨架，读到之后换成端口 / 扫码提示。此前它只在
  * `data` 到位时才存在，于是数据回来的一瞬间整条卡片长高一行（布局跳动）。
  * 现在两个分支共用 `.apply-browser-meta` 这一个容器，并把行高钉在 18px
- * （与 `apply-density.css` 里扫码提示的 line-height 同档）：
  * 骨架 18px、真实文本 18px，切换前后高度差为 0。
  */
-.apply-page .apply-browser-meta {
+.apply-browser-bar .apply-browser-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-height: 18px;
+  font-size: 12px;
 }
 
-/* 端口是骨架换下来的那一块，行高必须与骨架逐像素对齐。 */
-.apply-page .apply-browser-port {
+.apply-browser-bar .apply-browser-port {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.apply-browser-bar .apply-browser-login-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--rf-warning-text);
+}
+
+.apply-browser-bar .apply-browser-login-text {
+  min-width: 0;
+  color: var(--rf-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.apply-browser-bar .apply-browser-actions {
+  flex: none;
+}
+
+.apply-browser-bar .apply-browser-adopted,
+.apply-browser-bar .apply-browser-hint-line {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
   line-height: 18px;
 }
 
@@ -24,14 +106,14 @@
  * 骨架宽度跟随容器（60%），**不写死像素**：窄到 768 时一个 220px 的固定宽度会把
  * 卡片顶出横向滚动。`min-width` 只兜住极窄容器里的可见性，不参与定宽。
  */
-.apply-page .apply-browser-skeleton {
+.apply-browser-bar .apply-browser-skeleton {
   display: block;
   width: 60%;
   max-width: 60%;
   min-width: 40px;
 }
 
-.apply-page .apply-browser-skeleton .ant-skeleton-input {
+.apply-browser-bar .apply-browser-skeleton .ant-skeleton-input {
   width: 100%;
   min-width: 0;
   height: 18px;
@@ -48,23 +130,42 @@
  * 补平的是**布局宽度**，不是视觉：静止态里那颗占位按钮 `visibility:hidden`，
  * 既不可聚焦也不进无障碍树（wrapper 上还有 aria-hidden）。
  */
-.apply-page .apply-browser-toggle-slot {
+.apply-browser-bar .apply-browser-toggle-slot {
   display: inline-flex;
   visibility: hidden;
 }
 
 /* 两个标签叠在同一个网格单元里，列宽取两者中较宽的那个（= 较长文案），
    再把占位的那一份隐藏：文字居中，视觉上永远只是一颗正常的主按钮。 */
-.apply-page .apply-browser-cta {
+.apply-browser-bar .apply-browser-cta {
   display: inline-grid;
   align-items: center;
   justify-items: center;
 }
 
-.apply-page .apply-browser-cta > * {
+.apply-browser-bar .apply-browser-cta > * {
   grid-area: 1 / 1;
 }
 
-.apply-page .apply-browser-cta > .apply-browser-cta-sizer {
+.apply-browser-bar .apply-browser-cta > .apply-browser-cta-sizer {
   visibility: hidden;
+}
+
+@container rf-browser-bar (max-width: 420px) {
+  .apply-browser-bar .apply-browser-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .apply-browser-bar .apply-browser-actions {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+/* The help dialog is rendered in a portal. */
+.apply-browser-help .apply-browser-hint,
+.apply-browser-help .apply-browser-path {
+  margin: 8px 0 0;
+  font-size: 12px;
 }

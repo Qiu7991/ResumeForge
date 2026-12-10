@@ -4,8 +4,10 @@
 fake_runner fixture 定义在主文件（test_apply_queue_and_api.py），
 经本模块命名空间解析；显式 re-export。
 """
+
 import pytest
 from app.models.apply import TASK_KIND_COLLECT
+from app.schemas.apply import CollectConfigIn
 from app.services.apply import apply_service
 from test_apply_queue_and_api import browser_port, fake_runner
 
@@ -26,7 +28,10 @@ def test_records_endpoint_returns_a_page(client, db_session, fake_runner):
 
 
 def test_collect_config_and_task(client, db_session, fake_runner):
-    assert client.put("/api/collect/config", json={"keywords": ["后端"], "city": "北京"}).status_code == 200
+    assert (
+        client.put("/api/collect/config", json={"keywords": ["后端"], "city": "北京"}).status_code
+        == 200
+    )
 
     created = client.post("/api/collect/tasks")
     assert created.status_code == 200
@@ -54,6 +59,31 @@ def test_collect_task_allows_interest_source_without_keywords(client, db_session
 
     assert created.status_code == 200
     assert created.json()["config"]["source"] == "interest"
+
+
+@pytest.mark.parametrize(
+    ("source", "batch_limit", "scan_limit", "expected_total"),
+    [
+        ("interest", 20, 5, 5),
+        ("interest", 3, 10, 3),
+        ("interest", 20, 0, 20),
+        ("search", 20, 5, 20),
+    ],
+)
+def test_collect_task_total_uses_the_effective_limit(
+    db_session, fake_runner, source, batch_limit, scan_limit, expected_total
+):
+    apply_service.save_collect_config(
+        db_session,
+        CollectConfigIn(
+            source=source,
+            keywords=["Engineer"],
+            per_task_limit=batch_limit,
+            interest_scan_limit=scan_limit,
+        ),
+    )
+
+    assert apply_service.create_collect_task(db_session).total == expected_total
 
 
 def test_collect_task_omits_the_sample_flag_by_default(client, db_session, fake_runner):
@@ -159,5 +189,3 @@ def test_backfill_route_is_registered():
     from app.application import create_app
 
     assert "/api/collect/backfill" in set(create_app().openapi()["paths"])
-
-

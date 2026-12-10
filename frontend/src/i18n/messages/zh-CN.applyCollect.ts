@@ -10,6 +10,10 @@ const applyCollect = {
   "applyCollect.source.search": "关键词搜索",
   "applyCollect.source.interest": "我的感兴趣",
   "applyCollect.source.interestSync": "我的感兴趣（BOSS 收藏同步）",
+  "applyCollect.interest.advanced": "高级设置（翻页与限速）",
+  "applyCollect.interest.browserRequired": "请先在上方启动浏览器，再开始采集。",
+  "applyCollect.interest.batchLimitHint":
+    "「只看最新 N 个收藏」大于 0 时，本轮上限取两项中的较小值。",
   "applyCollect.interestRecords.title": "同步记录",
   "applyCollect.interestRecords.emptyPage": "本页暂无收藏同步记录",
   "applyCollect.field.interestScanLimit": "只看最新 N 个收藏",
