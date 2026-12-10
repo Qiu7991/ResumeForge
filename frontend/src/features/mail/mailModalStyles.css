@@ -41,14 +41,6 @@
   line-height: 1.6;
 }
 
-.rf-mail-modal-footnote {
-  flex: 1;
-  min-width: 0;
-  color: var(--rf-text-tertiary);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
 /* ===== Form rows: 110px label column + control column ===== */
 .rf-mail-form {
   display: flex;
@@ -274,13 +266,6 @@
   color: var(--rf-text-secondary);
   font-size: 11px;
   white-space: nowrap;
-}
-
-.rf-mail-account-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 0 8px 6px;
 }
 
 /* ===== Compose: AI bar above the body ===== */

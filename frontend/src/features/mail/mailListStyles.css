@@ -26,11 +26,6 @@
   font-weight: 600;
 }
 
-.rf-mail-list-caption-hint {
-  margin-left: auto;
-  color: var(--rf-text-tertiary);
-}
-
 /* "Hide sent" toggle pinned to the right edge of the caption row. `flex: none` plus a
    fixed 24px height keeps the 330px list pane from wrapping (view + count ≈ 169px,
    toggle ≈ 88px, available ≈ 302px). */

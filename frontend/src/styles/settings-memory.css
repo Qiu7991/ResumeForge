@@ -219,14 +219,6 @@
   font-size: 11px;
 }
 
-.rf-memory-info.ant-btn {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  color: var(--rf-text-secondary);
-  font-size: 11px;
-}
-
 .rf-memory-history {
   display: grid;
   gap: 6px;

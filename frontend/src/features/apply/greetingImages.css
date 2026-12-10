@@ -403,9 +403,7 @@
   overflow-wrap: anywhere;
 }
 
-/* 「也可以粘贴」这句在两个入口都出现：作为按钮旁的次要说明，不抢主次。 */
-.rf-greeting-library-paste-hint,
-.rf-greeting-image-paste-hint {
+.rf-greeting-library-paste-hint {
   font-size: 12px;
   color: var(--rf-text-tertiary);
 }

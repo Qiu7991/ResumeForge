@@ -195,10 +195,6 @@
   font-size: 11px;
 }
 
-.rf-mail-avatar-wrap {
-  display: contents;
-}
-
 @media (max-width: 767px) {
   .rf-mail-mobile-back {
     display: inline-flex;

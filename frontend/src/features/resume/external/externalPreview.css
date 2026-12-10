@@ -249,16 +249,6 @@
   word-break: break-word;
 }
 
-/* 无损校验失败 / 块接口失败时的回退原样文本（与旧 `<pre>` 口径一致）。 */
-.rf-ext-text-pre {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
 /* ── 打印：白纸黑字（R22 验收）──────────────────────────────── */
 
 @media print {
