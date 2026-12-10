@@ -33,7 +33,7 @@ from ..schemas.asr import AsrProtocol
 from . import net_proxy
 from .asr_deepseek import fixed_models as deepseek_fixed_models
 from .asr_deepseek import post_asr as post_deepseek_asr
-from .asr_errors import AsrError, raise_for_status, sanitize_upstream_text, upstream_detail
+from .asr_errors import AsrError, raise_for_status
 
 __all__ = [
     "AsrError",
@@ -100,16 +100,6 @@ def _audio_data_url(content: bytes, content_type: str) -> str:
     mime = (content_type or "audio/webm").split(";")[0].strip() or "audio/webm"
     encoded = base64.b64encode(content).decode("ascii")
     return f"data:{mime};base64,{encoded}"
-
-
-def _sanitize_upstream_text(text: str) -> str:
-    """兼容旧名：实现已下沉到 ``asr_errors``（三套协议共用一份脱敏规则）。"""
-    return sanitize_upstream_text(text)
-
-
-def _upstream_detail(response: httpx.Response) -> str:
-    """兼容旧名：实现已下沉到 ``asr_errors``。"""
-    return upstream_detail(response)
 
 
 def _message_of(payload: dict) -> str:

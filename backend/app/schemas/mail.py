@@ -174,33 +174,10 @@ class MailAccountReauthIn(BaseModel):
     remember: bool | None = None
 
 
-class MailOAuthStartIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    provider: Literal["gmail", "outlook"]
-    email_address: str = ""
-    # 已绑定账户的重新授权（空 = 新绑定）。
-    account_id: int | None = None
-
-    @field_validator("email_address")
-    @classmethod
-    def _email_optional(cls, value: str) -> str:
-        cleaned = (value or "").strip()
-        return _validate_email(cleaned) if cleaned else ""
-
-
 class MailOAuthStartOut(BaseModel):
     authorize_url: str
     state: str
     provider: str
-
-
-class MailOAuthCallbackOut(BaseModel):
-    ok: bool
-    account_id: int | None = None
-    email_address: str = ""
-    error: str = ""
-    error_code: str = ""
 
 
 class MailSyncStartIn(BaseModel):

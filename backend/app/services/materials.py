@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 
 from sqlalchemy import String, or_
@@ -279,14 +278,6 @@ def create_material_from_external_resume(db: Session, resume_id: int) -> Materia
         files=[file_input],
     )
     return create_material(db, payload)
-
-
-def dump_files(files: list[dict]) -> str:
-    """调试/日志用途的紧凑表示，不泄露正文。"""
-    return json.dumps(
-        [{"name": item.get("name", ""), "size": item.get("size_bytes", 0)} for item in files],
-        ensure_ascii=False,
-    )
 
 
 __all__ = [

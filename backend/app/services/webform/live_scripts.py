@@ -110,17 +110,3 @@ def _scope_script(scope: str, sections: list[dict[str, str]]) -> str:
         " return '1'; })()"
     )
 
-
-def _filtered_script(payload: dict[str, Any]) -> str:
-    """只推送「被组过滤的板块」清单（范围没变、板块成员变了时用）。
-
-    与 ``_scope_script`` 分开：范围切换要换整份资料，而成员变化只需要让空态换一句
-    话——把两者合成一条会让"改了一个板块的开关"触发一次全量重取。
-    """
-    sections = json.dumps(list(payload.get("filtered_sections") or []), ensure_ascii=False)
-    return (
-        "(() => { /* rf:live-filtered */"
-        f" window.__rfFilteredSections = {sections};"
-        " return '1'; })()"
-    )
-

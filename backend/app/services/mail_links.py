@@ -11,10 +11,9 @@ reminder_service.create_reminder、job.job_service.create_job_record），不另
 from __future__ import annotations
 
 import logging
-from datetime import datetime, time
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models.job import Job
@@ -315,39 +314,3 @@ def _coerce_datetime(value: object) -> datetime | None:
         except ValueError:
             return None
     return None
-
-
-def suggested_reminder_defaults(thread: MailThread) -> dict[str, Any]:
-    """给前端预填的提醒建议（面试时间/测评截止），缺失时给空让用户自己填。"""
-    classification = thread.classification or {}
-    reminder = classification.get("reminder")
-    if not isinstance(reminder, dict):
-        return {}
-    return {
-        "title": str(reminder.get("title") or thread.subject)[:200],
-        "remind_at": reminder.get("remind_at"),
-        "kind": str(reminder.get("kind") or "other"),
-    }
-
-
-def latest_track_for(db: Session, thread: MailThread) -> ApplicationTrack | None:
-    if thread.linked_track_id is None:
-        return None
-    return db.scalar(select(ApplicationTrack).where(ApplicationTrack.id == thread.linked_track_id))
-
-
-def normalize_reminder_kind(kind: str) -> str:
-    from ..vocabulary.reminder import REMINDER_KINDS
-
-    cleaned = (kind or "").strip() or "other"
-    return cleaned if cleaned in REMINDER_KINDS else "other"
-
-
-def next_reminder_at(*, hour: int = 9) -> datetime:
-    now = utcnow()
-    target = datetime.combine(now.date(), time(hour=hour))
-    if target <= now:
-        from datetime import timedelta
-
-        target += timedelta(days=1)
-    return target

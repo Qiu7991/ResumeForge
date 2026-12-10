@@ -36,7 +36,7 @@ def dataset_key() -> str:
 def normalize_message_id(value: str | None) -> str:
     """规范化 Message-ID：去掉尖括号与所有空白，保留大小写。
 
-    比对一律走 :func:`message_id_key`（casefold）。邮件客户端写出
+    比对时对规范化结果做 casefold。邮件客户端写出
     `<ABC@x>` / `ABC@x` 两种形态都有，不归一化会让同一会话断成两截。
     """
     text = (value or "").strip()
@@ -46,11 +46,6 @@ def normalize_message_id(value: str | None) -> str:
     text = token.group(1) if token is not None else _ANGLE_RE.sub("", text)
     text = _WHITESPACE_RE.sub("", text)
     return text[:500]
-
-
-def message_id_key(value: str | None) -> str:
-    """Message-ID 的比较键（大小写不敏感）。"""
-    return normalize_message_id(value).casefold()
 
 
 def subject_key(subject: str | None) -> str:
@@ -81,23 +76,9 @@ def snippet_from(text: str | None, limit: int = 200) -> str:
     return cleaned[:limit]
 
 
-def safe_int(value: object, default: int = 0) -> int:
-    try:
-        return int(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return default
-
-
-def clamp_text(value: str | None, limit: int) -> str:
-    return (value or "").strip()[:limit]
-
-
 __all__ = [
-    "clamp_text",
     "dataset_key",
-    "message_id_key",
     "normalize_message_id",
-    "safe_int",
     "snippet_from",
     "subject_key",
     "to_naive_utc",

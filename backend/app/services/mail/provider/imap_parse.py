@@ -12,15 +12,6 @@ import base64
 import re
 from datetime import UTC, datetime
 
-from ....models.mail_account import (
-    MAIL_FOLDER_ARCHIVE,
-    MAIL_FOLDER_DRAFTS,
-    MAIL_FOLDER_INBOX,
-    MAIL_FOLDER_SENT,
-    MAIL_FOLDER_SPAM,
-    MAIL_FOLDER_TRASH,
-)
-
 _FLAGS_RE = re.compile(r"FLAGS\s+\(([^)]*)\)", re.IGNORECASE)
 _UID_RE = re.compile(r"(?:^|[\s(])UID\s+(\d+)", re.IGNORECASE)
 _SIZE_RE = re.compile(r"RFC822\.SIZE\s+(\d+)", re.IGNORECASE)
@@ -191,25 +182,9 @@ def quote_mailbox(name: str) -> str:
     return f'"{escaped}"'
 
 
-#: 各角色的标准名称：远端文件夹缺失时用于回落展示（登录后仍以服务器为准）。
-_ROLE_FALLBACK_NAMES = {
-    MAIL_FOLDER_INBOX: "INBOX",
-    MAIL_FOLDER_SENT: "Sent",
-    MAIL_FOLDER_DRAFTS: "Drafts",
-    MAIL_FOLDER_ARCHIVE: "Archive",
-    MAIL_FOLDER_SPAM: "Spam",
-    MAIL_FOLDER_TRASH: "Trash",
-}
-
-
-def fallback_folder_name(role: str) -> str:
-    return _ROLE_FALLBACK_NAMES.get(role, role)
-
-
 __all__ = [
     "as_text",
     "decode_imap_utf7",
-    "fallback_folder_name",
     "format_search_date",
     "parse_fetch_metadata",
     "parse_internal_date",

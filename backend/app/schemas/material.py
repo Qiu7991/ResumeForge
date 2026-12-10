@@ -368,14 +368,6 @@ class CandidateJobDetailOut(CandidateJobOut):
     score_payload: dict | None = None
 
 
-class CandidateJobImportRequest(BaseModel):
-    """把备选岗位标记为已导入；真正创建岗位仍走正式的岗位保存接口。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    job_id: int = Field(ge=1)
-
-
 class CandidateJobBulkImportRequest(BaseModel):
     """把选中的候选岗位批量导入岗位广场（服务端建岗位并回填关联）。"""
 

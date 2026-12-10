@@ -15,8 +15,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -27,13 +25,6 @@ from ...models.mail_content import (
     MailThread,
 )
 from .common import dataset_key, subject_key
-
-
-def address_of(item) -> str:
-    """接受 RemoteAddress / ParsedAddress / dict，返回小写地址。"""
-    if isinstance(item, dict):
-        return str(item.get("address") or "").strip().casefold()
-    return str(getattr(item, "address", "") or "").strip().casefold()
 
 
 def _address_rows(message: MailMessage) -> list[dict]:
@@ -206,18 +197,8 @@ def _needs_reply(thread: MailThread) -> bool:
     return thread.last_inbound_at > thread.last_outbound_at
 
 
-def refresh_threads(db: Session, thread_ids: Iterable[int]) -> None:
-    """批量重算（去重；同步一批邮件处理完后统一调用）。"""
-    for thread_id in dict.fromkeys(int(item) for item in thread_ids if item):
-        thread = db.get(MailThread, thread_id)
-        if thread is not None:
-            refresh_thread(db, thread)
-
-
 __all__ = [
-    "address_of",
     "assign_thread",
     "message_participants",
     "refresh_thread",
-    "refresh_threads",
 ]

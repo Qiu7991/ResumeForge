@@ -10,13 +10,6 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .extraction import (
-    MAX_EXTRACTION_DOCUMENT_COUNT,
-    MAX_EXTRACTION_IMAGE_COUNT,
-    ExtractionDocumentInput,
-    ExtractionImageInput,
-)
-
 MAX_DRILL_TITLE_CHARS = 128
 MAX_DRILL_ANSWER_CHARS = 8_000
 MAX_DRILL_CLAIMS = 12
@@ -202,20 +195,6 @@ class DrillRehearseOut(BaseModel):
     question: str
     # 这条题在要求什么，让用户知道该往哪个方向答。
     expect: str = ""
-
-
-class DrillImportClaimsRequest(BaseModel):
-    """从一段材料里整理出可深挖的主张（复用台账草拟）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    text: str = Field(default="", max_length=50_000)
-    images: list[ExtractionImageInput] = Field(
-        default_factory=list, max_length=MAX_EXTRACTION_IMAGE_COUNT
-    )
-    documents: list[ExtractionDocumentInput] = Field(
-        default_factory=list, max_length=MAX_EXTRACTION_DOCUMENT_COUNT
-    )
 
 
 __all__ = [

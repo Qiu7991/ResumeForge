@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -413,19 +412,10 @@ def pending_body_messages(
     )
 
 
-def folder_by_id(db: Session, folder_id: int) -> MailFolder | None:
-    return db.get(MailFolder, folder_id)
-
-
-def utcnow_or_none(value: datetime | None) -> datetime | None:
-    return value or utcnow()
-
-
 __all__ = [
     "FolderOutcome",
     "apply_summary",
     "finish_folder",
-    "folder_by_id",
     "pending_body_messages",
     "reset_folder_uid_space",
     "store_parsed_body",

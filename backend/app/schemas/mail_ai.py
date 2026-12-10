@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .mail import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH, MailAssistantScopeMode
+from .mail import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH
 
 MailAiDraftMode = Literal["reply", "reply_all", "forward", "compose"]
 MailAiLength = Literal["short", "standard", "detailed", ""]
@@ -111,13 +111,3 @@ class MailAiClassifyOut(BaseModel):
     skipped: int = 0
     ai_used: bool = False
     error: str = ""
-
-
-class MailAssistantScopeStatusOut(BaseModel):
-    """只读范围状态：投投设置页/邮件页共用，避免两处各算一次。"""
-
-    enabled: bool = False
-    scope: MailAssistantScopeMode = "job"
-    account_ids: list[int] = Field(default_factory=list)
-    thread_id: int | None = None
-    effective_label: str = ""

@@ -217,24 +217,6 @@ def history_messages_for_model(history: list[dict[str, Any]]) -> list[dict[str, 
     return selected
 
 
-def current_user_message_for_model(
-    content: str,
-    attachments: list[dict[str, Any]],
-    context_blocks: list[str],
-    quoted: dict[str, Any] | None = None,
-    skill_prompt: str = "",
-) -> dict[str, Any]:
-    """组装给模型的当前用户消息：技能 + 正文 + 引用上文 + 显式上下文 + 附件（文本/图片）。
-
-    ``skill_prompt``（T24）是本条消息勾选的技能提示词，按约定拼在正文之前——与历史
-    消息走的 :func:`_with_skill_prompt` 是同一份格式。
-
-    只要消息本体时用这个；上下文用量（需求 #6）要的"裸用户文本"用
-    :func:`current_user_message_parts`——两个出口共用同一份拼装，避免两处各拼一份。
-    """
-    return current_user_message_parts(content, attachments, context_blocks, quoted, skill_prompt)[0]
-
-
 def current_user_message_parts(
     content: str,
     attachments: list[dict[str, Any]],

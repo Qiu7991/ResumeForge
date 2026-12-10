@@ -32,16 +32,6 @@ def resolve_match_resume(db: Session, job: Job, resume_id: int | None) -> Resume
     return resume
 
 
-def serialize_resume(resume: ResumeRecord | None) -> str:
-    if resume is None:
-        return ""
-    return json.dumps(
-        {"title": resume.title, "job_title": resume.job_title, "content": resume.content},
-        ensure_ascii=False,
-        sort_keys=True,
-    )
-
-
 def match_source_snapshot(
     db: Session, job: Job, resume_id: int | None = None, *, personal_text: str = ""
 ) -> JobMatchSource:
