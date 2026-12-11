@@ -14,7 +14,7 @@ import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import { Button, Popconfirm, Space, Tag } from "antd";
 import { RecordDetailDrawer } from "../../../components/common/RecordDetail";
 import { formatDateTime } from "../../../utils/format";
-import { QUEUE_STATUS_LABEL_KEYS } from "../../../i18n/enum/apply";
+import { failureCategoryKey, QUEUE_STATUS_LABEL_KEYS } from "../../../i18n/enum/apply";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import { QUEUE_STATUS_META, type ApplyQueueItem } from "../../../types";
@@ -39,6 +39,9 @@ export function ApplyQueueDetailDrawer({
 }) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后抽屉停在旧文案。
   useLocale();
+  const category = item?.last_failure_category || "";
+  const failureKey = failureCategoryKey(category);
+  const lastFailureReason = item?.last_failure_detail || (failureKey ? t(failureKey) : category);
   return (
     <RecordDetailDrawer
       open={item !== null}
@@ -93,6 +96,10 @@ export function ApplyQueueDetailDrawer({
                 // 问题 005：岗位正文（三段 JD）排在最前——先看"投的是什么岗"，再看"我写的招呼"。
                 // 空段不渲染，加载中 / 失败 / 岗位已删除 / 未采集四种状态都由组件自己收口。
                 content: <ApplyJobDescription jobId={item.job_id} />,
+              },
+              {
+                title: t("applyQueue.detail.lastFailureReason"),
+                content: lastFailureReason,
               },
               {
                 title: t("applyQueue.detail.greeting"),

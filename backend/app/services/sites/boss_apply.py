@@ -157,6 +157,11 @@ class BossApplyMixin(BossGreetingImageMixin):
         blocker = detect_blocker(state)
         if blocker is not None:
             raise blocker_failure(blocker, state)
+        present = state.get("found")
+        if present is None:
+            present = int(state.get("matched", 0) or 0) > 0
+        if present:
+            return
         if state.get("closed"):
             # 页面还在、JD 还在，但招聘方已关闭这个职位——没有沟通入口不是我们的故障。
             # 单独分类并软跳过，避免它被记成「选择器失效」还触发熔断。
@@ -166,16 +171,12 @@ class BossApplyMixin(BossGreetingImageMixin):
                 url=state.get("url") or "",
                 title=state.get("title") or "",
             )
-        present = state.get("found")
-        if present is None:
-            present = int(state.get("matched", 0) or 0) > 0
-        if not present:
-            raise SiteFailure(
-                FAILURE_SELECTOR_INVALID,
-                selector_diagnostic(state, "“立即沟通 / 继续沟通”入口"),
-                url=state.get("url") or "",
-                title=state.get("title") or "",
-            )
+        raise SiteFailure(
+            FAILURE_SELECTOR_INVALID,
+            selector_diagnostic(state, "“立即沟通 / 继续沟通”入口"),
+            url=state.get("url") or "",
+            title=state.get("title") or "",
+        )
 
     def _trusted_click(self, client: CdpClient, x: float, y: float) -> None:
         """在视口坐标上发起可信鼠标点击。
@@ -271,7 +272,10 @@ class BossApplyMixin(BossGreetingImageMixin):
             client,
             state,
             _entry_rect_script(),
-            ready=lambda item: bool(item.get("found")) and float(item.get("width", 0) or 0) > 0,
+            ready=lambda item: (
+                bool(item.get("closed"))
+                or (bool(item.get("found")) and float(item.get("width", 0) or 0) > 0)
+            ),
             expected="可点击的“立即沟通 / 继续沟通”入口",
         )
         self._ensure_apply_entry(state)
@@ -387,8 +391,10 @@ class BossApplyMixin(BossGreetingImageMixin):
         chat_state = self._wait_chat_ready(client, known_page_ids=page_ids_before_click)
         mode = chat_state.get("mode")
         if mode not in ("chat_page", "startchat_dialog"):
-            mode = "chat_page" if chat_state.get("on_chat") else (
-                "startchat_dialog" if chat_state.get("dialog") else "auto"
+            mode = (
+                "chat_page"
+                if chat_state.get("on_chat")
+                else ("startchat_dialog" if chat_state.get("dialog") else "auto")
             )
         before_count = int(chat_state.get("my_message_count") or 0)
 

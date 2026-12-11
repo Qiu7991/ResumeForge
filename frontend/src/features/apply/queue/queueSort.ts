@@ -9,6 +9,7 @@
  * 3. 排序是**稳定**的：同分之间保持原顺序，用户不会看到表格自己跳来跳去。
  */
 import type { ApplyQueueItem } from "../../../types";
+import { parseServerTime } from "../../../utils/serverTime";
 
 /** 参考分档位：`<60` 低、`60–79` 中、`≥80` 高，没有分数是 `none`。 */
 export type QueueScoreBand = "none" | "low" | "mid" | "high";
@@ -20,12 +21,11 @@ export function scoreBand(score: number | null | undefined): QueueScoreBand {
   return "low";
 }
 
-/** 排序口径：待投递和失败优先 / 参考分从高到低。 */
-export type QueueSortKey = "joined" | "score";
+export type QueueSortColumn = "score" | "createdAt";
+export type QueueSortKey = "joined" | QueueSortColumn;
 
-/** 下一个排序口径：列头点击在两个口径之间来回切。 */
-export function nextSortKey(current: QueueSortKey): QueueSortKey {
-  return current === "joined" ? "score" : "joined";
+export function nextSortKey(current: QueueSortKey, column: QueueSortColumn): QueueSortKey {
+  return current === column ? "joined" : column;
 }
 
 export function effectiveScore(item: ApplyQueueItem): number | null {
@@ -37,7 +37,7 @@ export function needsQueueGreeting(item: ApplyQueueItem): boolean {
 }
 
 /**
- * 两种排序都保留组内原序，分数缺失或无效的条目排在末尾。
+ * Keep the source order for ties. Missing or invalid sort values go last.
  */
 export function sortQueueItems(
   items: readonly ApplyQueueItem[],
@@ -52,17 +52,15 @@ export function sortQueueItems(
     return [...actionable, ...finished];
   }
   return items
-    .map((item, index) => ({ item, index, score: effectiveScore(item) }))
-    .sort((left, right) => {
-      const leftScore =
-        left.score !== null && Number.isFinite(left.score) ? left.score : Number.NEGATIVE_INFINITY;
-      const rightScore =
-        right.score !== null && Number.isFinite(right.score)
-          ? right.score
-          : Number.NEGATIVE_INFINITY;
-      if (leftScore !== rightScore) return rightScore - leftScore;
-      return left.index - right.index;
+    .map((item) => {
+      const value =
+        key === "score" ? effectiveScore(item) : parseServerTime(item.created_at)?.getTime();
+      return {
+        item,
+        value: value != null && Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY,
+      };
     })
+    .sort((left, right) => (left.value === right.value ? 0 : right.value - left.value))
     .map((entry) => entry.item);
 }
 

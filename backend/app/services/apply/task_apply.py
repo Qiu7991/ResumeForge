@@ -153,8 +153,6 @@ def run_apply(
                     adapter_version=str(adapter_meta.get("version", "")),
                     since=item_started,
                 )
-                # 动手之前就把公司记下来：失败的条目可能已经把招呼语发出去了。
-                attempted_companies.add(company_key(item.company))
                 runner._execute_item(session, task, item, config, wrapped, registry, apply_service)
             except stopped_error:
                 item.status = ITEM_STATUS_SKIPPED
@@ -247,6 +245,13 @@ def run_apply(
                     attempt_key=f"apply_task_item:{item.id}",
                 )
                 session.commit()
+
+            # A failed attempt may already have sent the greeting.
+            if item.status == ITEM_STATUS_SUCCESS or (
+                item.status == ITEM_STATUS_FAILED
+                and item.failure_category != FAILURE_SITE_UNSUPPORTED
+            ):
+                attempted_companies.add(company_key(item.company))
 
             if item.status == ITEM_STATUS_FAILED:
                 # 失败回写队列（2026-11-10）：以前失败**完全不动队列**，条目停在 `pending`，

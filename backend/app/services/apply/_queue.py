@@ -144,9 +144,7 @@ def _queue_out(
                 int(item.external_resume_id), ""
             )
     elif (
-        item.resume_id is not None
-        and resume_titles is not None
-        and item.resume_id in resume_titles
+        item.resume_id is not None and resume_titles is not None and item.resume_id in resume_titles
     ):
         effective_resume_id = item.resume_id
         effective_resume_title = resume_titles[item.resume_id]
@@ -196,6 +194,7 @@ def _queue_out(
         else None,
         last_apply_at=last_apply.finished_at if last_apply is not None else None,
         last_failure_category=(last_apply.failure_category if last_apply is not None else ""),
+        last_failure_detail=(last_apply.failure_detail or "") if last_apply is not None else "",
         created_at=item.created_at,
         updated_at=item.updated_at,
     )

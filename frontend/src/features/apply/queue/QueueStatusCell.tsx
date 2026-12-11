@@ -5,7 +5,7 @@ import { failureCategoryKey } from "../../../i18n/enum/apply";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { ApplyQueueItem, QueueStatus } from "../../../types";
 import { formatDateTime } from "../../../utils/format";
-import { needsQueueGreeting } from "./queueSort";
+import { firstLine, needsQueueGreeting } from "./queueSort";
 
 const DELIVERY_STATUS: Record<QueueStatus, { color: string; key: MessageKey }> = {
   pending: { color: "processing", key: "applyQueue.delivery.ready" },
@@ -25,63 +25,62 @@ export function QueueStatusCell({ item, onEditGreeting }: Props) {
     return <Tag color="processing">{t("applyQueue.applyResult.running")}</Tag>;
   }
 
-  if (needsQueueGreeting(item)) {
-    const missing = !item.greeting.trim();
-    return (
-      <Tooltip
-        title={t(
-          missing
-            ? "applyQueue.greeting.unconfirmedHint"
-            : "applyQueue.greeting.pendingConfirmHint",
-        )}
-      >
-        <Tag
-          color={missing ? "orange" : "gold"}
-          className="apply-queue-greeting-edit"
-          role="button"
-          tabIndex={0}
-          onClick={() => onEditGreeting(item)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onEditGreeting(item);
-            }
-          }}
-        >
-          {t(
-            missing ? "applyQueue.delivery.greetingMissing" : "applyQueue.delivery.greetingReview",
-          )}
-        </Tag>
-      </Tooltip>
-    );
-  }
-
   const status = DELIVERY_STATUS[item.status];
   const previousFailure = item.status === "pending" && item.last_apply_status === "failed";
   const time = item.last_apply_at ? formatDateTime(item.last_apply_at) : "";
   const category = item.last_failure_category || "";
   const closed = item.status === "skipped" && category === "job_closed";
   const failureKey = category ? failureCategoryKey(category) : undefined;
-  const reason = failureKey ? t(failureKey) : category;
-  const lastFailure = [t("applyQueue.delivery.previousFailure"), time, reason]
-    .filter(Boolean)
-    .join(" · ");
+  const categoryLabel = failureKey ? t(failureKey) : category;
+  const reason = item.last_failure_detail || categoryLabel;
+  const shortReason = categoryLabel || firstLine(reason);
+  const reasonTooltip = reason && <span style={{ whiteSpace: "pre-wrap" }}>{reason}</span>;
+  // A categoryless batch skip can leave the row eligible for a later batch.
+  const previousSkip =
+    item.status === "pending" && item.last_apply_status === "skipped" && !category;
+  const outcomeReason = item.status === "failed" || (item.status === "skipped" && !closed);
+  const summary = previousFailure
+    ? [t("applyQueue.delivery.previousFailure"), time, shortReason].filter(Boolean).join(" · ")
+    : outcomeReason || previousSkip
+      ? shortReason
+      : "";
+  const missing = !item.greeting.trim();
 
   return (
     <div className="apply-queue-delivery-status">
-      <Tag color={status.color}>
-        {t(closed ? "applyQueue.applyResult.failure.jobClosed" : status.key)}
-      </Tag>
-      {previousFailure && (
-        <Tooltip title={lastFailure}>
-          <Typography.Text
-            className="apply-queue-delivery-meta"
-            data-detail
-            type="secondary"
-            ellipsis
+      {needsQueueGreeting(item) ? (
+        <Tooltip
+          title={t(
+            missing
+              ? "applyQueue.greeting.unconfirmedHint"
+              : "applyQueue.greeting.pendingConfirmHint",
+          )}
+        >
+          <Tag
+            color={missing ? "orange" : "gold"}
+            className="apply-queue-greeting-edit"
+            role="button"
+            tabIndex={0}
+            onClick={() => onEditGreeting(item)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onEditGreeting(item);
+              }
+            }}
           >
-            {lastFailure}
-          </Typography.Text>
+            {t(
+              missing
+                ? "applyQueue.delivery.greetingMissing"
+                : "applyQueue.delivery.greetingReview",
+            )}
+          </Tag>
+        </Tooltip>
+      ) : (
+        <Tooltip title={outcomeReason ? reasonTooltip : undefined}>
+          <Tag color={status.color}>
+            {t(closed ? "applyQueue.applyResult.failure.jobClosed" : status.key)}
+          </Tag>
         </Tooltip>
       )}
       {item.status !== "pending" && time && (
@@ -89,15 +88,15 @@ export function QueueStatusCell({ item, onEditGreeting }: Props) {
           {time}
         </Typography.Text>
       )}
-      {(item.status === "failed" || item.status === "skipped") && !closed && reason && (
-        <Tooltip title={reason}>
+      {summary && (
+        <Tooltip title={reasonTooltip || summary}>
           <Typography.Text
             className="apply-queue-delivery-meta"
             data-detail
             type={item.status === "failed" ? "danger" : "secondary"}
             ellipsis
           >
-            {reason}
+            {summary}
           </Typography.Text>
         </Tooltip>
       )}

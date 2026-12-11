@@ -12,27 +12,53 @@ import json
 
 from .boss_page import _SELECTORS, _blocker_js
 
+# Discovery and trusted clicking share the same boundary to avoid targeting a recommendation.
+_ENTRY_FINDER_JS = """
+  const HEADER = '.job-banner, .job-header, .job-detail-header, .job-detail-box, .job-primary';
+  const STATUS = '.job-status, .job-closed, .job-offline, .job-invalid';
+  const EXCLUDED = 'aside, [role=complementary], .job-side, [class*=sidebar], [class*=recommend], ' +
+    '.job-detail-section, .job-sec, [data-testid="job-description"]';
+  const labels = ['立即沟通', '继续沟通', '开始沟通', '投递简历', '立即申请'];
+  const inMainJob = (node) => !node.closest(EXCLUDED);
+  const visible = (node) => !!node.getClientRects().length &&
+    getComputedStyle(node).visibility === 'visible';
+  const label = (node) => (node.innerText || node.textContent ||
+    node.getAttribute('aria-label') || node.getAttribute('title') || '').trim();
+  const isApplyEntry = (item) => {
+    if (!inMainJob(item) || !visible(item) || item.matches(':disabled, .disabled, [aria-disabled=true]')) {
+      return false;
+    }
+    const rect = item.getBoundingClientRect();
+    return rect.width > 5 && rect.height > 5 && labels.some((word) => label(item).includes(word));
+  };
+  const headers = [...document.querySelectorAll(HEADER)].filter(inMainJob);
+  const node = headers.flatMap((header) => [
+    ...header.querySelectorAll(ENTRY),
+    ...header.querySelectorAll("button, a, [role='button']")
+  ]).find(isApplyEntry) ?? [...document.querySelectorAll(ENTRY)].find(isApplyEntry);
+  const closedStatus = /职位已关闭|职位已下线|停止招聘|岗位已关闭/;
+  const closedLabel = /^(?:该)?(?:职位已关闭|职位已下线|停止招聘|岗位已关闭)/;
+  const hasClosedText = (item, signal) => inMainJob(item) && visible(item) &&
+    signal.test((item.innerText || item.textContent || '').trim());
+  const scopeHasClosedLabel = (scope) => [...scope.querySelectorAll('*')].some(
+    (item) => !item.childElementCount && hasClosedText(item, closedLabel)
+  );
+  const closed = !node && (
+    [...document.querySelectorAll(STATUS)].some((item) => hasClosedText(item, closedStatus)) ||
+    headers.some(scopeHasClosedLabel) ||
+    (headers.length === 0 && [...document.querySelectorAll('main, #main, .job-box, .job-detail')]
+      .filter(inMainJob).some(scopeHasClosedLabel))
+  );
+"""
+
 
 def _entry_script(marker: str, *, click: bool) -> str:
     action = "node.click();" if click else ""
     return f"""(() => {{ /* {marker} */
   const ENTRY = {json.dumps(_SELECTORS["apply_entry"])};
 {_blocker_js()}
-  const labels = ['立即沟通', '继续沟通', '开始沟通', '投递简历', '立即申请'];
-  const candidates = [...new Set([
-    ...document.querySelectorAll(ENTRY),
-    ...document.querySelectorAll("button, a, [role='button']")
-  ])];
-  const visible = (node) => !!(node && node.getClientRects().length);
-  const label = (node) => ((node.innerText || node.textContent ||
-    node.getAttribute('aria-label') || node.getAttribute('title') || '')).trim();
-  const node = candidates.find((item) => visible(item) &&
-    !item.disabled && labels.some((word) => label(item).includes(word)));
+{_ENTRY_FINDER_JS}
   if (node) {{ {action} }}
-  // 职位已关闭时页面只剩「查看更多优选职位」，没有沟通入口——这不是选择器失效，
-  // 按「岗位已关闭」软跳过（见 boss_apply._ensure_apply_entry）。
-  const bodyText = (document.body && document.body.innerText) || '';
-  const closed = /职位已关闭|该职位已下线|职位已下线|停止招聘|岗位已关闭/.test(bodyText);
   return JSON.stringify({{
     ok: !!node, found: !!node, matched: node ? 1 : 0,
     label: node ? label(node) : '', url: location.href,
@@ -58,22 +84,7 @@ def _entry_rect_script() -> str:
     return f"""(() => {{ /* rf:entry-rect */
   const ENTRY = {json.dumps(_SELECTORS["apply_entry"])};
 {_blocker_js()}
-  const labels = ['立即沟通', '继续沟通', '开始沟通', '投递简历', '立即申请'];
-  const candidates = [...new Set([
-    ...document.querySelectorAll(ENTRY),
-    ...document.querySelectorAll("button, a, [role='button']")
-  ])];
-  const visible = (node) => {{
-    if (!node || node.disabled) return false;
-    const rect = node.getBoundingClientRect();
-    const style = getComputedStyle(node);
-    return rect.width > 5 && rect.height > 5 &&
-      style.display !== 'none' && style.visibility !== 'hidden';
-  }};
-  const label = (node) => ((node.innerText || node.textContent ||
-    node.getAttribute('aria-label') || node.getAttribute('title') || '')).trim();
-  const node = candidates.find((item) => visible(item) &&
-    labels.some((word) => label(item).includes(word)));
+{_ENTRY_FINDER_JS}
   let rect = null;
   if (node) {{ node.scrollIntoView({{ block: 'center' }}); rect = node.getBoundingClientRect(); }}
   return JSON.stringify({{
@@ -82,7 +93,7 @@ def _entry_rect_script() -> str:
     x: rect ? rect.x + rect.width / 2 : 0,
     y: rect ? rect.y + rect.height / 2 : 0,
     width: rect ? rect.width : 0, height: rect ? rect.height : 0,
-    url: location.href, title: document.title || '',
+    url: location.href, title: document.title || '', closed,
     captcha: shown(CAPTCHA), login_required: shown(LOGIN)
   }});
 }})()"""
@@ -388,4 +399,3 @@ def _submit_state_script(greeting: str = "", *, mode: str = "auto", before_count
     input_remaining: inputRemaining, before_count: BEFORE_COUNT
   }});
 }})()"""
-

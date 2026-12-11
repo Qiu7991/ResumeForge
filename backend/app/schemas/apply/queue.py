@@ -71,10 +71,7 @@ class ApplyQueueItemUpdate(BaseModel):
         合并后的最终状态由 service 兜住（``update_queue_item`` 里改选一侧就清另一侧），
         因为 schema 看不到库里已存的那一侧——与 R14 提醒的分层完全一致。
         """
-        if (
-            "resume_id" in self.model_fields_set
-            and "external_resume_id" in self.model_fields_set
-        ):
+        if "resume_id" in self.model_fields_set and "external_resume_id" in self.model_fields_set:
             check_resume_link_exclusive(self.resume_id, self.external_resume_id)
         return self
 
@@ -144,6 +141,7 @@ class ApplyQueueItemOut(BaseModel):
     last_apply_at: datetime | None = None
     # 失败分类（稳定码，展示名在语言包；空串 = 未失败）。
     last_failure_category: str = ""
+    last_failure_detail: str = ""
     created_at: datetime
     updated_at: datetime
 

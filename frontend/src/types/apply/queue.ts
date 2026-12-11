@@ -90,6 +90,7 @@ export interface ApplyQueueItem {
   last_apply_at?: string | null;
   /** 失败分类（稳定码，空串 = 未失败）。展示名在语言包里。 */
   last_failure_category?: string;
+  last_failure_detail?: string;
   created_at: string;
   updated_at: string;
 }

@@ -17,7 +17,7 @@ import {
   DEFAULT_PAGE_SIZE_OPTIONS,
   usePageSizePreference,
 } from "../../../hooks/usePageSizePreference";
-import { t } from "../../../i18n";
+import { t, type MessageKey } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import { applyResumeLabel } from "../resumeLinkLabel";
 import { useContextMenu } from "../../context-menu/contextMenuContext";
@@ -40,9 +40,12 @@ import {
   nextSortKey,
   scoreBand,
   sortQueueItems,
+  type QueueSortColumn,
   type QueueSortKey,
 } from "./queueSort";
 import "../applyQueueTable.css";
+
+const IMPORTED_AT_WIDTH = 136;
 
 export function QueueTable({
   items,
@@ -82,6 +85,24 @@ export function QueueTable({
   const contextMenu = useContextMenu();
   const [sortKey, setSortKey] = useState<QueueSortKey>("joined");
   const rows = useMemo(() => sortQueueItems(items, sortKey), [items, sortKey]);
+  const sortHeader = (column: QueueSortColumn, labelKey: MessageKey, sortLabelKey: MessageKey) => {
+    const active = sortKey === column;
+    const label = `${t(labelKey)}${active ? " ↓" : ""}`;
+    return {
+      title: (
+        <Button
+          type="text"
+          size="small"
+          className="apply-queue-sort"
+          aria-label={`${label} · ${t(active ? "applyQueue.score.sortByJoinedAt" : sortLabelKey)}`}
+          onClick={() => setSortKey((current) => nextSortKey(current, column))}
+        >
+          {label}
+        </Button>
+      ),
+      onHeaderCell: () => ({ "aria-sort": active ? ("descending" as const) : undefined }),
+    };
+  };
   const initialPageSize = typeof window !== "undefined" && window.innerHeight >= 900 ? 20 : 10;
   // 每页条数：本地偏好 > 视口默认（10 / 20）。受控分页，切换条数回第 1 页（Q1）。
   const [page, setPage] = useState(1);
@@ -191,25 +212,7 @@ export function QueueTable({
       // 省出的 ~104px 还给内容列。
       // I-17：免责文案原本藏在这一格的 tooltip 里——59 字、悬停才看得见，等于没有免责。
       // 现在移到表格下方的脚注（常驻一句 + `ⓘ` 展开全文）。列头只剩排序开关本身。
-      title: (
-        <Button
-          type="text"
-          size="small"
-          className="apply-queue-sort"
-          // 可见文字是「参考分」(+「 ↓」)，无障碍名必须以它开头：之前只写"按…排序"，
-          // 排序列切到"加入时间"后名字与可见文字对不上（axe label-content-name-mismatch）。
-          aria-label={`${t("applyQueue.column.match")}${sortKey === "score" ? " ↓" : ""} · ${t(
-            sortKey === "joined"
-              ? "applyQueue.score.sortByScore"
-              : "applyQueue.score.sortByJoinedAt",
-          )}`}
-          onClick={() => setSortKey((current) => nextSortKey(current))}
-        >
-          {t("applyQueue.column.match")}
-          {/* 排序生效时给一个方向标记：仅靠悬浮提示说明不了"现在是按哪一列排的"。 */}
-          {sortKey === "score" ? " ↓" : ""}
-        </Button>
-      ),
+      ...sortHeader("score", "applyQueue.column.match", "applyQueue.score.sortByScore"),
       key: "match",
       width: 132,
       render: (_, item) => {
@@ -248,6 +251,16 @@ export function QueueTable({
       key: "deliveryStatus",
       width: 188,
       render: (_, item) => <QueueStatusCell item={item} onEditGreeting={setEditing} />,
+    },
+    {
+      ...sortHeader(
+        "createdAt",
+        "applyQueue.column.importedAt",
+        "applyQueue.table.sortByImportedAt",
+      ),
+      key: "createdAt",
+      width: IMPORTED_AT_WIDTH,
+      render: (_, item) => (item.created_at ? formatDateTime(item.created_at) : "—"),
     },
     {
       title: t("applyQueue.column.assets"),
@@ -416,7 +429,7 @@ export function QueueTable({
         rowSelection={rowSelection}
         tableLayout="fixed"
         // Enable horizontal scrolling only when the fixed-width columns contain data.
-        scroll={items.length ? { x: 1068 } : undefined}
+        scroll={items.length ? { x: 1068 + IMPORTED_AT_WIDTH } : undefined}
         onRow={(record) => ({
           // 行本身可聚焦：键盘用户要能按 Shift+F10 / 菜单键打开这一行的操作菜单。
           tabIndex: 0,

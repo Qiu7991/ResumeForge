@@ -59,17 +59,19 @@ def _queue_with_success(db, *, status=QUEUE_STATUS_DONE, track_status=STATUS_APP
 
 def test_done_requeue_corrects_latest_success_and_preserves_materials(db_session, client):
     item, job, task, record, track = _queue_with_success(db_session)
+    finished_at = record.finished_at
+    assert finished_at is not None
     older = ApplyTaskItem(
         job_id=job.id,
         task_id=task.id,
         status=ITEM_STATUS_SUCCESS,
-        finished_at=record.finished_at - timedelta(days=1),
+        finished_at=finished_at - timedelta(days=1),
     )
     deleted = ApplyTaskItem(
         job_id=job.id,
         task_id=task.id,
         status=ITEM_STATUS_SUCCESS,
-        finished_at=record.finished_at + timedelta(days=1),
+        finished_at=finished_at + timedelta(days=1),
         deleted_at=utcnow(),
     )
     db_session.add_all([older, deleted])
@@ -86,6 +88,9 @@ def test_done_requeue_corrects_latest_success_and_preserves_materials(db_session
     assert data["image_ids"] == [12]
     assert data["last_apply_status"] == ITEM_STATUS_FAILED
     assert data["last_failure_category"] == FAILURE_UNCONFIRMED
+    assert data["last_failure_detail"] == "人工核对未送达，已退回待投递"
+    [listed] = client.get("/api/apply/queue").json()["items"]
+    assert listed["last_failure_detail"] == data["last_failure_detail"]
 
     assert client.post(path).json() == data
     db_session.expire_all()
@@ -220,6 +225,7 @@ def test_source_and_latest_active_score_in_queue_outlets(db_session, client):
     assert row["candidate_score"] == 100
     assert row["last_apply_status"] == ITEM_STATUS_RUNNING
     assert row["last_apply_at"] is None
+    assert row["last_failure_detail"] == ""
     single = apply_service.requeue_queue_item(db_session, item.id)
     assert single.source_url == job.source_url
     assert single.candidate_score == 100

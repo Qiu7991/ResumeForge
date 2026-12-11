@@ -75,7 +75,7 @@ describe("QueueTable 横向滚动区（a11y）", () => {
     expectNoUnfocusableScroller(container);
   });
 
-  it("有数据时保持原行为：列宽固定 900px + 横向滚动", async () => {
+  it("provides horizontal scrolling for the queue columns", async () => {
     const { container } = renderTable([BASE_ITEM]);
     // 用 role/aria-label 定位，不用中文文案做 ByText 断言（i18n 棘轮只降不升）。
     await screen.findByRole("button", { name: /查看队列条目详情/ });
@@ -85,9 +85,7 @@ describe("QueueTable 横向滚动区（a11y）", () => {
     expect(
       container.querySelector(".ant-table")?.classList.contains("ant-table-scroll-horizontal"),
     ).toBe(true);
-    // 列宽之和（300+132+104+300+160(投递结果)+72 = 1068）：上游 908 + 二开「投递结果」160，
-    // 断言与 `QueueTable` 里的 `scroll.x` 必须同步，否则横向滚动区会与列宽脱节。
-    expect(container.querySelector<HTMLElement>(".ant-table table")?.style.width).toBe("1068px");
+    expect(container.querySelector<HTMLElement>(".ant-table table")?.style.width).toBe("1204px");
   });
 
   it("悬停「来源不支持」标签只弹一个提示，不与岗位提示叠在一起", async () => {

@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContextMenuHost } from "../../context-menu/ContextMenuHost";
 import type { ApplyQueueItem } from "../../../types";
 import { t } from "../../../i18n";
+import { formatDateTime } from "../../../utils/format";
 import { QueueTable } from "./QueueTable";
 
 function item(id: number, job: string, score: number | null, favorite = false): ApplyQueueItem {
@@ -140,6 +141,45 @@ describe("QueueTable 参考分列（14B）", () => {
       screen.getByRole("button", { name: new RegExp(t("applyQueue.score.sortByJoinedAt")) }),
     );
     await waitFor(() => expect(titles()).toEqual(["低分岗位", "高分岗位"]));
+  });
+
+  it("shows the import time and switches directly between the two sort columns", () => {
+    const recent = { ...item(1, "Newest", 15), created_at: "2026-09-18T08:00:00Z" };
+    const highest = { ...item(2, "Highest score", 95), created_at: "2026-09-16T08:00:00Z" };
+    const missing = { ...item(3, "No timestamp", 50), created_at: "" };
+    const { container } = renderTable([missing, highest, recent]);
+    const titles = () =>
+      Array.from(container.querySelectorAll(".ant-table-tbody .table-text-link")).map(
+        (node) => node.textContent,
+      );
+    const importHeader = screen.getByRole("button", {
+      name: new RegExp(`^${t("applyQueue.column.importedAt")}`),
+    });
+    const matchHeader = screen.getByRole("button", {
+      name: new RegExp(`^${t("applyQueue.column.match")}`),
+    });
+    const importIndex = importHeader.closest("th")!.cellIndex;
+    const importCell = (job: string) => rowOf(container, job).querySelectorAll("td")[importIndex];
+    expect(importCell(recent.job_title)).toHaveTextContent(formatDateTime(recent.created_at));
+    expect(importCell(missing.job_title)).toHaveTextContent(/^—$/);
+
+    fireEvent.click(importHeader);
+    expect(titles()).toEqual([recent.job_title, highest.job_title, missing.job_title]);
+    expect(importHeader).toHaveTextContent("↓");
+    expect(importHeader.getAttribute("aria-label")).toMatch(
+      new RegExp(`^${t("applyQueue.column.importedAt")} ↓`),
+    );
+    expect(importHeader.closest("th")).toHaveAttribute("aria-sort", "descending");
+
+    fireEvent.click(matchHeader);
+    expect(titles()).toEqual([highest.job_title, missing.job_title, recent.job_title]);
+    expect(importHeader).not.toHaveTextContent("↓");
+    expect(matchHeader).toHaveTextContent("↓");
+
+    fireEvent.click(importHeader);
+    fireEvent.click(importHeader);
+    expect(importHeader).not.toHaveTextContent("↓");
+    expect(titles()).toEqual([missing.job_title, highest.job_title, recent.job_title]);
   });
 
   it("收藏的条目带星标，未收藏的不带", () => {

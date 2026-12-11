@@ -134,6 +134,44 @@ describe("ApplyQueuePanel queue experience", () => {
     expect(table.getByText(t("enumsApply.failure.unconfirmed"))).toBeInTheDocument();
   });
 
+  it.each(["pending", "skipped"] as const)(
+    "shows the first line and tooltip for a categoryless skip on a %s queue row",
+    async (status) => {
+      const first = "This company already has an application in this batch";
+      const full = `${first}\nYou can retry this role in a later batch`;
+      renderPanel([{ ...ready, status, last_apply_status: "skipped", last_failure_detail: full }]);
+      const summary = await screen.findByText(first);
+      expect(summary).toHaveClass("ant-typography-ellipsis");
+      expect(screen.queryByText(/You can retry/)).not.toBeInTheDocument();
+
+      fireEvent.mouseEnter(summary);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(
+        "You can retry this role in a later batch",
+      );
+    },
+  );
+
+  it.each(["pending", "failed"] as const)(
+    "prefers the full failure detail on a %s row and in the drawer",
+    async (status) => {
+      const detail = "The browser did not confirm delivery";
+      const row = { ...failed, job_id: null, status, last_failure_detail: detail };
+      renderPanel([row]);
+      const category = t("enumsApply.failure.unconfirmed");
+      fireEvent.mouseEnter(await screen.findByText((text) => text.endsWith(category)));
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(detail);
+
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: t("applyQueue.table.viewDetailAria", { title: row.job_title }),
+        }),
+      );
+      const drawer = within(await screen.findByRole("dialog"));
+      expect(drawer.getByText(t("applyQueue.detail.lastFailureReason"))).toBeInTheDocument();
+      expect(drawer.getByText(detail)).toBeInTheDocument();
+    },
+  );
+
   it("confirms before requeuing a sent row and refreshes the list", async () => {
     const requeued = { ...sent, status: "pending" } as const;
     vi.mocked(requeueQueueItem).mockResolvedValue(requeued);

@@ -91,13 +91,27 @@ describe("sortQueueItems：默认口径与稳定排序", () => {
     );
     expect(sorted.map((row) => row.id)).toEqual([4, 2, 1, 3]);
   });
+
+  it("sorts imports by UTC instant and keeps ties and invalid timestamps stable", () => {
+    const rows = [
+      { ...item(1, 0), created_at: "invalid" },
+      { ...item(2, 0), created_at: "2026-09-17T08:00:00" },
+      { ...item(3, 0), created_at: "" },
+      { ...item(4, 0), created_at: "2026-09-17T16:00:00+08:00" },
+      { ...item(5, 0), created_at: "2026-09-17T08:00:01Z" },
+    ];
+    expect(sortQueueItems(rows, "createdAt").map((row) => row.id)).toEqual([5, 2, 4, 1, 3]);
+    expect(rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5]);
+  });
 });
 
-describe("nextSortKey：列头点击只在两个口径间切换", () => {
-  it("joined → score → joined", () => {
-    expect(nextSortKey("joined")).toBe("score");
-    expect(nextSortKey("score")).toBe("joined");
-  });
+it("switches directly between both sort columns and clears the active one", () => {
+  expect(nextSortKey("joined", "score")).toBe("score");
+  expect(nextSortKey("joined", "createdAt")).toBe("createdAt");
+  expect(nextSortKey("score", "createdAt")).toBe("createdAt");
+  expect(nextSortKey("createdAt", "score")).toBe("score");
+  expect(nextSortKey("score", "score")).toBe("joined");
+  expect(nextSortKey("createdAt", "createdAt")).toBe("joined");
 });
 
 describe("firstLine：资产列只放首行", () => {
