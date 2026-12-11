@@ -75,7 +75,7 @@ const applyQueue = {
     "还没确认招呼语：开始投递时会被跳过。点这条标签直接编辑，按岗位生成并保存即可。",
   "applyQueue.greeting.pendingConfirm": "招呼语待确认",
   "applyQueue.greeting.pendingConfirmHint":
-    "AI 已按岗位生成，但还没经你确认：开始投递时会被跳过。点这条标签编辑并保存，或点工具栏「确认招呼语」批量确认。",
+    "AI 已按岗位生成，但还没经你确认：开始投递时会被跳过。点这条标签编辑并保存，或勾选岗位后点工具栏「批量确认招呼语」。",
   "applyQueue.greeting.clickToEdit": "点击编辑",
   "applyQueue.greeting.editAria": "编辑招呼语：{job}",
 
@@ -227,6 +227,14 @@ const applyQueue = {
   "applyQueue.action.batchGreetingNone": "勾选的岗位没有可用的简历，无法生成",
 
   "applyQueue.action.batchGreetingBusy": "上一批还在生成中，等它跑完再点",
+  "applyQueue.action.batchConfirmGreeting": "批量确认招呼语 ({count})",
+  "applyQueue.action.batchConfirmGreetingEmpty": "所选岗位暂无待确认的非空招呼语",
+  "applyQueue.confirm.greetingsTitle": "批量确认招呼语",
+  "applyQueue.confirm.greetingsBody": "将确认 {count} 条招呼语，空白和已确认的条目会跳过",
+  "applyQueue.confirm.greetingsAction": "确认招呼语",
+  "applyQueue.toast.greetingConfirmDone": "已确认 {count} 条招呼语",
+  "applyQueue.toast.greetingConfirmPartial": "已确认 {ok} 条招呼语，{failed} 条失败",
+  "applyQueue.toast.greetingConfirmFailed": "{count} 条招呼语确认失败",
 
   // 14A 投递前体检。
   "applyQueue.action.preflight": "投递前检查",

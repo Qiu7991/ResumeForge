@@ -170,6 +170,9 @@ export default function ApplyQueuePanel({
   const {
     busy,
     batchRemoving,
+    batchConfirming,
+    confirmableCount,
+    confirmSelectedGreetings,
     preflightOpen,
     setPreflightOpen,
     preflightLoading,
@@ -189,7 +192,9 @@ export default function ApplyQueuePanel({
   } = useApplyQueueOperations({
     items,
     selectedIds,
+    selectedItems,
     setSelectedIds,
+    greetingOnly,
     unsupportedPending,
     closedSkipped,
     message,
@@ -341,6 +346,9 @@ export default function ApplyQueuePanel({
         onOverwriteGreetingsChange={setOverwriteGreetings}
         onStartGreetings={startSelectedGreetings}
         onStopGreetings={stopGreetingBatch}
+        batchConfirming={batchConfirming}
+        confirmableCount={confirmableCount}
+        onConfirmGreetings={confirmSelectedGreetings}
         onBatchTemplate={() => setTemplateOpen(true)}
         onResumeFit={() => setResumeFitOpen(true)}
         guide={<ApplyQueueGuide />}

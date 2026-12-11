@@ -70,6 +70,9 @@ export function QueueFilterBar({
   onOverwriteGreetingsChange,
   onStartGreetings,
   onStopGreetings,
+  batchConfirming,
+  confirmableCount,
+  onConfirmGreetings,
 }: {
   statusFilter: QueueStatus | undefined;
   onStatusChange: (value: QueueStatus | undefined) => void;
@@ -118,6 +121,9 @@ export function QueueFilterBar({
   /** 对勾选的岗位逐个生成；宿主负责挑出"还没有招呼语"的那些。 */
   onStartGreetings: () => void;
   onStopGreetings: () => void;
+  batchConfirming: boolean;
+  confirmableCount: number;
+  onConfirmGreetings: () => Promise<void>;
 }) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后工具栏停在旧文案。
   useLocale();
@@ -128,6 +134,9 @@ export function QueueFilterBar({
   const greetingActionTooltip = overwriteGreetings
     ? t("applyQueue.action.batchGreetingRegenerateTooltip")
     : t("applyQueue.action.batchGreetingTooltip");
+  const confirmDisabled =
+    busy || batchRemoving || loading || greetingBatch.running || confirmableCount === 0;
+  const confirmLabel = t("applyQueue.action.batchConfirmGreeting", { count: confirmableCount });
 
   return (
     <div className="apply-queue-head">
@@ -248,6 +257,7 @@ export function QueueFilterBar({
                 <Button
                   icon={<FileTextOutlined />}
                   aria-label={t("applyQueue.insights.fit.action")}
+                  disabled={batchConfirming || undefined}
                   onClick={onResumeFit}
                 />
               </Tooltip>
@@ -255,6 +265,7 @@ export function QueueFilterBar({
                 <Button
                   icon={<SnippetsOutlined />}
                   aria-label={t("applyQueue.template.batch")}
+                  disabled={batchConfirming || undefined}
                   onClick={onBatchTemplate}
                 />
               </Tooltip>
@@ -313,6 +324,35 @@ export function QueueFilterBar({
               >
                 {greetingActionLabel}
               </Button>
+            </Tooltip>
+          )}
+          {selectedCount > 0 && (
+            <Tooltip
+              title={
+                confirmableCount === 0
+                  ? t("applyQueue.action.batchConfirmGreetingEmpty")
+                  : undefined
+              }
+              trigger={["hover", "focus"]}
+            >
+              <span tabIndex={confirmableCount === 0 ? 0 : undefined}>
+                <Popconfirm
+                  title={t("applyQueue.confirm.greetingsTitle")}
+                  description={t("applyQueue.confirm.greetingsBody", { count: confirmableCount })}
+                  okText={t("applyQueue.confirm.greetingsAction")}
+                  cancelText={t("common.action.cancel")}
+                  disabled={confirmDisabled || undefined}
+                  onConfirm={onConfirmGreetings}
+                >
+                  <Button
+                    aria-label={confirmLabel}
+                    disabled={confirmDisabled || undefined}
+                    loading={batchConfirming}
+                  >
+                    {confirmLabel}
+                  </Button>
+                </Popconfirm>
+              </span>
             </Tooltip>
           )}
           <UnsupportedQueueMenu

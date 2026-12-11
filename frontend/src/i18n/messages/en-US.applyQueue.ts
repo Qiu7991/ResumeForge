@@ -72,7 +72,7 @@ const applyQueue = {
     "No greeting saved yet: this item is skipped when sending. Click this tag to edit, generate and save one.",
   "applyQueue.greeting.pendingConfirm": "Greeting pending review",
   "applyQueue.greeting.pendingConfirmHint":
-    "Generated for this Job but unconfirmed — skipped when sending. Click to edit and save, or use “Confirm greetings” in the toolbar.",
+    "Generated for this Job but unconfirmed — skipped when sending. Click to edit and save, or select Jobs and use “Confirm greetings in bulk” in the toolbar.",
   "applyQueue.greeting.clickToEdit": "Click to edit",
   "applyQueue.greeting.editAria": "Edit greeting for {job}",
 
@@ -224,6 +224,16 @@ const applyQueue = {
     "Selected Jobs have no usable Resume, so nothing could be generated",
 
   "applyQueue.action.batchGreetingBusy": "A batch is still running — wait for it to finish",
+  "applyQueue.action.batchConfirmGreeting": "Confirm greetings in bulk ({count})",
+  "applyQueue.action.batchConfirmGreetingEmpty":
+    "The selected Jobs have no non-empty greetings awaiting confirmation",
+  "applyQueue.confirm.greetingsTitle": "Confirm greetings in bulk",
+  "applyQueue.confirm.greetingsBody":
+    "Confirm {count} greetings. Entries with blank or already confirmed greetings will be skipped.",
+  "applyQueue.confirm.greetingsAction": "Confirm greetings",
+  "applyQueue.toast.greetingConfirmDone": "Confirmed {count} greetings",
+  "applyQueue.toast.greetingConfirmPartial": "Confirmed {ok} greetings, {failed} failed",
+  "applyQueue.toast.greetingConfirmFailed": "Could not confirm {count} greetings",
 
   "applyQueue.action.preflight": "Check before applying",
   "applyQueue.preflight.title": "Check before applying",

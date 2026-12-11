@@ -4,7 +4,7 @@
  * 纯动作层：移出队列（单条/批量）、跑体检、开始投递的请求与提示。队列数据、筛选与
  * 界面渲染仍在 ApplyQueuePanel；本 hook 只拥有这些动作各自的 busy/弹层状态。
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { App } from "antd";
 import {
@@ -12,17 +12,21 @@ import {
   getBrowserStatus,
   removeQueueItem,
   requeueQueueItem,
+  updateQueueItem,
 } from "../../api/apply";
 import { runQueuePreflight } from "../../api/applyExtras";
 import type { ApplyPreflightResult, ApplyQueueItem, ApplyTask } from "../../types";
 import { t } from "../../i18n";
 
 type MessageApi = ReturnType<typeof App.useApp>["message"];
+const GREETING_CONFIRM_BATCH_SIZE = 4;
 
 interface Options {
   items: ApplyQueueItem[];
   selectedIds: number[];
+  selectedItems: ApplyQueueItem[];
   setSelectedIds: Dispatch<SetStateAction<number[]>>;
+  greetingOnly: boolean;
   /** 来源不支持自动投递的待投条目（批量清理入口用）。 */
   unsupportedPending: ApplyQueueItem[];
   closedSkipped?: ApplyQueueItem[];
@@ -35,7 +39,9 @@ interface Options {
 export function useApplyQueueOperations({
   items,
   selectedIds,
+  selectedItems,
   setSelectedIds,
+  greetingOnly,
   unsupportedPending,
   closedSkipped = [],
   message,
@@ -44,6 +50,11 @@ export function useApplyQueueOperations({
 }: Options) {
   const [busy, setBusy] = useState(false);
   const [batchRemoving, setBatchRemoving] = useState(false);
+  const [batchConfirming, setBatchConfirming] = useState(false);
+  const greetingFilterActive = useRef(greetingOnly);
+  useEffect(() => {
+    greetingFilterActive.current = greetingOnly;
+  }, [greetingOnly]);
   // #14A 体检：抽屉、结果与"开始时自动跑一次"的确认弹层。
   const [preflightOpen, setPreflightOpen] = useState(false);
   const [preflightLoading, setPreflightLoading] = useState(false);
@@ -110,6 +121,51 @@ export function useApplyQueueOperations({
   const removeClosed = () => {
     const ids = closedSkipped.map((item) => item.id);
     return removeMany(ids, t("applyQueue.toast.removedClosed", { count: ids.length }));
+  };
+
+  const confirmableItems = selectedItems.filter(
+    (item) =>
+      item.status === "pending" &&
+      item.greeting.trim().length > 0 &&
+      item.greeting_confirmed !== true,
+  );
+
+  const confirmSelectedGreetings = async () => {
+    if (busy || batchRemoving || batchConfirming || confirmableItems.length === 0) return;
+    setBatchConfirming(true);
+    const confirmedIds = new Set<number>();
+    try {
+      for (
+        let offset = 0;
+        offset < confirmableItems.length;
+        offset += GREETING_CONFIRM_BATCH_SIZE
+      ) {
+        const batch = confirmableItems.slice(offset, offset + GREETING_CONFIRM_BATCH_SIZE);
+        const results = await Promise.allSettled(
+          batch.map((item) => updateQueueItem(item.id, { confirm_greeting: true })),
+        );
+        for (const result of results) {
+          if (result.status === "fulfilled" && result.value.greeting_confirmed === true) {
+            confirmedIds.add(result.value.id);
+          }
+        }
+      }
+      if (greetingFilterActive.current && confirmedIds.size > 0) {
+        setSelectedIds((current) => current.filter((id) => !confirmedIds.has(id)));
+      }
+      const ok = confirmedIds.size;
+      const failed = confirmableItems.length - ok;
+      if (ok === 0) {
+        message.error(t("applyQueue.toast.greetingConfirmFailed", { count: failed }));
+      } else if (failed > 0) {
+        message.warning(t("applyQueue.toast.greetingConfirmPartial", { ok, failed }));
+      } else {
+        message.success(t("applyQueue.toast.greetingConfirmDone", { count: ok }));
+      }
+      refresh();
+    } finally {
+      setBatchConfirming(false);
+    }
   };
 
   /**
@@ -216,8 +272,11 @@ export function useApplyQueueOperations({
   };
 
   return {
-    busy,
+    busy: busy || batchConfirming,
     batchRemoving,
+    batchConfirming,
+    confirmableCount: confirmableItems.length,
+    confirmSelectedGreetings,
     preflightOpen,
     setPreflightOpen,
     preflightLoading,

@@ -7,7 +7,7 @@ import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { translate } from "../../i18n";
+import { translate, type MessageKey } from "../../i18n";
 import type { ApplyQueueItem } from "../../types";
 import { ContextMenuHost } from "../context-menu/ContextMenuHost";
 import ApplyQueuePanel from "./ApplyQueuePanel";
@@ -175,5 +175,149 @@ describe("ApplyQueuePanel batch greeting overwrite", () => {
         confirm_greeting: false,
       });
     }
+  });
+});
+
+describe("ApplyQueuePanel batch greeting confirmation", () => {
+  const copy = (key: MessageKey, params?: Record<string, number>) =>
+    translate("zh-CN", key, params);
+  const batchLabel = (count: number) => copy("applyQueue.action.batchConfirmGreeting", { count });
+
+  async function openConfirmation(count: number) {
+    fireEvent.click(screen.getByRole("button", { name: batchLabel(count) }));
+    const confirm = await screen.findByRole("button", {
+      name: copy("applyQueue.confirm.greetingsAction"),
+    });
+    expect(screen.getByText(copy("applyQueue.confirm.greetingsTitle"))).toBeInTheDocument();
+    expect(
+      screen.getByText(copy("applyQueue.confirm.greetingsBody", { count })),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    return confirm;
+  }
+
+  it("hides the confirmation action until jobs are selected", async () => {
+    await renderItems([q({ greeting: "Draft greeting" })]);
+    expect(screen.queryByRole("button", { name: batchLabel(0) })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: batchLabel(1) })).not.toBeInTheDocument();
+  });
+
+  it("disables confirmation and explains why when selected greetings are blank or confirmed", async () => {
+    await renderItems([
+      q({ greeting: "  " }),
+      q({ id: 2, job_id: 12, job_title: "Job B", greeting: "Reviewed", greeting_confirmed: true }),
+    ]);
+    selectAll();
+    const action = screen.getByRole("button", { name: batchLabel(0) });
+    expect(action).toBeDisabled();
+    fireEvent.focus(action.closest("span")!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      copy("applyQueue.action.batchConfirmGreetingEmpty"),
+    );
+    expect(apiMocks.updateQueueItem).not.toHaveBeenCalled();
+  });
+
+  it("confirms only selected non-blank drafts after Popconfirm and preserves visible selections", async () => {
+    const draft = q({ greeting: "Draft greeting" });
+    const items = [
+      draft,
+      q({ id: 2, job_id: 12, job_title: "Job B", greeting: "   " }),
+      q({ id: 3, job_id: 13, job_title: "Job C", greeting: "Reviewed", greeting_confirmed: true }),
+    ];
+    const confirmed = { ...draft, greeting_confirmed: true };
+    apiMocks.updateQueueItem.mockResolvedValue(confirmed);
+    await renderItems(items);
+    apiMocks.listQueue.mockResolvedValue({ items: [confirmed, ...items.slice(1)], total: 3 });
+    fireEvent.click(
+      screen.getByRole("button", { name: copy("applyQueue.bucket.pending", { count: 3 }) }),
+    );
+    selectAll();
+
+    const confirm = await openConfirmation(1);
+    expect(apiMocks.updateQueueItem).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+
+    expect(
+      await screen.findByText(copy("applyQueue.toast.greetingConfirmDone", { count: 1 })),
+    ).toBeInTheDocument();
+    expect(apiMocks.updateQueueItem).toHaveBeenCalledExactlyOnceWith(1, { confirm_greeting: true });
+    expect(apiMocks.listQueue).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByText(copy("applyQueue.startBar.count", { selected: 3, eligible: 3 })),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: batchLabel(0) })).toBeDisabled();
+  });
+
+  it("refreshes after partial failure and only deselects confirmed jobs leaving the greeting filter", async () => {
+    const items = [
+      q({ greeting: "First draft" }),
+      q({ id: 2, job_id: 12, job_title: "Job B", greeting: "Second draft" }),
+      q({ id: 3, job_id: 13, job_title: "Job C" }),
+    ];
+    const confirmed = { ...items[0], greeting_confirmed: true };
+    apiMocks.updateQueueItem
+      .mockResolvedValueOnce(confirmed)
+      .mockRejectedValueOnce(new Error("Write failed"));
+    await renderItems(items);
+    apiMocks.listQueue.mockResolvedValue({ items: [confirmed, ...items.slice(1)], total: 3 });
+    fireEvent.click(
+      screen.getByRole("button", { name: copy("applyQueue.bucket.greeting", { count: 3 }) }),
+    );
+    selectAll();
+    fireEvent.click(await openConfirmation(2));
+
+    expect(
+      await screen.findByText(
+        copy("applyQueue.toast.greetingConfirmPartial", { ok: 1, failed: 1 }),
+      ),
+    ).toBeInTheDocument();
+    expect(apiMocks.updateQueueItem.mock.calls).toEqual([
+      [1, { confirm_greeting: true }],
+      [2, { confirm_greeting: true }],
+    ]);
+    expect(apiMocks.listQueue).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByText("Job A")).not.toBeInTheDocument());
+    expect(
+      screen.getByText(copy("applyQueue.startBar.count", { selected: 2, eligible: 2 })),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: batchLabel(1) })).toBeEnabled();
+  });
+
+  it("reports failure if the server returns a greeting that is still unconfirmed", async () => {
+    const draft = q({ greeting: "Draft greeting" });
+    apiMocks.updateQueueItem.mockResolvedValue(q({ greeting_confirmed: false }));
+    await renderItems([draft]);
+    selectAll();
+    fireEvent.click(await openConfirmation(1));
+
+    expect(
+      await screen.findByText(copy("applyQueue.toast.greetingConfirmFailed", { count: 1 })),
+    ).toBeInTheDocument();
+    expect(apiMocks.listQueue).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for the first four updates before starting the next batch", async () => {
+    const items = Array.from({ length: 5 }, (_, index) =>
+      q({ id: index + 1, job_id: index + 11, job_title: `Job ${index + 1}`, greeting: "Draft" }),
+    );
+    const pending: (() => void)[] = [];
+    apiMocks.updateQueueItem.mockImplementation(
+      (id: number) =>
+        new Promise<ApplyQueueItem>((resolve) => {
+          pending.push(() => resolve({ ...items[id - 1], greeting_confirmed: true }));
+        }),
+    );
+    await renderItems(items);
+    selectAll();
+    fireEvent.click(await openConfirmation(5));
+
+    await waitFor(() => expect(apiMocks.updateQueueItem).toHaveBeenCalledTimes(4));
+    expect(screen.getByRole("button", { name: batchLabel(5) })).toBeDisabled();
+    pending.splice(0, 4).forEach((finish) => finish());
+    await waitFor(() => expect(apiMocks.updateQueueItem).toHaveBeenCalledTimes(5));
+    pending[0]();
+    expect(
+      await screen.findByText(copy("applyQueue.toast.greetingConfirmDone", { count: 5 })),
+    ).toBeInTheDocument();
   });
 });
