@@ -127,6 +127,7 @@ def requeue_queue_item(db: Session, item_id: int, *, reason: str = "") -> ApplyQ
         ):
             job.status = JOB_STATUS_OPEN
             job.updated_at = utcnow()
+            item.closed_alternatives = {}
         db.commit()
         db.refresh(item)
     last_apply = _last_apply_results(db, [job_id]).get(job_id) if job_id is not None else None

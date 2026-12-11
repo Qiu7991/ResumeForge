@@ -21,6 +21,7 @@ import { QUEUE_STATUS_META, type ApplyQueueItem } from "../../../types";
 import { applyResumeLabel } from "../resumeLinkLabel";
 import ApplyJobDescription from "../ApplyJobDescription";
 import { AdmissionTag } from "./AdmissionTag";
+import { ClosedAlternativesSection } from "./ClosedAlternativesSection";
 
 export function ApplyQueueDetailDrawer({
   item,
@@ -28,6 +29,7 @@ export function ApplyQueueDetailDrawer({
   onClose,
   onEdit,
   onRemove,
+  onChanged,
 }: {
   /** 当前打开的条目；为 null 时抽屉关闭。 */
   item: ApplyQueueItem | null;
@@ -36,12 +38,15 @@ export function ApplyQueueDetailDrawer({
   onClose: () => void;
   onEdit: (item: ApplyQueueItem) => void;
   onRemove: (item: ApplyQueueItem) => void;
+  onChanged: (item: ApplyQueueItem) => void;
 }) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后抽屉停在旧文案。
   useLocale();
   const category = item?.last_failure_category || "";
   const failureKey = failureCategoryKey(category);
   const lastFailureReason = item?.last_failure_detail || (failureKey ? t(failureKey) : category);
+  const showAlternatives =
+    item?.closed_alternatives || (item?.status === "skipped" && category === "job_closed");
   return (
     <RecordDetailDrawer
       open={item !== null}
@@ -101,6 +106,20 @@ export function ApplyQueueDetailDrawer({
                 title: t("applyQueue.detail.lastFailureReason"),
                 content: lastFailureReason,
               },
+              ...(showAlternatives
+                ? [
+                    {
+                      title: t("applyQueue.alternatives.title"),
+                      content: (
+                        <ClosedAlternativesSection
+                          key={item.id}
+                          item={item}
+                          onChanged={onChanged}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
               {
                 title: t("applyQueue.detail.greeting"),
                 content: item.greeting || t("applyQueue.detail.defaultGreeting"),

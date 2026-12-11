@@ -82,6 +82,30 @@ class ApplyQueueReorderRequest(BaseModel):
     order: list[int] = Field(default_factory=list, max_length=MAX_TASK_TARGETS)
 
 
+class ClosedAlternativeOut(BaseModel):
+    title: str
+    url: str
+    salary: str = ""
+    recruiter: str = ""
+    location: str = ""
+    similarity: float = Field(ge=0, le=1)
+
+
+class ClosedAlternativesOut(BaseModel):
+    company_jobs_url: str
+    probed_at: str
+    candidates: list[ClosedAlternativeOut] = Field(default_factory=list, max_length=3)
+
+
+class QueueSwitchTargetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    url: str = Field(min_length=1, max_length=512)
+    title: str = Field(default="", max_length=128)
+    salary: str = Field(default="", max_length=64)
+    location: str = Field(default="", max_length=64)
+
+
 class ApplyQueueItemOut(BaseModel):
     """队列条目，附带该岗位最近一次匹配结论的摘要，供界面展示准入。"""
 
@@ -144,6 +168,7 @@ class ApplyQueueItemOut(BaseModel):
     last_failure_detail: str = ""
     created_at: datetime
     updated_at: datetime
+    closed_alternatives: ClosedAlternativesOut | None = None
 
 
 class ApplyQueueListOut(BaseModel):

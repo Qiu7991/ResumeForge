@@ -3,6 +3,28 @@ import type { DuplicateItemsSummary } from "../collectDuplicates";
 import type { AdmissionResult, HardGateResult } from "./match";
 import type { QueueStatus, TaskItemStatus, TaskKind, TaskStatus } from "./tasks";
 
+export interface ClosedAlternative {
+  title: string;
+  url: string;
+  salary: string;
+  recruiter: string;
+  location: string;
+  similarity: number;
+}
+
+export interface ClosedAlternatives {
+  company_jobs_url: string;
+  probed_at: string;
+  candidates: ClosedAlternative[];
+}
+
+export interface QueueSwitchTargetRequest {
+  url: string;
+  title?: string;
+  salary?: string;
+  location?: string;
+}
+
 // ===== ⑦ 队列 =====
 export interface ApplyQueueItem {
   id: number;
@@ -10,6 +32,7 @@ export interface ApplyQueueItem {
   job_title: string;
   company: string;
   source_url?: string;
+  closed_alternatives?: ClosedAlternatives | null;
   resume_id: number | null;
   /**
    * 这条岗位改用**外部简历原件**投递时指向那一份（T30）；与 `resume_id` 互斥。

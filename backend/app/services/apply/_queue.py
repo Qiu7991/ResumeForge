@@ -18,7 +18,13 @@ from ...models.apply import (
 )
 from ...models.job import Job
 from ...models.profile import utcnow
-from ...schemas.apply import ApplyQueueItemOut, ApplyQueueListOut, QueueStatus, TaskItemStatus
+from ...schemas.apply import (
+    ApplyQueueItemOut,
+    ApplyQueueListOut,
+    ClosedAlternativesOut,
+    QueueStatus,
+    TaskItemStatus,
+)
 from ..sites.base import SiteAdapter
 from ..sites.registry import get_registry
 from ._base import ApplyConflict, ApplyNotFound, ApplyServiceError, _clip_greeting
@@ -197,6 +203,9 @@ def _queue_out(
         last_failure_detail=(last_apply.failure_detail or "") if last_apply is not None else "",
         created_at=item.created_at,
         updated_at=item.updated_at,
+        closed_alternatives=ClosedAlternativesOut.model_validate(item.closed_alternatives)
+        if item.closed_alternatives
+        else None,
     )
 
 

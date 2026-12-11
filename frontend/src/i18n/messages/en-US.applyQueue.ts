@@ -442,6 +442,25 @@ const applyQueue = {
   "applyQueue.jobDetail.deletedJob": "This job was deleted, so its description is unavailable.",
   "applyQueue.jobDetail.loadFailed": "Could not load the job description",
   "applyQueue.jobDetail.action.retry": "Retry",
+
+  "applyQueue.alternatives.title": "Open roles at this company",
+  "applyQueue.alternatives.found": "Found {count} open roles at this company",
+  "applyQueue.alternatives.openCompany": "Open the company’s job listings",
+  "applyQueue.alternatives.probe": "Look for open roles at this company",
+  "applyQueue.alternatives.probed": "Company job listings updated",
+  "applyQueue.alternatives.probeError":
+    "Could not check for open roles. Check the application browser and try again.",
+  "applyQueue.alternatives.empty":
+    "No similar open roles were found. Check the company’s listings or paste a new job link.",
+  "applyQueue.alternatives.openJob": "View original job listing",
+  "applyQueue.alternatives.switch": "Switch to this job",
+  "applyQueue.alternatives.switchBody":
+    "This keeps your résumé, images, and greeting. Your greeting will need confirmation again after you review the new job requirements.",
+  "applyQueue.alternatives.switched":
+    "Job switched. Review the new requirements and confirm your greeting.",
+  "applyQueue.alternatives.switchError":
+    "Could not switch jobs. Check the new job link and try again.",
+  "applyQueue.alternatives.manualUrl": "Paste a new job link from the same company",
 } as const;
 
 export default applyQueue;

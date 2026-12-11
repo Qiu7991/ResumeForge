@@ -278,6 +278,9 @@ class ApplyQueueItem(Base):
     # 一份 user_file 副本，id 唯一且改名/换资料都不失效；按名字反查在用户改过文件名之后
     # 会静默指向另一张图。
     image_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    closed_alternatives: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, server_default="{}"
+    )
     sort_order: Mapped[int] = mapped_column(Integer, default=0, index=True)
     # pending(待投递) / skipped(用户移出前保留) / done(已投递)。
     status: Mapped[str] = mapped_column(String(16), default=QUEUE_STATUS_PENDING, index=True)

@@ -275,6 +275,15 @@ from .queue import (
 from .queue import (
     ApplyQueueReorderRequest as ApplyQueueReorderRequest,
 )
+from .queue import (
+    ClosedAlternativeOut as ClosedAlternativeOut,
+)
+from .queue import (
+    ClosedAlternativesOut as ClosedAlternativesOut,
+)
+from .queue import (
+    QueueSwitchTargetRequest as QueueSwitchTargetRequest,
+)
 from .records import (
     ApplyFailureCountOut as ApplyFailureCountOut,
 )

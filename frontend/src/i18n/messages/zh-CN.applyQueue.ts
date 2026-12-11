@@ -440,6 +440,21 @@ const applyQueue = {
   "applyQueue.jobDetail.deletedJob": "岗位已删除，无法显示职位描述",
   "applyQueue.jobDetail.loadFailed": "职位描述加载失败",
   "applyQueue.jobDetail.action.retry": "重试",
+
+  "applyQueue.alternatives.title": "同公司在招岗位",
+  "applyQueue.alternatives.found": "发现 {count} 个同公司在招岗位",
+  "applyQueue.alternatives.openCompany": "打开该公司在招职位页",
+  "applyQueue.alternatives.probe": "探测同公司在招",
+  "applyQueue.alternatives.probed": "已更新同公司在招岗位",
+  "applyQueue.alternatives.probeError": "探测失败。请检查投递专用浏览器后重试。",
+  "applyQueue.alternatives.empty": "未读到相似的在招岗位，可打开公司职位页查看或手动粘贴新链接。",
+  "applyQueue.alternatives.openJob": "查看原站岗位",
+  "applyQueue.alternatives.switch": "换投此岗位",
+  "applyQueue.alternatives.switchBody":
+    "保留原简历、配图和招呼语。招呼语会回到待确认，请核对新岗位要求后再确认。",
+  "applyQueue.alternatives.switched": "已换投。请核对新岗位要求并确认招呼语。",
+  "applyQueue.alternatives.switchError": "换投失败，请检查新岗位链接后重试。",
+  "applyQueue.alternatives.manualUrl": "手动粘贴同公司的新岗位链接",
 } as const;
 
 export default applyQueue;

@@ -75,3 +75,22 @@ def test_inspect_rejects_a_head_revision_backup_missing_the_apply_tables(db_sess
 
     with pytest.raises(BackupError, match="缺少数据表"):
         inspect_archive(tampered, engine, tmp_path / "staging")
+
+
+def test_inspect_rejects_a_head_revision_backup_missing_the_alternatives_column(
+    db_session, tmp_path
+):
+    archive = create_backup_archive(engine, tmp_path / "staging")
+    tampered_database = tmp_path / "head-but-missing-column.db"
+    tampered_database.write_bytes(_database_bytes(archive))
+    with _tweaked_sqlite(tampered_database) as connection:
+        connection.execute("ALTER TABLE apply_queue_item DROP COLUMN closed_alternatives")
+
+    tampered = _rebuild_archive(
+        archive,
+        tmp_path / "head-but-missing-column.zip",
+        {DATABASE_MEMBER: tampered_database.read_bytes()},
+    )
+
+    with pytest.raises(BackupError, match=r"缺少数据列（apply_queue_item\.closed_alternatives）"):
+        inspect_archive(tampered, engine, tmp_path / "staging")

@@ -18,7 +18,7 @@ from app import database
 from app.config import get_settings
 from app.database_migrations import run_database_migrations
 from app.dataset_registry import dataset_database_file
-from app.models import Job, ResumeRecord
+from app.models import ApplyQueueItem, Job, ResumeRecord
 from app.services.data_backup import create_backup_archive
 from app.services.data_backup.paths import MANIFEST_MEMBER
 from app.services.datasets import import_dataset
@@ -59,8 +59,30 @@ def test_export_import_export_is_idempotent(tmp_path, monkeypatch) -> None:
     try:
         assert run_database_migrations(engine) is None
         with Session(engine) as session:
-            session.add(Job(title="算法工程师", company="示例公司"))
+            job = Job(title="算法工程师", company="示例公司")
+            session.add(job)
             session.add(ResumeRecord(title="示例简历", content={"blocks": []}))
+            session.flush()
+            session.add(
+                ApplyQueueItem(
+                    job_id=job.id,
+                    status="skipped",
+                    closed_alternatives={
+                        "company_jobs_url": "https://www.zhipin.com/gongsi/job/example-demo.html",
+                        "probed_at": "2026-10-01T12:00:00+00:00",
+                        "candidates": [
+                            {
+                                "title": "Example engineer",
+                                "url": "https://www.zhipin.com/job_detail/new-demo.html",
+                                "salary": "20K",
+                                "recruiter": "Example recruiter",
+                                "location": "Example city",
+                                "similarity": 0.9,
+                            }
+                        ],
+                    },
+                )
+            )
             session.commit()
 
         first_archive = create_backup_archive(engine, tmp_path / "export-1")

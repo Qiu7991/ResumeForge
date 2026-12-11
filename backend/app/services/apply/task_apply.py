@@ -43,6 +43,7 @@ from .. import tracker
 from ..browser.cdp_client import CdpClient, CdpError
 from ..sites.base import SiteFailure
 from ..sites.registry import get_registry
+from ._queue_alternatives import probe_closed_job_after_skip
 from .blocklist import skip_if_blocked
 from .failure_taxonomy import classify_failure
 from .greeting_templates import render_greeting_template
@@ -201,6 +202,7 @@ def run_apply(
                     apply_service.mark_queue_skipped(session, item.job_id)
                     apply_service.mark_job_closed(session, item.job_id)
                     session.commit()
+                    probe_closed_job_after_skip(session, item.job_id, wrapped, registry)
                 else:
                     runner._mark_failed(
                         session,

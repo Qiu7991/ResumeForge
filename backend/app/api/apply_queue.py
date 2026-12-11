@@ -19,10 +19,12 @@ from ..schemas.apply import (
     ApplyQueueItemOut,
     ApplyQueueItemUpdate,
     ApplyQueueReorderRequest,
+    QueueSwitchTargetRequest,
 )
 from ..services.actions import add_action_route
 from ..services.actions.catalog import registered_action
 from ..services.apply import apply_service
+from ..services.apply._queue_alternatives import probe_queue_alternatives, switch_queue_target
 
 router = APIRouter(tags=["apply"])
 
@@ -82,5 +84,21 @@ def delete_queue_item(item_id: int, db: Session = Depends(get_db)):
 def requeue_queue_item(item_id: int, db: Session = Depends(get_db)):
     try:
         return apply_service.requeue_queue_item(db, item_id)
+    except apply_service.ApplyServiceError as exc:
+        _raise(exc)
+
+
+@router.post("/queue/{item_id}/probe-alternatives", response_model=ApplyQueueItemOut)
+def probe_alternatives(item_id: int, db: Session = Depends(get_db)):
+    try:
+        return probe_queue_alternatives(db, item_id)
+    except apply_service.ApplyServiceError as exc:
+        _raise(exc)
+
+
+@router.post("/queue/{item_id}/switch-target", response_model=ApplyQueueItemOut)
+def switch_target(item_id: int, payload: QueueSwitchTargetRequest, db: Session = Depends(get_db)):
+    try:
+        return switch_queue_target(db, item_id, payload)
     except apply_service.ApplyServiceError as exc:
         _raise(exc)

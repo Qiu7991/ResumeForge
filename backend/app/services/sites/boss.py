@@ -4,6 +4,7 @@
 站点页面探针、搜索采集和投递流程分别位于 boss_page、boss_search 与 boss_apply；
 本模块保留原有导入路径，避免调用方因内部拆分失效。
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from .boss_apply import (
     classify_submit_state,
 )
 from .boss_city import CityResolver
+from .boss_closed_alternatives import BossClosedAlternativesMixin
 from .boss_network import DETAIL_MARKERS, SEARCH_MARKERS
 from .boss_page import (
     _SELECTORS,
@@ -86,7 +88,14 @@ from .boss_search import (
 BOSS_DISPLAY_NAME_EN = "BOSS Zhipin"
 
 
-class BossAdapter(BossSearchMixin, BossScrollMixin, BossApplyMixin, BossPageMixin, SiteAdapter):
+class BossAdapter(
+    BossSearchMixin,
+    BossScrollMixin,
+    BossApplyMixin,
+    BossClosedAlternativesMixin,
+    BossPageMixin,
+    SiteAdapter,
+):
     """BOSS 直聘适配器。"""
 
     key = BOSS_KEY

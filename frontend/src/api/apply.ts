@@ -18,6 +18,7 @@ import type {
   GreetingPreview,
   Page,
   QueueConflictDetail,
+  QueueSwitchTargetRequest,
   SiteHealthList,
   SiteList,
 } from "../types";
@@ -218,6 +219,20 @@ export function removeQueueItem(itemId: number): Promise<void> {
 
 export function requeueQueueItem(itemId: number): Promise<ApplyQueueItem> {
   return request(`/apply/queue/${itemId}/requeue`, { method: "POST" });
+}
+
+export function probeQueueAlternatives(itemId: number): Promise<ApplyQueueItem> {
+  return request(`/apply/queue/${itemId}/probe-alternatives`, { method: "POST" });
+}
+
+export function switchQueueTarget(
+  itemId: number,
+  payload: QueueSwitchTargetRequest,
+): Promise<ApplyQueueItem> {
+  return request(`/apply/queue/${itemId}/switch-target`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 /** 按岗位生成一版招呼语（不落库）；给了 item_id 就基于队列里的当前值。

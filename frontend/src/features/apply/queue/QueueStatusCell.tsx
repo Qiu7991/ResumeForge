@@ -30,6 +30,7 @@ export function QueueStatusCell({ item, onEditGreeting }: Props) {
   const time = item.last_apply_at ? formatDateTime(item.last_apply_at) : "";
   const category = item.last_failure_category || "";
   const closed = item.status === "skipped" && category === "job_closed";
+  const alternativesCount = item.closed_alternatives?.candidates.length ?? 0;
   const failureKey = category ? failureCategoryKey(category) : undefined;
   const categoryLabel = failureKey ? t(failureKey) : category;
   const reason = item.last_failure_detail || categoryLabel;
@@ -82,6 +83,11 @@ export function QueueStatusCell({ item, onEditGreeting }: Props) {
             {t(closed ? "applyQueue.applyResult.failure.jobClosed" : status.key)}
           </Tag>
         </Tooltip>
+      )}
+      {closed && alternativesCount > 0 && (
+        <Typography.Text className="apply-queue-delivery-meta" type="secondary">
+          {t("applyQueue.alternatives.found", { count: alternativesCount })}
+        </Typography.Text>
       )}
       {item.status !== "pending" && time && (
         <Typography.Text className="apply-queue-delivery-meta" type="secondary">

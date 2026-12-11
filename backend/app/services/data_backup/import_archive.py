@@ -18,7 +18,11 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from ...database_migrations import _APPLICATION_TABLES, run_database_migrations
+from ...database_migrations import (
+    _APPLICATION_TABLES,
+    _missing_schema_objects,
+    run_database_migrations,
+)
 from ..schema_epoch import read_epoch
 from .archive_guard import copy_archive_member, validate_archive, validate_manifest_assets
 from .asset_manifest import ASSET_MANIFEST_VERSION, verify_database_rows
@@ -174,9 +178,7 @@ def inspect_extra_dataset(
     try:
         extract_member(archive_path, member, candidate)
         # 顺序不能调换：先按原始 epoch/revision 核对版本，再迁移，最后才校验表结构。
-        _check_candidate_epoch(
-            candidate, label=str(entry.get("name") or entry.get("id") or "")
-        )
+        _check_candidate_epoch(candidate, label=str(entry.get("name") or entry.get("id") or ""))
         _check_candidate_revision(candidate, bind, {"alembic_revision": None})
         _upgrade_candidate(candidate)
         _database_info(candidate, bind)
@@ -320,6 +322,10 @@ def _upgrade_candidate(database: Path) -> None:
         # repair_schema=False：这是别人给的包解出来的副本，版本号与结构不符 = 包被改过，
         # 必须让下面的表清单校验拒收，不能在这里自愈（见 run_database_migrations docstring）。
         run_database_migrations(engine, backup=False, repair_schema=False)
+        # Table names alone cannot detect a head-revision snapshot missing an added column.
+        missing_columns = [name for name in _missing_schema_objects(engine) if "." in name]
+        if missing_columns:
+            raise BackupError(f"备份包中的数据库缺少数据列（{missing_columns[0]}），无法恢复")
     finally:
         engine.dispose()
 

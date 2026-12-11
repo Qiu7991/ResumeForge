@@ -399,6 +399,10 @@ export default function ApplyQueuePanel({
         item={detail}
         queueItems={items}
         onClose={() => setDetail(null)}
+        onChanged={(updated) => {
+          setDetail((current) => (current?.id === updated.id ? updated : current));
+          refresh();
+        }}
         onEdit={(item) => {
           setEditing(item);
           setDetail(null);
