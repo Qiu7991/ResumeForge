@@ -55,7 +55,7 @@ const applyCollect = {
   "applyCollect.outcome.listSeparator": "、",
   "applyCollect.outcome.interest.invalid": "已跳过 {count} 条失效岗位",
   "applyCollect.outcome.interest.completed":
-    "{status} · 查看 {scanned} 个收藏 · 新暂存 {added} 个 · 原已在待导入 {pending} 个 · 已在岗位广场 {existing} 个。请在下方「本轮结果」处理待导入岗位。",
+    "{status} · 查看收藏{scanned} · 新暂存{added} · 待导入已有{pending} · 广场已有{existing}。见「本轮结果」。",
   "applyCollect.outcome.interest.atLeast": "至少 {count}",
   "applyCollect.outcome.interest.detailMissing": "有 {count} 个岗位未能采到详情",
   "applyCollect.outcome.interest.scan":

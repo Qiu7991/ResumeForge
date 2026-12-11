@@ -15,7 +15,7 @@ import ErrorState from "../../components/common/ErrorState";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import { useJobFolderDrop } from "./useJobFolderDrop";
-import "./jobFolderBar.css";
+import "./jobFolderBarStyles.css";
 
 interface Props {
   data?: JobFolders;

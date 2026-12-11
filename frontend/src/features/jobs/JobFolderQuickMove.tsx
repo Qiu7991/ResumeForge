@@ -3,7 +3,7 @@ import { Button } from "antd";
 import type { JobFolder } from "../../api/jobFolders";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
-import "./jobFolderQuickMove.css";
+import "./jobFolderQuickMoveStyles.css";
 
 interface Props {
   folders: readonly JobFolder[];

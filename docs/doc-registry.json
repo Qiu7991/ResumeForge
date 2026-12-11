@@ -20,6 +20,20 @@
       ]
     },
     {
+      "path": "docs/local-mcp-server.md",
+      "title": "本机只读 MCP 服务",
+      "status": "current",
+      "note": "面向本机客户端的配置指南；接入方式、工具范围或设置入口变更时复核",
+      "tier": "A",
+      "last_reviewed": "2026-12-11",
+      "pairs": [
+        "frontend/src/features/settings/mcp/LocalMcpServerCard.tsx",
+        "backend/app/api/mcp_server.py",
+        "backend/app/services/mcp_server/",
+        "scripts/jobforge_mcp_stdio.py"
+      ]
+    },
+    {
       "path": "docs/upgrading.md",
       "title": "升级与数据安全",
       "status": "current",
