@@ -208,6 +208,8 @@ const applyQueue = {
   "applyQueue.toast.greetingFailed": "生成招呼语失败",
   "applyQueue.toast.greetingNoResume": "这个岗位还没有岗位版简历：请先在岗位广场生成简历",
   "applyQueue.toast.resumeChangedGreeting": "简历已更换，招呼语需要重新确认",
+  /** 页头任务条上的说明：这条任务在服务端跑，切页也不中断。 */
+  "applyQueue.task.greetingLabel": "生成招呼语预览：{title}",
   "applyQueue.toast.updated": "队列条目已更新",
   "applyQueue.toast.savedConfirmed": "已保存并确认，可以投递",
   "applyQueue.toast.updateFailed": "更新失败",

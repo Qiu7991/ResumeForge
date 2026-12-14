@@ -279,12 +279,14 @@ def test_greeting_preview_bypasses_confirmed_queue_cache_for_new_parameters(
         )
         return "您好，按新参数重新生成的示例文案。"
 
-    monkeypatch.setattr("app.api.apply.generate_greeting", _fake_generate)
+    monkeypatch.setattr("app.services.apply.greeting_preview.generate_greeting", _fake_generate)
     monkeypatch.setattr(
-        "app.api.apply.get_llm_config",
+        "app.services.apply.greeting_preview.get_llm_config",
         lambda _db: LLMConfig(base_url="https://example.com/v1", api_key="test", model="m"),
     )
-    monkeypatch.setattr("app.api.apply.create_provider", lambda _config: object())
+    monkeypatch.setattr(
+        "app.services.apply.greeting_preview.create_provider", lambda _config: object()
+    )
 
     unchanged = client.post(
         "/api/apply/greeting/preview", json={"job_id": job.id, "item_id": item_id}

@@ -165,6 +165,8 @@ async def run_tool_call(
         "args_preview": [],
         # #13D：简历文档写操作的 diff / 撤销预览；非文档写工具为 None。
         "preview": None,
+        # Q-30 第 6 项：生成文件的白名单投影（导出/写文件动作才有），前端渲染文件卡。
+        "file": None,
         "summary": "",
         "link": "",
         "ok": True,
@@ -235,6 +237,7 @@ async def run_tool_call(
         # #13D：写操作的 before/after/版本号只由工具自己声明（它才知道真实改了什么），
         # 这里统一做白名单投影，绝不把 path 等内部定位信息带出去。
         record["preview"] = _sanitize_preview(result.preview)
+        record["file"] = result.file
     except Exception as exc:  # noqa: BLE001 - 工具失败不能拖垮整轮回复
         record["ok"] = False
         # **不要把异常原文写进 record**：工具结果会随 SSE 流回给模型和界面，
@@ -297,6 +300,9 @@ def record_run_trace_step(
     ctx: tool_policy.ToolExecutionContext,
     started_at: Any,
     provider: Any,
+    *,
+    batch: int | None = None,
+    batch_index: int | None = None,
 ) -> None:
     """把一次已完成的工具调用记成轨迹步（只读派生；不复制参数/结果正文）。"""
     usage = getattr(provider, "last_usage", None)
@@ -306,6 +312,8 @@ def record_run_trace_step(
         finished_at=utcnow(),
         authorization=_trace_authorization(record, ctx),
         usage=ModelUsage.from_llm_usage(usage) if usage is not None else None,
+        batch=batch,
+        batch_index=batch_index,
     )
 
 

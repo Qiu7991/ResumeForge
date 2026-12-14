@@ -10,18 +10,20 @@ from typing import Any
 
 from ...schemas.profile import ProfileOut
 from ...schemas.profile_projection import ConsumedEntry, ConsumedProfile, ConsumedSection
-from .profile_relevance_constants import (
+from .profile_context_mappings import (
     _BASIC_INFO_EXTRA,
     _BASIC_INFO_LEGACY,
     _CREDENTIAL_STATUS,
     _INCREMENT_ALIASES,
     _LEGACY_SECTION_SHAPES,
-    _LLM_PROFILE_FIELDS,
     _PATENT_STATUS,
     _PUBLICATION_STATUS,
+    _WORK_TYPE_KINDS,
+)
+from .profile_relevance_constants import (
+    _LLM_PROFILE_FIELDS,
     _REFERENCE_CONTENT_KEY,
     _REFERENCE_FILE_KEY,
-    _WORK_TYPE_KINDS,
     FACT_MERGE_TARGETS,
     FACT_STANDALONE_SECTIONS,
 )

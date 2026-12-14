@@ -31,6 +31,7 @@ import MailOverlays from "./MailOverlays";
 import MailReader from "./MailReader";
 import MailSyncStrip from "./MailSyncStrip";
 import MailToolbar from "./MailToolbar";
+import { useMailAiClassify } from "./useMailAiClassify";
 import type { MailOverlay } from "./mailOverlay";
 import { readMailSession, writeMailSession } from "./mailSessionState";
 import { buildReplySeed } from "./replyCompose";
@@ -40,11 +41,10 @@ import { useMailDetail } from "./useMailDetail";
 import { useMailList } from "./useMailList";
 import { useMailOAuthResult } from "./useMailOAuthResult";
 import { useMailPageActions } from "./useMailPageActions";
+import { useMailRouteFilters } from "./useMailRouteFilters";
 import { useMailRowMenus } from "./useMailRowMenus";
 import type { MailDraft, MailJobView, MailMessageDetail, MailSort, MailView } from "./types";
-
-const CONTEXT_DRAWER_SIZE = 380;
-
+import { CONTEXT_DRAWER_SIZE } from "./mailViewParams";
 export default function MailPage() {
   useLocale();
   const toast = useToast();
@@ -55,7 +55,6 @@ export default function MailPage() {
   // clipping) the reader. Same threshold the prototype uses for its context pane.
   const isMedium = useMediaQuery(mqMax("base"));
   const session = useMemo(() => readMailSession(), []);
-
   const [accountId, setAccountId] = useState<number | "all">(session.accountId);
   const [view, setView] = useState<MailView>(session.view);
   const [sort, setSort] = useState<MailSort>(session.sort);
@@ -65,6 +64,7 @@ export default function MailPage() {
   const [selectedId, setSelectedId] = useState<number | null>(session.selectedId);
   const [searchValue, setSearchValue] = useState("");
   const [onlyAttachment, setOnlyAttachment] = useState(false);
+  const { needsReplyOnly, setNeedsReplyOnly } = useMailRouteFilters({ setView, setSelectedId });
   // "Hide sent": message-level filter for the list, not persisted (same as onlyAttachment).
   const [excludeSent, setExcludeSent] = useState(false);
   const [overlay, setOverlay] = useState<MailOverlay>(null);
@@ -81,6 +81,7 @@ export default function MailPage() {
     keyword,
     onlyAttachment,
     excludeSent,
+    needsReplyOnly,
     sort,
     refreshKey: refreshTick,
   });
@@ -152,6 +153,9 @@ export default function MailPage() {
           previous ? { ...previous, is_read: flags.is_read } : previous,
         );
         list.patchItem(messageId, { is_read: flags.is_read });
+        // Q-16：打开未读邮件会自动标已读——顶部「未读 N」也要跟着 -1，否则列表里的
+        // 未读点没了、计数还停着。远端失败走 catch，本地不动（那是正确行为）。
+        list.bumpUnread(-1);
       } catch {
         // Read-state sync failure must not block reading; the unread badge simply stays.
       }
@@ -159,19 +163,37 @@ export default function MailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded?.id, loaded?.is_read]);
 
-  const handleAccountChange = useCallback((id: number | "all") => {
-    setAccountId(id);
-    setSelectedId(null);
-  }, []);
-  const handleViewChange = useCallback((next: MailView) => {
-    setView(next);
-    setSelectedId(null);
-  }, []);
-  const handleSearchChange = useCallback((value: string) => {
-    setSearchValue(value);
-    setSelectedId(null);
-  }, []);
   const refresh = useCallback(() => setRefreshTick((tick) => tick + 1), []);
+
+  // Q-10：批量 AI 识别（多选 + 服务端任务）整体在 `useMailAiClassify` 里。
+  // 选中的 id 直接进任务 payload，所以刷新列表 / 切页回来都不影响已发出的那次识别。
+  const mailSelection = useMailAiClassify({ items: list.items, onRefresh: refresh });
+
+  const handleAccountChange = useCallback(
+    (id: number | "all") => {
+      setAccountId(id);
+      setSelectedId(null);
+      // 换了邮箱 / 文件夹 / 搜索：选中的 id 可能已经不在列表里，一律清空。
+      mailSelection.onClear();
+    },
+    [mailSelection],
+  );
+  const handleViewChange = useCallback(
+    (next: MailView) => {
+      setView(next);
+      setSelectedId(null);
+      mailSelection.onClear();
+    },
+    [mailSelection],
+  );
+  const handleSearchChange = useCallback(
+    (value: string) => {
+      setSearchValue(value);
+      setSelectedId(null);
+      mailSelection.onClear();
+    },
+    [mailSelection],
+  );
   const closeOverlay = useCallback(() => setOverlay(null), []);
   const openComposeOverlay = useCallback((seed: import("./mailOverlay").MailComposeSeed) => {
     setOverlay({ kind: "compose", seed });
@@ -212,11 +234,13 @@ export default function MailPage() {
       const flags = await detail.setRead(false);
       manualUnreadIds.current.add(current.id);
       if (flags) list.patchItem(current.id, { is_read: flags.is_read });
-      if (view === "unread") refresh();
+      // Q-16：本地 +1 就够，不再为了刷计数去 refresh()（那会多拉一次列表 + 六次计数
+      // 请求，而且原来只在「未读」视图下才走，其它视图计数根本不动）。
+      list.bumpUnread(1);
     } catch (readError) {
       toast.error(t("mail.error.readState", { message: (readError as Error).message }));
     }
-  }, [detail, list, view, refresh, toast]);
+  }, [detail, list, toast]);
 
   const openReplyFor = useCallback(
     async (itemId: number, mode: "reply" | "reply_all" | "forward") => {
@@ -351,10 +375,16 @@ export default function MailPage() {
           counts={counts}
           searchValue={searchValue}
           onlyAttachment={onlyAttachment}
+          needsReplyOnly={needsReplyOnly}
           showContextToggle={isMedium}
           onViewChange={handleViewChange}
           onSearchChange={handleSearchChange}
           onAttachmentOnlyChange={setOnlyAttachment}
+          onNeedsReplyChange={(enabled) => {
+            setNeedsReplyOnly(enabled);
+            setSelectedId(null);
+            mailSelection.onClear();
+          }}
           onOpenContext={() => setContextOpen(true)}
         />
         <MailSyncStrip
@@ -365,6 +395,10 @@ export default function MailPage() {
           view={view}
           onIntervalChange={(minutes) => void accounts.saveSyncInterval(minutes)}
           onOpenClassifier={() => setOverlay({ kind: "classifier" })}
+          onReauth={(pausedAccount) => {
+            const full = accounts.accounts.find((item) => item.id === pausedAccount.id) ?? null;
+            setOverlay({ kind: "bind", mode: "reauth", account: full });
+          }}
         />
         {!accounts.accountsLoading && accounts.accounts.length === 0 ? (
           <div className="rf-mail-empty-accounts">
@@ -390,13 +424,16 @@ export default function MailPage() {
               localDrafts={view === "drafts" ? (draftsApi.data ?? []) : []}
               localDraftsError={view === "drafts" ? draftsApi.error : ""}
               excludeSent={excludeSent}
-              searchActive={Boolean(searchValue || onlyAttachment || excludeSent)}
+              needsReplyOnly={needsReplyOnly}
+              searchActive={Boolean(searchValue || onlyAttachment || excludeSent || needsReplyOnly)}
+              selection={mailSelection}
               onSortChange={handleSortChange}
               onReload={() => void list.reload()}
               onResetFilters={() => {
                 setSearchValue("");
                 setOnlyAttachment(false);
                 setExcludeSent(false);
+                setNeedsReplyOnly(false);
               }}
               onToggleExcludeSent={setExcludeSent}
               onOpen={openMessage}

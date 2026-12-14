@@ -268,12 +268,14 @@ def test_greeting_preview_uses_the_explicitly_selected_resume(client, db_session
         captured["previous_greeting"] = previous_greeting
         return "您好，按 B 版简历重新生成的招呼语。"
 
-    monkeypatch.setattr("app.api.apply.generate_greeting", _fake_generate)
+    monkeypatch.setattr("app.services.apply.greeting_preview.generate_greeting", _fake_generate)
     monkeypatch.setattr(
-        "app.api.apply.get_llm_config",
+        "app.services.apply.greeting_preview.get_llm_config",
         lambda _db: LLMConfig(base_url="https://example.com/v1", api_key="test", model="m"),
     )
-    monkeypatch.setattr("app.api.apply.create_provider", lambda _config: object())
+    monkeypatch.setattr(
+        "app.services.apply.greeting_preview.create_provider", lambda _config: object()
+    )
 
     # 不带 resume_id：沿用已确认的队列文案（旧行为不变）。
     unchanged = client.post(

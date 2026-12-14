@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 /** 面试复盘面板：录入问题 → 分析答题思路 → 反向优化建议渲染。 */
 import { App as AntApp } from "antd";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import InterviewReviewPanel from "./InterviewReviewPanel";
+import { applyInterviewAnalysisResult } from "./interviewTaskStore";
+import {
+  ANALYSIS,
+  EXTERNAL_ITEM,
+  EXTERNAL_TEXT,
+  OPTIMIZE,
+  RESUME_LABEL,
+} from "./interviewReviewFixtures";
 
 const apiMocks = vi.hoisted(() => ({
   analyzeInterviewQuestion: vi.fn(),
@@ -17,6 +25,15 @@ const apiMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../api/interview", () => apiMocks);
+
+// Q-10 #27：答题思路分析走**服务端任务**。用例据此断言"发起的是哪种任务、带了什么"，
+// 再用 `applyInterviewAnalysisResult` 模拟轮询层把 `result_ref` 派发回来。
+const aiTaskMocks = vi.hoisted(() => ({
+  startAiTask: vi.fn(),
+  cancelAiTaskEntry: vi.fn(),
+}));
+
+vi.mock("../../utils/aiTaskEntry", () => aiTaskMocks);
 
 // 岗位 / 简历下拉已改为组件内部远程搜索（P0-1）：候选来自这两个 API 的 mock。
 const jobsMocks = vi.hoisted(() => ({
@@ -37,47 +54,11 @@ vi.mock("../../api/jobs", () => jobsMocks);
 vi.mock("../../api/resumes", () => resumesMocks);
 vi.mock("../../api/externalResumes", () => externalResumeMocks);
 
-const ANALYSIS = {
-  question: "这个项目难点怎么解决？",
-  framework: "先讲背景，再讲取舍与结果。",
-  key_points: ["说明约束", "给出量化结果"],
-  follow_up: ["这个指标怎么算的"],
-  pitfalls: ["只讲过程不讲结果"],
-};
-
-const OPTIMIZE = {
-  resume_id: 1,
-  llm_used: true,
-  notes: [],
-  suggestions: [
-    {
-      priority: "high",
-      section: "项目经历",
-      issue: "难点描述不够量化",
-      suggestion: "补充指标与对比",
-      evidence: ["面试被追问指标口径"],
-    },
-  ],
-};
-
-/** Mock resume title, escape-encoded so the CJK ratchet does not count a new line. */
-const RESUME_LABEL = "\u6211\u7684\u7b80\u5386";
-
-/** 外部简历的正文与文件名（Q3）：没有内部 id，正文只能随请求带上去。 */
-const EXTERNAL_TEXT = "External resume body";
-const EXTERNAL_ITEM = {
-  id: 7,
-  file_id: 70,
-  name: "external-a.pdf",
-  mime: "application/pdf",
-  text_chars: EXTERNAL_TEXT.length,
-  has_text: true,
-  job_id: null,
-  job_title: "",
-  created_at: "2026-11-11T00:00:00",
-  updated_at: "2026-11-11T00:00:00",
-  warnings: [],
-};
+/** 点过「分析答题思路」后把任务结果派发回来；`calls` 用于"连续分析两次"的用例。 */
+async function dispatchAnalysis(calls = 1) {
+  await waitFor(() => expect(aiTaskMocks.startAiTask).toHaveBeenCalledTimes(calls));
+  act(() => applyInterviewAnalysisResult(41 + calls, { analysis: ANALYSIS }));
+}
 
 function renderPanel() {
   return render(
@@ -88,7 +69,11 @@ function renderPanel() {
 }
 
 beforeEach(() => {
-  apiMocks.analyzeInterviewQuestion.mockReset().mockResolvedValue(ANALYSIS);
+  aiTaskMocks.startAiTask.mockReset().mockImplementation(async (input: { kind: string }) => ({
+    id: 41,
+    key: `${input.kind}#41`,
+  }));
+  aiTaskMocks.cancelAiTaskEntry.mockReset().mockResolvedValue(undefined);
   apiMocks.optimizeResumeFromInterview.mockReset().mockResolvedValue(OPTIMIZE);
   apiMocks.listReviews.mockReset().mockResolvedValue([]);
   apiMocks.saveReview.mockReset();
@@ -128,17 +113,16 @@ describe("InterviewReviewPanel", () => {
       target: { value: "这个项目难点怎么解决？" },
     });
     fireEvent.click(screen.getByRole("button", { name: /分析答题思路/ }));
+    await dispatchAnalysis();
 
     expect(await screen.findByText(/先讲背景/)).toBeInTheDocument();
     expect(screen.getByText("说明约束")).toBeInTheDocument();
-    expect(apiMocks.analyzeInterviewQuestion).toHaveBeenCalledWith(
-      {
-        question: "这个项目难点怎么解决？",
-        job_id: null,
-        resume_id: null,
-      },
-      // T04-d：分析可被「停止」掐断，第二个参数是 AbortSignal。
-      expect.anything(),
+    // 发起的是服务端任务：kind 与 payload 与后端 handler 的契约一致（空值不占位）。
+    expect(aiTaskMocks.startAiTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "interview_question_analysis",
+        payload: { question: "这个项目难点怎么解决？" },
+      }),
     );
   });
 
@@ -149,6 +133,7 @@ describe("InterviewReviewPanel", () => {
       target: { value: "这个项目难点怎么解决？" },
     });
     fireEvent.click(screen.getByRole("button", { name: /分析答题思路/ }));
+    await dispatchAnalysis();
     await screen.findByText(/先讲背景/);
 
     // 反向优化需要先选简历。
@@ -187,6 +172,7 @@ describe("InterviewReviewPanel", () => {
       target: { value: "这个项目难点怎么解决？" },
     });
     fireEvent.click(screen.getByRole("button", { name: /分析答题思路/ }));
+    await dispatchAnalysis();
     await screen.findByText(/先讲背景/);
 
     fireEvent.click(screen.getByRole("button", { name: /保存复盘/ }));
@@ -246,6 +232,7 @@ describe("InterviewReviewPanel", () => {
     fireEvent.click(
       screen.getByRole("button", { name: new RegExp(t("interviewReview.action.analyze")) }),
     );
+    await dispatchAnalysis();
     await screen.findByText(ANALYSIS.framework);
 
     // A review the model already produced weaknesses/follow-ups for needs no retyping.
@@ -266,6 +253,7 @@ describe("InterviewReviewPanel", () => {
     fireEvent.click(
       screen.getByRole("button", { name: new RegExp(t("interviewReview.action.analyze")) }),
     );
+    await dispatchAnalysis();
     await screen.findByText(ANALYSIS.framework);
 
     fireEvent.change(screen.getByLabelText(t("interviewReview.field.followUps")), {
@@ -305,6 +293,7 @@ describe("InterviewReviewPanel", () => {
     fireEvent.click(
       screen.getByRole("button", { name: new RegExp(t("interviewReview.action.analyze")) }),
     );
+    await dispatchAnalysis();
     await screen.findByText(ANALYSIS.framework);
 
     const twentyFive = Array.from({ length: 25 }, (_, index) => `weakness ${index + 1}`);
@@ -339,6 +328,44 @@ describe("InterviewReviewPanel", () => {
 });
 
 /**
+ * 录入区版式（2026-12）：左边大问题框、右边岗位/简历/分析。这里钉两件会静默退化的行为：
+ * 字数统计跟着输入走、示例能一键填入。
+ */
+describe("InterviewReviewPanel 录入区", () => {
+  it("问题框按 2000 字计数，「填入示例」写入示例问题", () => {
+    renderPanel();
+
+    const questionLabel = screen.getByText(t("interviewReview.question.label"));
+    const questionHead = questionLabel.closest(".interview-review-question-head");
+    expect(
+      questionHead?.contains(
+        screen.getByRole("button", { name: t("interviewReview.question.sampleAction") }),
+      ),
+    ).toBe(true);
+    const question = screen.getByLabelText(
+      new RegExp(t("interviewReview.question.label")),
+    ) as HTMLTextAreaElement;
+    expect(
+      screen.getByText(t("interviewReview.question.counter", { count: 0, max: 2000 })),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: t("interviewReview.question.sampleAction") }),
+    );
+
+    expect((question as HTMLTextAreaElement).value).toBe(t("interviewReview.question.sample"));
+    expect(
+      screen.getByText(
+        t("interviewReview.question.counter", {
+          count: t("interviewReview.question.sample").length,
+          max: 2000,
+        }),
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+/**
  * Q3：复盘支持**外部简历**与**上传文件**。
  *
  * 这两种来源都没有内部简历 id，正文只能随请求带上去（`resume_text` + `resume_title`），
@@ -354,6 +381,7 @@ describe("InterviewReviewPanel 外部简历与上传文件（Q3）", () => {
     fireEvent.click(
       screen.getByRole("button", { name: new RegExp(t("interviewReview.action.analyze")) }),
     );
+    await dispatchAnalysis();
     await screen.findByText(ANALYSIS.framework);
   }
 
@@ -413,15 +441,17 @@ describe("InterviewReviewPanel 外部简历与上传文件（Q3）", () => {
     fireEvent.click(
       screen.getByRole("button", { name: new RegExp(t("interviewReview.action.analyze")) }),
     );
+    await dispatchAnalysis(2);
 
     await waitFor(() =>
-      expect(apiMocks.analyzeInterviewQuestion).toHaveBeenLastCalledWith(
+      expect(aiTaskMocks.startAiTask).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          resume_id: null,
-          resume_text: EXTERNAL_TEXT,
-          resume_title: "external-a.pdf",
+          kind: "interview_question_analysis",
+          payload: expect.objectContaining({
+            resume_text: EXTERNAL_TEXT,
+            resume_title: "external-a.pdf",
+          }),
         }),
-        expect.anything(),
       ),
     );
   });
@@ -436,7 +466,7 @@ describe("InterviewReviewPanel 外部简历与上传文件（Q3）", () => {
     renderPanel();
 
     fireEvent.click(
-      screen.getByRole("radio", { name: t("interviewPage.setup.material.fromFile") }),
+      screen.getByRole("button", { name: new RegExp(t("interviewPage.setup.material.fromFile")) }),
     );
     const input = document.querySelector<HTMLInputElement>('input[type="file"]');
     Object.defineProperty(input!, "files", {
@@ -449,13 +479,14 @@ describe("InterviewReviewPanel 外部简历与上传文件（Q3）", () => {
     await analyzeFirst();
 
     await waitFor(() =>
-      expect(apiMocks.analyzeInterviewQuestion).toHaveBeenCalledWith(
+      expect(aiTaskMocks.startAiTask).toHaveBeenCalledWith(
         expect.objectContaining({
-          resume_id: null,
-          resume_text: "Uploaded resume body",
-          resume_title: "cv.txt",
+          kind: "interview_question_analysis",
+          payload: expect.objectContaining({
+            resume_text: "Uploaded resume body",
+            resume_title: "cv.txt",
+          }),
         }),
-        expect.anything(),
       ),
     );
     // 自动保存的那条历史同样写 resume_id: null + resume_title。

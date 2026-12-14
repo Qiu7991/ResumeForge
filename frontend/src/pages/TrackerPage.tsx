@@ -91,11 +91,13 @@ export default function TrackerPage() {
 
   // 深链 `?reminder=N`（提醒通知的精确链）：页面级详情抽屉，**不打开面板**（整改 #18）。
   // 面板只在用户主动点「提醒」或详情里的「编辑 / 查看全部提醒」时打开。
-  const reminderModalOpen = reminderOpen;
+  const reminderModalOpen = reminderOpen || links.panel || links.createReminder;
   const closeReminders = useCallback(() => {
     setReminderOpen(false);
     setReminderEditId(null);
-    clearDeepLink("reminder");
+    // 三个键都清：`reminder` 是单条详情、`reminders` 是"进页开面板"（Q-24）。不清
+    // `reminders` 的话，关掉面板后刷新/返回又会自动弹出来。
+    clearDeepLink("reminder", "reminders", "create_reminder");
   }, [clearDeepLink]);
 
   // 岗位详情深链带来的过滤（RF-11）：只看这个岗位的进度。非法值在解析处就被忽略。
@@ -425,6 +427,11 @@ export default function TrackerPage() {
         <ReminderPanel
           initialEditId={reminderEditId}
           onInitialEditDone={() => setReminderEditId(null)}
+          initialCreate={links.createReminder}
+          onInitialCreateDone={() => {
+            setReminderOpen(true);
+            clearDeepLink("create_reminder");
+          }}
         />
       </Modal>
 

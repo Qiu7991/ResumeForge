@@ -150,24 +150,12 @@ export interface AssistantWriteProposal {
 export type {
   AssistantToolArgPreview,
   AssistantToolCall,
+  AssistantToolFile,
   AssistantToolMcpSource,
   AssistantToolWritePreview,
 } from "./assistantToolTypes";
 import type { AssistantToolCall } from "./assistantToolTypes";
-
-/**
- * 写操作终态回写的结构化摘要（T01-A）。
- *
- * 后端在每条提案进入终态时补一条 kind=proposal_result 的消息，context 里带这份摘要：
- * 前端据此渲染成一行状态提示（而不是一句普通的助手回复），也能本地化文案。
- */
-export interface AssistantProposalResult {
-  proposal_id: string;
-  tool_name: string;
-  status: "executed" | "failed" | "unknown" | "rejected" | "expired";
-  target: string;
-  summary: string;
-}
+import type { AssistantProposalResult } from "./assistantProposal";
 
 /** 被引用的那条消息的快照：原消息删掉之后这里仍然可读。 */
 export interface AssistantQuotedMessage {
@@ -232,6 +220,12 @@ export interface AssistantMessageMemory {
   value: string;
 }
 
+/** 第 10 项：计划步骤状态（后端按执行记录顺序对齐；running 只在流式期间出现）。 */
+export interface AssistantPlanStep {
+  text: string;
+  status: "done" | "running" | "pending" | "failed";
+}
+
 export interface AssistantMessage {
   id: number;
   conversation_id: number;
@@ -241,6 +235,8 @@ export interface AssistantMessage {
   quoted_message_id: number | null;
   attachments: AssistantAttachment[];
   context: {
+    /** 第 10 项：计划步骤状态（与执行记录按顺序对齐）；历史消息没有这个字段。 */
+    plan_steps?: AssistantPlanStep[];
     job_id?: number | null;
     resume_id?: number | null;
     /** T29 复合引用（`internal:12` / `external:7`）：编辑重跑时按原消息恢复。 */
@@ -259,6 +255,16 @@ export interface AssistantMessage {
     /** [来源N] 的「编号 → url」映射（可选：更早存下的历史消息里没有它）。 */
     source_map?: AssistantSourceNumber[];
     tool_calls?: AssistantToolCall[];
+    /**
+     * Q-40：首轮正文里识别出的计划步骤（一行一步）。缺失 = 这一轮没出计划（简单问答
+     * 本来就不该出）。展示在「处理过程」上方，可折叠；不参与任何自动执行。
+     */
+    plan?: string;
+    /**
+     * Q-40：本轮工具执行的可核对事实（执行了几个、哪几个返回空结果），由后端按
+     * `tool_calls` 汇出。它**不是**结论——结论由模型在正文里自己写。
+     */
+    self_check?: { tools: number; empty_results: string[] };
     /**
      * 这条**用户消息**发送时勾选了哪些技能（T24，消息级）。只记 id 与名字，提示词正文在
      * `skill_prompt` 里（仅供模型，不进正文）。没勾技能时后端不落这个字段。
@@ -486,3 +492,4 @@ export interface AssistantActiveRun {
 }
 
 export type { AssistantStreamEvent } from "./assistantStreamEvents";
+export type { AssistantProposalResult } from "./assistantProposal";

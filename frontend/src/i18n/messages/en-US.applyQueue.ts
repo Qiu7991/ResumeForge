@@ -206,6 +206,8 @@ const applyQueue = {
     "This Job has no tailored Resume yet: generate one in the Job board first",
   "applyQueue.toast.resumeChangedGreeting":
     "The Resume changed, so the greeting needs to be confirmed again",
+  /** Label shown in the header task bar: the task runs on the server, switching pages is fine. */
+  "applyQueue.task.greetingLabel": "Preview greeting for {title}",
   "applyQueue.toast.updated": "Queue item updated",
   "applyQueue.toast.savedConfirmed": "Saved and confirmed — ready to send",
   "applyQueue.toast.updateFailed": "Could not update the queue item",

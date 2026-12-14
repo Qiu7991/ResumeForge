@@ -2,22 +2,31 @@
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
+  BookOutlined,
   CheckOutlined,
   FormOutlined,
-  PlayCircleOutlined,
+  ReloadOutlined,
   RightOutlined,
+  RobotOutlined,
 } from "@ant-design/icons";
-import { App as AntdApp, Button, Divider, Modal, Space, Steps, Typography } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { Button, Divider, Modal, Space, Steps, Typography } from "antd";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-// 走 import 让 Vite 按 `base` 重写前缀，别写死 "/resumeforge-icon.png"
-// （在线体验产物部署在 Pages 子路径下，绝对路径会 404）。理由同 App.tsx 侧栏图标。
+import { useLocation } from "react-router-dom";
+// Import the icon so Vite applies the base path used by the online demo.
 import brandIcon from "../../assets/resumeforge-icon.png";
-import { loadSampleDataset } from "../../api/settings";
+import { useApi } from "../../hooks/useApi";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
+import { layer } from "../../theme/tokens";
+import CareerRoadmap, { RoadmapViewSwitch } from "./CareerRoadmap";
+import type { RoadmapViewMode } from "./CareerRoadmap";
+import GuideManual, { GuideManualSearch } from "./GuideManual";
 import { QUICK_START_PATHS } from "./quickStartPaths";
 import type { QuickStartPath } from "./quickStartPaths";
+import { fetchRoadmapData } from "./roadmapData";
+import { ROADMAP_STAGES, stageIdForPath } from "./roadmapStages";
+import { useGuideManual } from "./useGuideManual";
 import { GUIDE_STEPS } from "./userGuideSteps";
 
 /** 把文案里的 `**强调**` 渲染成粗体。
@@ -33,14 +42,11 @@ function renderEmphasis(text: string): ReactNode[] {
   );
 }
 
-/** 「快速开始」的一条路径卡：数据见 ``quickStartPaths.ts``，这里只做渲染与分发。 */
 interface UserGuideModalProps {
   open: boolean;
   onClose: () => void;
   onNavigate: (path: string) => void;
-  /** 载入示例成功后的收尾（默认整页刷新）；测试里注入替身避免 jsdom 导航。 */
-  onSampleLoaded?: () => void;
-  /** 首次自动弹出时先给「快速开始」三路径首屏；侧栏重开不传，行为与从前一致。 */
+  /** 首次自动弹出时先展示两条快速开始路径。 */
   initialQuickStart?: boolean;
 }
 
@@ -48,22 +54,26 @@ export default function UserGuideModal({
   open,
   onClose,
   onNavigate,
-  onSampleLoaded = () => window.location.reload(),
   initialQuickStart = false,
 }: UserGuideModalProps) {
-  // 正文与按钮文案都来自语言包：订阅语言变化，切换语言后弹窗立即重渲染。
   useLocale();
-  const { message } = AntdApp.useApp();
+  const location = useLocation();
   const [current, setCurrent] = useState(0);
   // 弹窗内容容器：打开时把初始焦点收进来（而非 antd 默认放进右上角关闭按钮），
   // 否则弹窗一出现关闭按钮就顶着全局 :focus-visible 的焦点环，看着像误触。
   // tabIndex=-1 让它可编程聚焦但不进 Tab 序；键盘 Tab 的焦点环不受影响。
   const contentRef = useRef<HTMLDivElement | null>(null);
-  // 「快速开始」→ 完整 8 步：用户手动切走后就留在步骤视图，本次打开不再弹回。
-  const [view, setView] = useState<"quick-start" | "steps">(
-    initialQuickStart ? "quick-start" : "steps",
+  const roadmapScrollTop = useRef(0);
+  const roadmapGuideLink = useRef<HTMLElement | null>(null);
+  const [view, setView] = useState<"quick-start" | "roadmap" | "manual" | "steps">(
+    initialQuickStart ? "quick-start" : "roadmap",
   );
-  const [loadingSample, setLoadingSample] = useState(false);
+  const [roadmapMode, setRoadmapMode] = useState<RoadmapViewMode>("steps");
+  const [roadmapStageId, setRoadmapStageId] = useState(() => stageIdForPath(location.pathname));
+  const manual = useGuideManual();
+  const roadmap = useApi(fetchRoadmapData, [open], {
+    enabled: open && (view === "roadmap" || view === "manual"),
+  });
   const step = GUIDE_STEPS[current];
   const StepIcon = step.icon;
   const isLast = current === GUIDE_STEPS.length - 1;
@@ -75,7 +85,9 @@ export default function UserGuideModal({
     setPrevOpen(open);
     if (open) {
       setCurrent(0);
-      setView(initialQuickStart ? "quick-start" : "steps");
+      setView(initialQuickStart ? "quick-start" : "roadmap");
+      setRoadmapMode("steps");
+      setRoadmapStageId(stageIdForPath(location.pathname));
     }
   }
 
@@ -104,88 +116,249 @@ export default function UserGuideModal({
     return () => cancelAnimationFrame(raf);
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (view === "manual") {
+      contentRef.current?.querySelector<HTMLElement>("article")?.focus({ preventScroll: true });
+    }
+    const body = contentRef.current?.parentElement;
+    if (view !== "roadmap" || !body) return undefined;
+    // The old footer can still occupy space while the Modal switches views.
+    const savedScrollTop = roadmapScrollTop.current;
+    let remainingFrames = 4;
+    let frame = 0;
+    const restoreScroll = () => {
+      body.scrollTop = savedScrollTop;
+      if (body.scrollTop < savedScrollTop && --remainingFrames > 0) {
+        frame = requestAnimationFrame(restoreScroll);
+      }
+    };
+    frame = requestAnimationFrame(restoreScroll);
+    return () => cancelAnimationFrame(frame);
+  }, [view]);
+
   const goToStepPage = () => {
     onClose();
     onNavigate(step.path);
   };
 
   const goToQuickStartPath = (item: QuickStartPath) => {
-    if (item.key === "sample") {
-      void loadSample();
-      return;
-    }
     onClose();
     onNavigate(item.path);
   };
 
-  /**
-   * 一键体验：写入「体验示例」独立数据集并切换过去（主数据不受影响），然后整页
-   * 刷新——首启动时各页面已经按空数据集取过数，SPA 内导航不会触发重取，整页刷新
-   * 是让"所有视图都落到示例数据上"最可靠的方式。
-   */
-  const loadSample = async () => {
-    if (loadingSample) return;
-    setLoadingSample(true);
-    try {
-      const result = await loadSampleDataset();
-      // 后端在已有「体验示例」数据集时会复用而不是再建一份（reused=true）——
-      // 这时说"已创建/已就绪"是在撒谎，用户会以为又多了一份数据。
-      message.success(
-        result.reused
-          ? t("userGuideFlow.modal.toast.sampleReused")
-          : t("userGuideFlow.modal.toast.sampleReady"),
-      );
-      onClose();
-      onSampleLoaded();
-    } catch (err) {
-      message.error(
-        err instanceof Error ? err.message : t("userGuideFlow.modal.toast.sampleFailed"),
-      );
-      setLoadingSample(false);
-    }
+  const showQuickStart = view === "quick-start";
+  const showRoadmap = view === "roadmap";
+  const showManual = view === "manual";
+  const isPrototypeView = showRoadmap || showManual;
+  const nextStage = ROADMAP_STAGES[roadmapStageId % ROADMAP_STAGES.length];
+  const nextSection = manual.sections[manual.sectionIndex + 1];
+  const manualReturnLabel =
+    manual.view === "library"
+      ? "userGuideFlow.manual.backToSection"
+      : "userGuideFlow.manual.backToGuide";
+
+  const focusManualContent = () => {
+    contentRef.current?.querySelector<HTMLElement>("article")?.focus({ preventScroll: true });
   };
 
-  const showQuickStart = view === "quick-start";
+  const returnToRoadmap = () => {
+    setView("roadmap");
+    requestAnimationFrame(() => roadmapGuideLink.current?.focus({ preventScroll: true }));
+  };
+
+  const enterManual = () => {
+    roadmapScrollTop.current = contentRef.current?.parentElement?.scrollTop ?? 0;
+    // Both interview and review land in the interview chapter, as in the approved prototype.
+    manual.selectSection(
+      showRoadmap && roadmapMode === "steps" ? Math.min(roadmapStageId - 1, 5) : 0,
+    );
+    setView("manual");
+  };
 
   return (
     // popup-ok: 只读引导，没有提交动作，关闭无损失
     <Modal
-      className="user-guide-modal"
+      className={`user-guide-modal${isPrototypeView ? ` user-guide-prototype is-${view}` : ""}`}
       open={open}
       title={
-        <Space size={10}>
-          <img className="user-guide-brand-image" src={brandIcon} alt="" />
-          <span>{t("userGuideFlow.modal.title")}</span>
-        </Space>
+        isPrototypeView ? (
+          <div className="guide-window-heading-row">
+            <h1 className="guide-window-heading">
+              <img src={brandIcon} alt="" />
+              {t(showRoadmap ? "userGuideFlow.roadmap.heading" : "userGuideFlow.manual.title")}
+            </h1>
+            {showRoadmap ? (
+              <RoadmapViewSwitch mode={roadmapMode} onChange={setRoadmapMode} />
+            ) : (
+              <GuideManualSearch
+                manual={manual}
+                onShowResult={() => contentRef.current?.querySelector("summary")?.focus()}
+              />
+            )}
+          </div>
+        ) : (
+          <Space size={10}>
+            <img className="user-guide-brand-image" src={brandIcon} alt="" />
+            <span>{t("userGuideFlow.modal.title")}</span>
+          </Space>
+        )
       }
-      // 720 → 880：左导航列固定 168px，所以多出来的宽度**全给正文**——720 时正文只剩
-      // 约 400px，一条要点要折三四行，看着就"拥挤"；880 下多数要点一两行就放得下。
-      // maxWidth 兜住窄窗口：antd 的 Modal 本身不会自动限宽，不兜的话在 800px 的窗口里
-      // 会横向溢出。
+      centered={isPrototypeView || undefined}
+      zIndex={isPrototypeView ? layer.orbTooltip + 1 : undefined}
       width={880}
-      style={{ maxWidth: "calc(100vw - 32px)" }}
-      // 弹窗自身滚动：步骤多、要点长的内容只滚弹窗内部，卡片整体始终完整呈现在视口内。
-      styles={{
-        body: { maxHeight: "var(--rf-modal-body-max-h)", overflowY: "auto", overflowX: "hidden" },
+      style={isPrototypeView ? undefined : { maxWidth: "calc(100vw - 32px)" }}
+      classNames={{
+        container: "guide-window",
+        header: "guide-window-header",
+        body: "guide-window-body",
+        footer: "guide-window-footer",
+        close: "guide-window-close",
       }}
+      styles={
+        isPrototypeView
+          ? undefined
+          : {
+              body: {
+                maxHeight: "var(--rf-modal-body-max-h)",
+                overflowY: "auto",
+                overflowX: "hidden",
+              },
+            }
+      }
       onCancel={onClose}
       footer={
-        showQuickStart ? (
+        showRoadmap ? (
+          <div className="guide-footer-actions roadmap-footer">
+            <div className="roadmap-footer-start">
+              <Button size="small" className="roadmap-later" onClick={onClose}>
+                {t("userGuideFlow.modal.action.later")}
+              </Button>
+              <Button
+                type="text"
+                size="small"
+                className="roadmap-footer-link"
+                ref={(element) => {
+                  roadmapGuideLink.current = element;
+                }}
+                icon={<BookOutlined aria-hidden />}
+                onClick={enterManual}
+              >
+                {t("userGuideFlow.modal.action.viewFullGuide")}
+              </Button>
+            </div>
+            <div className="roadmap-footer-end">
+              <Button
+                type="text"
+                size="small"
+                className="roadmap-footer-link"
+                icon={<RobotOutlined aria-hidden />}
+                onClick={() => {
+                  onClose();
+                  onNavigate("/assistant");
+                }}
+              >
+                {t("userGuideFlow.roadmap.askAssistant")}
+              </Button>
+              {roadmapMode === "steps" && (
+                <Button
+                  size="small"
+                  className="roadmap-next"
+                  icon={
+                    nextStage.id === 1 ? (
+                      <ReloadOutlined aria-hidden />
+                    ) : (
+                      <ArrowRightOutlined aria-hidden />
+                    )
+                  }
+                  iconPlacement={nextStage.id === 1 ? "start" : "end"}
+                  onClick={() => setRoadmapStageId(nextStage.id)}
+                >
+                  {nextStage.id === 1
+                    ? t("userGuideFlow.roadmap.firstStage")
+                    : t("userGuideFlow.roadmap.nextStage", { name: t(nextStage.labelKey) })}
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : showManual ? (
+          <div className="guide-footer-actions manual-footer">
+            <Button
+              type="link"
+              size="small"
+              icon={<ArrowLeftOutlined aria-hidden />}
+              onClick={returnToRoadmap}
+            >
+              {t("userGuideFlow.manual.backToRoadmap")}
+            </Button>
+            {manual.view === "section" ? (
+              <div className="guide-manual-footer-actions">
+                {manual.sectionIndex > 0 && (
+                  <Button
+                    size="small"
+                    icon={<ArrowLeftOutlined aria-hidden />}
+                    onClick={() => {
+                      manual.selectSection(manual.sectionIndex - 1);
+                      focusManualContent();
+                    }}
+                  >
+                    {t("userGuideFlow.manual.prevSection")}
+                  </Button>
+                )}
+                {nextSection ? (
+                  <Button
+                    type="primary"
+                    size="small"
+                    className="guide-manual-primary"
+                    icon={<ArrowRightOutlined aria-hidden />}
+                    iconPlacement="end"
+                    onClick={() => {
+                      manual.selectSection(manual.sectionIndex + 1);
+                      focusManualContent();
+                    }}
+                  >
+                    <span>
+                      {t("userGuideFlow.manual.nextSection")}
+                      <span className="guide-manual-next-name"> · {nextSection.label}</span>
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="primary"
+                    size="small"
+                    className="guide-manual-primary"
+                    icon={<CheckOutlined aria-hidden />}
+                    onClick={onClose}
+                  >
+                    {t("userGuideFlow.modal.action.start")}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <Button
+                size="small"
+                onClick={() => {
+                  manual.showSection();
+                  focusManualContent();
+                }}
+              >
+                {t(manualReturnLabel)}
+              </Button>
+            )}
+          </div>
+        ) : showQuickStart ? (
           <div className="user-guide-footer">
             <Button onClick={onClose}>{t("userGuideFlow.modal.action.later")}</Button>
-            <Button type="link" onClick={() => setView("steps")}>
-              {t("userGuideFlow.modal.action.viewFullGuide")}
-            </Button>
+            <Space wrap>
+              <Button type="link" onClick={() => setView("steps")}>
+                {t("userGuideFlow.manual.quickSteps")}
+              </Button>
+              <Button type="link" icon={<BookOutlined aria-hidden />} onClick={enterManual}>
+                {t("userGuideFlow.modal.action.viewFullGuide")}
+              </Button>
+            </Space>
           </div>
         ) : (
           <div className="user-guide-footer">
-            <Button
-              icon={<PlayCircleOutlined />}
-              loading={loadingSample}
-              onClick={() => void loadSample()}
-            >
-              {t("userGuideFlow.modal.action.loadSample")}
-            </Button>
             <Button onClick={onClose}>{t("userGuideFlow.modal.action.later")}</Button>
             <Space wrap>
               <Button
@@ -219,7 +392,7 @@ export default function UserGuideModal({
       {/* 内容容器接收初始焦点（见 contentRef 说明），两种视图都包在同一容器里。 */}
       <div ref={contentRef} className="user-guide-modal-content" tabIndex={-1}>
         {showQuickStart ? (
-          /* 首启动首屏：三条都通向"第一份可交付简历"，选一条顺的走；
+          /* 首启动首屏：两条都通向"第一份可交付简历"，选一条顺的走；
            完整 8 步保留在「查看完整指南」后面，一步不少。 */
           <section className="user-guide-quickstart" aria-live="polite">
             <Typography.Title level={4}>
@@ -236,7 +409,6 @@ export default function UserGuideModal({
                     key={item.key}
                     type="button"
                     className="user-guide-quickstart-path"
-                    disabled={item.key === "sample" && loadingSample}
                     onClick={() => goToQuickStartPath(item)}
                   >
                     <span className="user-guide-quickstart-icon" aria-hidden="true">
@@ -252,6 +424,27 @@ export default function UserGuideModal({
               })}
             </div>
           </section>
+        ) : view === "roadmap" ? (
+          /* 求职链路路线图：七阶段横向，每站 3 个入口各自直达。 */
+          <CareerRoadmap
+            data={roadmap.data}
+            loading={roadmap.loading}
+            onReload={() => void roadmap.reload()}
+            mode={roadmapMode}
+            selectedStageId={roadmapStageId}
+            onModeChange={setRoadmapMode}
+            onSelectStage={setRoadmapStageId}
+            onNavigate={onNavigate}
+            onClose={onClose}
+          />
+        ) : showManual ? (
+          <GuideManual
+            manual={manual}
+            onNavigate={(path) => {
+              onClose();
+              onNavigate(path);
+            }}
+          />
         ) : (
           /* 步骤竖排在左侧当导航，内容在右侧。
           横排一行的做法在模块变多之后标题会互相挤压（截图反馈"小标题有点拥挤"）：

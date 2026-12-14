@@ -29,17 +29,21 @@ export default function JobTitleCell({
       title={t("jobTable.tooltip.importedAt", { time: formatDateTime(job.created_at) })}
       open={menuOpen ? false : undefined}
     >
-      <div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <Button
             type="link"
-            className="table-text-link"
+            className="table-text-link job-title-link"
+            title={job.title}
             disabled={disabled || undefined}
             onClick={disabled ? undefined : () => onOpenDetail(job)}
           >
             {job.title}
           </Button>
-          <Tag color={source === "collected" ? "purple" : undefined} style={{ marginInlineEnd: 0 }}>
+          <Tag
+            color={source === "collected" ? "purple" : undefined}
+            style={{ marginInlineEnd: 0, flex: "0 0 auto" }}
+          >
             {t(JOB_SOURCE_LABEL_KEYS[source])}
           </Tag>
           {reviewed && <span className="job-reviewed-label">{t("jobsPage.triage.reviewed")}</span>}

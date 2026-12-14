@@ -8,14 +8,23 @@
  * `internal:12` / `external:7`（两张表 id 会撞号，裸数字分不清来源），提交时用
  * `resumeRefIds` 拆回 `resume_id` / `external_resume_id` 两个互斥字段。
  */
-import { App, Button, Form, Modal, Select, Space, Spin, Typography } from "antd";
-import { useEffect, useState } from "react";
-import { previewGreeting, updateQueueItem } from "../../../api/apply";
+import { App, Button, Form, Modal, Select, Space } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { updateQueueItem } from "../../../api/apply";
 import { getApplyGreetingImage } from "../../../api/applyExtras";
-import { getJob } from "../../../api/jobs";
 import { getResume } from "../../../api/resumes";
 import AbortButton from "../../../components/common/AbortButton";
-import { errorText, useAbortableRequest } from "../../../hooks/useAbortableRequest";
+import { attachAiTaskUi, cancelAiTaskEntry, startAiTask } from "../../../utils/aiTaskEntry";
+import {
+  GREETING_PREVIEW_TASK_KIND,
+  beginGreetingPreviewRequest,
+  clearGreetingPreviewDraft,
+  clearGreetingPreviewResult,
+  getGreetingPreviewResult,
+  readGreetingPreviewDraft,
+  subscribeGreetingPreviewResult,
+  writeGreetingPreviewDraft,
+} from "../greetingPreviewStore";
 import { useApi } from "../../../hooks/useApi";
 import { useResumeRefSelect } from "../../../hooks/useResumeRefSelect";
 import { t } from "../../../i18n";
@@ -27,6 +36,7 @@ import { encodeResumeRef, resumeRefIds, resumeRefValue } from "../../../types/re
 import GreetingImagePicker from "../GreetingImagePicker";
 import { GreetingTemplatePicker } from "./GreetingTemplatePicker";
 import ResumeFitHint from "../insights/ResumeFitHint";
+import QueueItemJobDescription from "./QueueItemJobDescription";
 
 /** 从 v2 简历文档里取项目名（`projects` 分区每个条目的 `name` 字段）。 */
 function projectNamesOf(content: unknown): string[] {
@@ -75,49 +85,42 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
   const resumeSelect = useResumeRefSelect();
   // T8：配图候选与上限来自接口（上限的权威值在后端 attachments，不在前端写死）。
   const { data: imageData } = useApi<ApplyGreetingImage>(getApplyGreetingImage, []);
-  // 招呼语是现场生成的一小段文案，但同样要等模型回包：等着的时候可以停。
-  const greetingRequest = useAbortableRequest();
-  const generating = greetingRequest.loading;
+  /**
+   * 招呼语预览是**服务端任务**（Q-10）：关掉弹窗也继续跑，回来时结果经
+   * `greetingPreviewStore` 回填。`generating` = "这一次还没落地"（按钮据此显示「停止」）。
+   */
+  const [generating, setGenerating] = useState(false);
+  const [taskKey, setTaskKey] = useState<string | null>(null);
+  const taskKeyRef = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // 岗位 JD：写招呼语时要能对照职位描述，否则只能凭标题猜「贵司岗位 JD」写了什么。
-  const jobId = item.job_id;
-  const [jdOpen, setJdOpen] = useState(jobId != null);
-  const {
-    data: jd,
-    loading: jdLoading,
-    error: jdError,
-    reload: reloadJd,
-  } = useApi(
-    async () => {
-      if (jobId == null) return;
-      try {
-        const job = await getJob(jobId);
-        return { description: job.description || "", requirements: job.requirements || "" };
-      } catch (error) {
-        if (error instanceof Error) throw error;
-        throw Object.assign(new Error(t("applyQueue.editor.jdFailed")), { cause: error });
-      }
-    },
-    [jobId],
-    { enabled: jobId != null, refreshOnRequest: false },
-  );
-  useEffect(() => {
-    if (jdError) message.error(jdError);
-  }, [jdError, message]);
   // 这条招呼语第 3 句讲哪个项目：有全项目简历时，自动挑未必合心意（例如总是挑到 AIGC），
   // 这里给一个显式选择。只影响这次生成，不写回简历。
   const watchedResumeRef = Form.useWatch("resume_ref", form) as string | undefined;
-  const [projects, setProjects] = useState<string[]>([]);
-  const [projectsLoading, setProjectsLoading] = useState(false);
-  const [focusProject, setFocusProject] = useState<string | undefined>(undefined);
+  const { resume_id: currentResumeId } = resumeRefIds(watchedResumeRef);
+  const projectResumeId = watchedResumeRef === undefined ? item.resume_id : currentResumeId;
+  const { data: projectCandidates, loading: projectsLoading } = useApi(
+    async () => {
+      if (projectResumeId == null) return;
+      const resume = await getResume(projectResumeId);
+      return { resumeId: projectResumeId, names: projectNamesOf(resume?.content) };
+    },
+    [projectResumeId],
+    { enabled: projectResumeId != null, refreshOnRequest: false },
+  );
+  const projects =
+    projectCandidates?.resumeId === projectResumeId ? (projectCandidates?.names ?? []) : [];
+  const [selectedProject, setSelectedProject] = useState<{ resumeId: number; name: string }>();
+  const focusProject =
+    selectedProject?.resumeId === projectResumeId && projects.includes(selectedProject?.name ?? "")
+      ? selectedProject?.name
+      : undefined;
   // 表达视角：同样只影响这次生成、不写回简历。默认 undefined = 交给后端按 JD 判断。
   const [angle, setAngle] = useState<string | undefined>(undefined);
 
-  const toggleJd = () => {
-    setJdOpen(!jdOpen);
-    if (!jdOpen && jdError && !jdLoading) void reloadJd();
-  };
-
+  // 打开时先落记录里的值，再用**未提交的草稿**覆盖：切页回来时用户刚改的那一版才是他要的。
+  //
+  // 这是"与外部存储同步"，不是从 props/state 派生的值；这里写的是 antd 的 Form 实例而不是
+  // React state，所以 `react-hooks/set-state-in-effect` 不会报（规则只拦 useState 的级联渲染）。
   useEffect(() => {
     form.setFieldsValue({
       greeting: item.greeting,
@@ -125,6 +128,11 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
       // 行内配图（T8）：空数组就是"没单独选"（保存时原样回传，后端照旧存空）。
       image_ids: item.image_ids ?? [],
     });
+    const saved = readGreetingPreviewDraft();
+    // 只认这一条条目的草稿：换一条条目时把上一条的招呼语搬过来是改错数据。
+    if (saved?.itemId === item.id && (saved.jobId == null || saved.jobId === item.job_id)) {
+      form.setFieldsValue({ greeting: saved.greeting, resume_ref: saved.resumeRef });
+    }
   }, [form, item]);
 
   useEffect(() => {
@@ -136,78 +144,120 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 项目候选取自「当前选中的简历」：换简历后选项跟着换，旧选择不在新列表里就清掉，
-  // 避免把别的简历里的项目名发给模型。
-  useEffect(() => {
-    // 复合值 → 内部简历 id：选了外部简历时 `resume_id` 为 null，项目候选随之清空
-    // （外部简历的文档不在本库里，取不到项目名）。
-    const watchedIds = resumeRefIds(watchedResumeRef);
-    const resumeId =
-      watchedResumeRef !== undefined ? watchedIds.resume_id : (item.resume_id ?? null);
-    if (resumeId == null) {
-      setProjects([]);
-      setFocusProject(undefined);
-      return undefined;
-    }
-    let cancelled = false;
-    setProjectsLoading(true);
-    getResume(resumeId)
-      .then((detail) => {
-        if (cancelled || !detail) return;
-        const names = projectNamesOf(detail.content);
-        setProjects(names);
-        setFocusProject((current) => (current && names.includes(current) ? current : undefined));
-      })
-      .catch(() => {
-        if (!cancelled) setProjects([]);
-      })
-      .finally(() => {
-        if (!cancelled) setProjectsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [watchedResumeRef, item.resume_id]);
+  /** 用户改过的招呼语 / 简历选择落草稿：切页回来能接上（全空不写，免得清掉刚恢复的内容）。 */
+  const persistDraft = () => {
+    const values = form.getFieldsValue(["greeting", "resume_ref"]);
+    if (!values.greeting && !values.resume_ref) return;
+    writeGreetingPreviewDraft({
+      itemId: item.id,
+      jobId: item.job_id ?? undefined,
+      greeting: values.greeting ?? "",
+      resumeRef: values.resume_ref ?? "",
+    });
+  };
 
-  const generateGreeting = async () => {
-    // 先落到局部常量：闭包里读 `item.job_id` 会丢掉上面的判空收窄（TS 不跨回调保留）。
-    const jobId = item.job_id;
-    if (jobId == null) return;
-    // 下拉里刚选的简历可能还没保存：一起传过去，招呼语才和将要用那份简历一致。
-    const selectedIds = resumeRefIds(form.getFieldValue("resume_ref") as string | undefined);
-    const resumeId = selectedIds.resume_id ?? undefined;
-    // 表单里已有的草稿带给模型：有草稿就是「改写这一版」，没有才是「从零写一版」。
-    const currentGreeting = String(form.getFieldValue("greeting") ?? "").trim();
-    const outcome = await greetingRequest.run((signal) =>
-      previewGreeting(
-        {
-          job_id: jobId,
-          item_id: item.id,
-          resume_id: resumeId,
-          focus_project: focusProject,
-          // 两者都可选：空字符串 / 空选择等于没指定，不要占着请求体的字段。
-          ...(angle ? { angle } : {}),
-          ...(currentGreeting ? { previous_greeting: currentGreeting } : {}),
-        },
-        signal,
-      ),
-    );
-    if (outcome.status === "error") {
-      message.error(errorText(outcome.error, t("applyQueue.toast.greetingFailed")));
-      return;
-    }
-    if (outcome.status === "aborted") return;
-    if (outcome.data.source === "no_resume") {
-      // 没有简历就不生成：招呼语必须是「这份简历 + 这个岗位」的投影。
+  /** 结果落地：填回招呼语输入框，并按来源给一句不同的提示。 */
+  const applyTaskResult = () => {
+    if (item.job_id == null) return;
+    const result = getGreetingPreviewResult(item.id, item.job_id);
+    if (!result) return;
+    clearGreetingPreviewResult(result);
+    setGenerating(false);
+    taskKeyRef.current = null;
+    setTaskKey(null);
+    if (result.source === "no_resume") {
       message.warning(t("applyQueue.toast.greetingNoResume"));
       return;
     }
-    form.setFieldValue("greeting", outcome.data.greeting);
+    if (!result.greeting) return;
+    form.setFieldValue("greeting", result.greeting);
+    persistDraft();
     message.success(
-      outcome.data.source === "generated"
+      result.source === "generated"
         ? t("applyQueue.toast.greetingGenerated")
         : t("applyQueue.toast.greetingDefault"),
     );
+  };
+
+  // 结果回调每一帧都可能是新的（它读的是当帧的 form / item）：用 ref 转交，订阅只挂一次。
+  const resultHandlerRef = useRef(applyTaskResult);
+  useEffect(() => {
+    resultHandlerRef.current = applyTaskResult;
+  });
+  useEffect(() => {
+    const consume = () => resultHandlerRef.current();
+    const unsubscribe = subscribeGreetingPreviewResult(consume);
+    consume();
+    return unsubscribe;
+  }, []);
+
+  // 在跑任务时声明"界面正开着"：完成提醒不再弹居中弹窗（结果已经填在输入框里）。
+  useEffect(() => {
+    if (!taskKey) return undefined;
+    return attachAiTaskUi(taskKey);
+  }, [taskKey]);
+
+  /**
+   * 按岗位生成一版招呼语。
+   *
+   * 起的是**服务端任务**：关掉这页也继续跑，回来时结果经 `greetingPreviewStore` 回填。
+   * 失败与取消没有结果要交回，只把按钮的忙碌态收起来（取消时服务端已停下模型调用）。
+   */
+  const generateGreeting = async () => {
+    // 先落到局部常量：闭包里读 `item.job_id` 会丢掉上面的判空收窄（TS 不跨回调保留）。
+    const jobId = item.job_id;
+    if (jobId == null || generating) return;
+    const { resume_id: resumeId } = resumeRefIds(form.getFieldValue("resume_ref"));
+    const previousGreeting = String(form.getFieldValue("greeting") ?? "").trim();
+    setGenerating(true);
+    try {
+      const started = await startAiTask({
+        kind: GREETING_PREVIEW_TASK_KIND,
+        payload: {
+          job_id: jobId,
+          item_id: item.id,
+          ...(resumeId != null ? { resume_id: resumeId } : {}),
+          ...(focusProject ? { focus_project: focusProject } : {}),
+          ...(angle ? { angle } : {}),
+          ...(previousGreeting ? { previous_greeting: previousGreeting } : {}),
+        },
+        label: t("applyQueue.task.greetingLabel", { title: item.job_title || "" }),
+        onFinished: (task) => {
+          if (task.status === "completed") return;
+          setGenerating(false);
+          taskKeyRef.current = null;
+          setTaskKey(null);
+          if (task.status === "failed") {
+            message.error(task.error || t("applyQueue.toast.greetingFailed"));
+          }
+        },
+      });
+      beginGreetingPreviewRequest(started.id, { itemId: item.id, jobId });
+      taskKeyRef.current = started.key;
+      setTaskKey(started.key);
+    } catch (err) {
+      setGenerating(false);
+      message.error(
+        err instanceof Error && err.message ? err.message : t("applyQueue.toast.greetingFailed"),
+      );
+    }
+  };
+
+  /** 停止：让**服务端**停下执行体，不只是收起转圈。 */
+  const stopGreeting = async () => {
+    const runningKey = taskKeyRef.current;
+    if (!runningKey) return;
+    try {
+      await cancelAiTaskEntry(runningKey);
+    } catch (err) {
+      message.error(
+        err instanceof Error && err.message ? err.message : t("applyQueue.toast.greetingFailed"),
+      );
+    } finally {
+      taskKeyRef.current = null;
+      setTaskKey(null);
+      setGenerating(false);
+    }
   };
 
   const save = async () => {
@@ -242,6 +292,8 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
       } else {
         message.success(t("applyQueue.toast.updated"));
       }
+      // 已经存进记录：草稿留着只会在下次打开时盖掉正式值。
+      clearGreetingPreviewDraft();
       onSaved();
       onClose();
     } catch (err) {
@@ -262,7 +314,7 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
       mask={{ closable: false }}
       width={760}
     >
-      <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical" onValuesChange={persistDraft}>
         {/* #15D 推荐简历：放在简历下拉**上方**——先看建议再选，比"选完再告诉你有更好的"顺手。
             `gain <= 0` 时组件自身不渲染，编辑器保持原样。 */}
         <ResumeFitHint
@@ -303,7 +355,11 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
             loading={projectsLoading}
             disabled={projects.length === 0}
             value={focusProject}
-            onChange={(value) => setFocusProject(value ?? undefined)}
+            onChange={(name) =>
+              setSelectedProject(
+                name && projectResumeId != null ? { resumeId: projectResumeId, name } : undefined,
+              )
+            }
             placeholder={
               projects.length === 0
                 ? t("applyQueue.editor.focusProject.empty")
@@ -361,66 +417,12 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
           />
         </Form.Item>
       </Form>
-      {/* 写招呼语时对照 JD：收起时只占一行链接，展开后是可滚动的只读正文。 */}
-      <div className="apply-queue-jd">
-        <Button
-          type="link"
-          size="small"
-          style={{ paddingInline: 0 }}
-          onClick={toggleJd}
-          disabled={item.job_id == null}
-          aria-expanded={jdOpen}
-        >
-          {jdOpen ? t("applyQueue.editor.hideJd") : t("applyQueue.editor.viewJd")}
-        </Button>
-        {item.job_id == null && (
-          <Typography.Text type="secondary">{t("applyQueue.editor.jdNoJob")}</Typography.Text>
-        )}
-        {jdOpen && item.job_id != null && (
-          <div
-            className="apply-queue-jd-body"
-            role="region"
-            aria-label={t("applyQueue.editor.viewJd")}
-          >
-            {jdLoading ? (
-              <Space size={8}>
-                <Spin size="small" />
-                <Typography.Text type="secondary">
-                  {t("applyQueue.editor.jdLoading")}
-                </Typography.Text>
-              </Space>
-            ) : !jd ? null : !jd.description.trim() && !jd.requirements.trim() ? (
-              <Typography.Text type="secondary">{t("applyQueue.editor.jdEmpty")}</Typography.Text>
-            ) : (
-              <Space orientation="vertical" size={6} style={{ width: "100%" }}>
-                {jd.description.trim() ? (
-                  <div>
-                    <Typography.Text strong>{t("applyQueue.editor.jdDescription")}</Typography.Text>
-                    <Typography.Paragraph style={{ whiteSpace: "pre-wrap", margin: "2px 0 0" }}>
-                      {jd.description}
-                    </Typography.Paragraph>
-                  </div>
-                ) : null}
-                {jd.requirements.trim() ? (
-                  <div>
-                    <Typography.Text strong>
-                      {t("applyQueue.editor.jdRequirements")}
-                    </Typography.Text>
-                    <Typography.Paragraph style={{ whiteSpace: "pre-wrap", margin: "2px 0 0" }}>
-                      {jd.requirements}
-                    </Typography.Paragraph>
-                  </div>
-                ) : null}
-              </Space>
-            )}
-          </div>
-        )}
-      </div>
+      <QueueItemJobDescription jobId={item.job_id} />
       <Space>
         <Button onClick={() => void generateGreeting()} loading={generating}>
           {t("applyQueue.editor.generate")}
         </Button>
-        {generating && <AbortButton onClick={() => greetingRequest.cancel()} />}
+        {generating && <AbortButton onClick={() => void stopGreeting()} />}
         <Button type="primary" loading={saving} onClick={() => void save()}>
           {t("applyQueue.editor.saveConfirm")}
         </Button>

@@ -332,11 +332,11 @@ def test_greeting_preview_falls_back_when_provider_cannot_be_created(
     """
     from types import SimpleNamespace
 
-    from app.api import apply as apply_api
+    from app.services.apply import greeting_preview
 
     job = _job(db_session)
     monkeypatch.setattr(
-        apply_api,
+        greeting_preview,
         "get_llm_config",
         lambda _db: SimpleNamespace(base_url="http://127.0.0.1:1/v1", model="m", api_key="k"),
     )
@@ -344,7 +344,7 @@ def test_greeting_preview_falls_back_when_provider_cannot_be_created(
     def _boom(_config):
         raise RuntimeError("厂商适配器不认这个 api_style")
 
-    monkeypatch.setattr(apply_api, "create_provider", _boom)
+    monkeypatch.setattr(greeting_preview, "create_provider", _boom)
 
     response = client.post("/api/apply/greeting/preview", json={"job_id": job.id})
 
@@ -422,9 +422,7 @@ def test_greeting_image_roundtrip_lists_images_only(client, db_session):
     image_id = store(db_session, png_bytes(), "cover.png", "image/png")
     store(db_session, b"some notes\n", "notes.txt", "text/plain")
 
-    response = client.put(
-        "/api/apply/greeting-image", json={"enabled": True, "image_id": image_id}
-    )
+    response = client.put("/api/apply/greeting-image", json={"enabled": True, "image_id": image_id})
 
     assert response.status_code == 200
     body = response.json()
@@ -436,9 +434,7 @@ def test_greeting_image_roundtrip_lists_images_only(client, db_session):
 
 def test_greeting_image_refuses_an_id_that_no_longer_exists(client):
     """存一个不存在的图会让失败晚到投递那一刻 → 当场 400，且不改动已存的值。"""
-    response = client.put(
-        "/api/apply/greeting-image", json={"enabled": True, "image_id": 987654}
-    )
+    response = client.put("/api/apply/greeting-image", json={"enabled": True, "image_id": 987654})
 
     assert response.status_code == 400
     assert "已不在文件副本库里" in response.json()["detail"]

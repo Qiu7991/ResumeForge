@@ -11,18 +11,30 @@
  */
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import type { FromUrlPreview, FromUrlRow, VisualResult } from "./importFromUrlApi";
 import { ImportFromUrlModal } from "./ImportFromUrlModal";
 import type { EditableRow } from "./ImportFromUrlPreviewTable";
+import { applyJobUrlImportResult, resetJobUrlImportState } from "./jobUrlImportStore";
 import { resolveRowSource } from "./importRowSource";
 import type { RunnerItem } from "./importUrlQueue";
 import { mergeVisualReview, visualFieldsOf } from "./useUrlImportBatch";
 import type { VisualReview } from "./useVisualRecapture";
+import { urlImportTaskStub } from "../../test/urlImportTaskHarness";
 
 const previewFromUrl = vi.fn();
 const recaptureVisual = vi.fn();
+
+/** 抓取现在是服务端任务：替身逐条调预览接口，抓完把结果派发回结果登记台。 */
+const taskMocks = vi.hoisted(() => ({
+  startAiTask: vi.fn(),
+  attachAiTaskUi: vi.fn(() => () => {}),
+  cancelAiTaskEntry: vi.fn(),
+}));
+
+vi.mock("../../utils/aiTaskEntry", () => taskMocks);
 
 vi.mock("./importFromUrlApi", () => ({
   previewFromUrl: (...args: unknown[]) => previewFromUrl(...args),
@@ -119,9 +131,11 @@ function deferred<T>() {
 
 function renderModal() {
   return render(
-    <AntdApp>
-      <ImportFromUrlModal open onClose={vi.fn()} onImported={vi.fn()} />
-    </AntdApp>,
+    <MemoryRouter>
+      <AntdApp>
+        <ImportFromUrlModal open onClose={vi.fn()} onImported={vi.fn()} />
+      </AntdApp>
+    </MemoryRouter>,
   );
 }
 
@@ -166,6 +180,11 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation((payload: { url: string }) => Promise.resolve(previewFor(payload)));
   recaptureVisual.mockReset();
+  taskMocks.startAiTask.mockReset();
+  taskMocks.startAiTask.mockImplementation(
+    urlImportTaskStub(previewFromUrl, applyJobUrlImportResult),
+  );
+  resetJobUrlImportState();
 });
 
 afterEach(() => {

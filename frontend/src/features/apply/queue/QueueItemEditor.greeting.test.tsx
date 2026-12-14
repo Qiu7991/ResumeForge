@@ -19,11 +19,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../../i18n";
 import type { ApplyGreetingImage, ApplyQueueItem } from "../../../types";
+import { applyGreetingPreviewResult, clearGreetingPreviewDraft } from "../greetingPreviewStore";
 import { QueueItemEditor } from "./QueueItemEditor";
 
 const apiMocks = vi.hoisted(() => ({
   updateQueueItem: vi.fn(),
-  previewGreeting: vi.fn(),
+  startAiTask: vi.fn(),
   getApplyGreetingImage: vi.fn(),
   getJob: vi.fn(),
   getResume: vi.fn(),
@@ -31,7 +32,12 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock("../../../api/apply", () => ({
   updateQueueItem: apiMocks.updateQueueItem,
-  previewGreeting: apiMocks.previewGreeting,
+}));
+
+vi.mock("../../../utils/aiTaskEntry", () => ({
+  startAiTask: apiMocks.startAiTask,
+  attachAiTaskUi: () => () => undefined,
+  cancelAiTaskEntry: vi.fn(),
 }));
 
 vi.mock("../../../api/applyExtras", () => ({
@@ -121,7 +127,7 @@ function clickGenerate() {
 
 /** The payload of the n-th generation request. */
 function payloadOf(call: number): Record<string, unknown> {
-  return apiMocks.previewGreeting.mock.calls[call][0] as Record<string, unknown>;
+  return apiMocks.startAiTask.mock.calls[call][0].payload as Record<string, unknown>;
 }
 
 /** A select located by its own aria-label, which is what a screen reader announces. */
@@ -136,7 +142,12 @@ describe("QueueItemEditor greeting request", () => {
     apiMocks.getResume.mockResolvedValue(null);
     apiMocks.getJob.mockResolvedValue({ description: "", requirements: "" });
     apiMocks.updateQueueItem.mockResolvedValue(item());
-    apiMocks.previewGreeting.mockResolvedValue({ greeting: GENERATED, source: "generated" });
+    let nextTaskId = 1;
+    apiMocks.startAiTask.mockImplementation(async () => {
+      const id = nextTaskId++;
+      return { id, key: `greeting_preview#${id}` };
+    });
+    clearGreetingPreviewDraft();
   });
 
   afterEach(() => {
@@ -152,7 +163,7 @@ describe("QueueItemEditor greeting request", () => {
 
     clickGenerate();
 
-    await waitFor(() => expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apiMocks.startAiTask).toHaveBeenCalledTimes(1));
     expect(payloadOf(0)).toMatchObject({ angle: "product" });
   });
 
@@ -161,7 +172,7 @@ describe("QueueItemEditor greeting request", () => {
 
     clickGenerate();
 
-    await waitFor(() => expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apiMocks.startAiTask).toHaveBeenCalledTimes(1));
     expect(payloadOf(0)).toMatchObject({ previous_greeting: "draft already in the form" });
   });
 
@@ -169,7 +180,10 @@ describe("QueueItemEditor greeting request", () => {
     renderEditor({ greeting: "draft already in the form" });
 
     clickGenerate();
-    await waitFor(() => expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apiMocks.startAiTask).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      applyGreetingPreviewResult(1, { greeting: GENERATED, source: "generated" });
+    });
     // The result replaces the textarea and unmounts the AbortButton once loading finishes.
     await screen.findByDisplayValue(GENERATED);
     await waitFor(() => {
@@ -180,7 +194,7 @@ describe("QueueItemEditor greeting request", () => {
 
     clickGenerate();
 
-    await waitFor(() => expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(apiMocks.startAiTask).toHaveBeenCalledTimes(2));
     expect(payloadOf(1)).toMatchObject({ previous_greeting: GENERATED });
   });
 
@@ -189,7 +203,7 @@ describe("QueueItemEditor greeting request", () => {
 
     clickGenerate();
 
-    await waitFor(() => expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apiMocks.startAiTask).toHaveBeenCalledTimes(1));
     expect(payloadOf(0).previous_greeting).toBeUndefined();
   });
 });

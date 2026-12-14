@@ -21,6 +21,7 @@ import JobFolderBar from "../features/jobs/JobFolderBar";
 import { JobFolderContext } from "../features/jobs/jobFolderContext";
 import { JobAnchorContext, ReviewedJobsContext } from "../features/jobs/jobTriageContext";
 import JobTable from "../features/jobs/JobTable";
+import { JOB_SELECTION_COL_WIDTH } from "../features/jobs/jobColumnLayout";
 import { useJobTrackForm } from "../features/jobs/useJobTrackForm";
 import TrackFormModal from "../features/tracker/TrackFormModal";
 import ErrorState from "../components/common/ErrorState";
@@ -264,7 +265,6 @@ export default function JobsPage() {
     [folderActions.context, busy, moveSelectedJobs],
   );
   const { handleBulkAction } = bulk;
-
   const tableActions = useJobsTableActions({
     openDetail: triage.openDetail,
     removeJob,
@@ -285,12 +285,12 @@ export default function JobsPage() {
     () => ({
       selectedRowKeys: selectedJobIds,
       preserveSelectedRowKeys: true,
+      columnWidth: JOB_SELECTION_COL_WIDTH,
       onChange: (keys) => setSelectedJobIds(keys.map(Number)),
       getCheckboxProps: () => ({ disabled: batchAction !== null }),
     }),
     [batchAction, selectedJobIds],
   );
-
   const toggleIncomplete = (next: boolean) => {
     setIncomplete(next);
     setPage(1);
@@ -428,7 +428,6 @@ export default function JobsPage() {
         initial={editingJob}
         presetRawText={importCandidate?.raw_text ?? ""}
         presetJob={presetJob}
-        // 保留候选岗位的采集或手动来源。
         presetSource={importCandidate ? candidateImportSource(importCandidate) : undefined}
         onClose={() => {
           setFormOpen(false);

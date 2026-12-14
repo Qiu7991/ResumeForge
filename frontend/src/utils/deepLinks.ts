@@ -107,6 +107,27 @@ export const DEEP_LINK_REGISTRY: readonly DeepLinkSpec[] = [
     source: "pages/ResumesPage.tsx",
     note: "Open the resume detail modal.",
   },
+  {
+    route: "/resumes",
+    param: "workbench",
+    kind: "open-view",
+    source: "pages/ResumesPage.tsx",
+    note: "Open the resume workbench for the resume_id record.",
+  },
+  {
+    route: "/resumes",
+    param: "create",
+    kind: "open-view",
+    source: "pages/ResumesPage.tsx",
+    note: "Open the new resume form.",
+  },
+  {
+    route: "/claims",
+    param: "claim_id",
+    kind: "open-entity",
+    source: "pages/ClaimsPage.tsx",
+    note: "Open this claim in its edit form.",
+  },
 
   // ── 外部简历 /resumes/external ─────────────────────────────────────────
   // ── 求职邮件中心 /mail ──────────────────────────────────────────────────
@@ -153,6 +174,21 @@ export const DEEP_LINK_REGISTRY: readonly DeepLinkSpec[] = [
     kind: "open-entity",
     source: "features/tracker/useTrackerDeepLink.ts",
     note: "Scroll to and briefly highlight this progress record.",
+  },
+  {
+    // Q-24：首页「近期提醒 → 查看全部」不再落到裸 /tracker，进页直接打开全部提醒面板。
+    route: "/tracker",
+    param: "reminders",
+    kind: "open-view",
+    source: "features/tracker/useTrackerDeepLink.ts",
+    note: "Open the all-reminders panel on entry; strip the flag when the panel closes.",
+  },
+  {
+    route: "/tracker",
+    param: "create_reminder",
+    kind: "open-view",
+    source: "features/tracker/useTrackerDeepLink.ts",
+    note: "Open the new reminder form.",
   },
 
   // ── 设置 /settings ─────────────────────────────────────────────────────
@@ -279,10 +315,24 @@ export const DEEP_LINK_REGISTRY: readonly DeepLinkSpec[] = [
   },
   {
     route: "/interview",
+    param: "session_id",
+    kind: "open-entity",
+    source: "pages/InterviewPage.tsx",
+    note: "Open this interview session and its report when available.",
+  },
+  {
+    route: "/interview",
     param: "externalResumeId",
     kind: "prefill",
     source: "pages/interview/useSetupFormState.ts",
     note: "Prefill the external resume material.",
+  },
+  {
+    route: "/interview",
+    param: "tab",
+    kind: "open-view",
+    source: "pages/interview/InterviewSetupTabs.tsx",
+    note: "Switch to the requested interview tab (session / bank / experiences / review).",
   },
 
   // ── 收藏 /favorites ────────────────────────────────────────────────────
@@ -322,6 +372,22 @@ export const DEEP_LINK_REGISTRY: readonly DeepLinkSpec[] = [
     kind: "open-view",
     source: "features/research/CompanyResearchPage.tsx",
     note: "Open the research history drawer.",
+  },
+
+  // ── 知识库 /knowledge ───────────────────────────────────────────────────
+  {
+    route: "/knowledge",
+    param: "entry_id",
+    kind: "open-entity",
+    source: "pages/KnowledgePage.tsx",
+    note: "Open this knowledge entry's detail view.",
+  },
+  {
+    route: "/knowledge",
+    param: "create",
+    kind: "open-view",
+    source: "pages/KnowledgePage.tsx",
+    note: "Open the new knowledge entry form.",
   },
 
   // ── 网申填表 /webform ──────────────────────────────────────────────────

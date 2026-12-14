@@ -14,16 +14,28 @@
  */
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import type { FromUrlPreview, FromUrlRow, VisualResult } from "./importFromUrlApi";
 import { ImportFromUrlModal } from "./ImportFromUrlModal";
+import { applyJobUrlImportResult, resetJobUrlImportState } from "./jobUrlImportStore";
+import { urlImportTaskStub } from "../../test/urlImportTaskHarness";
 import { visualFieldsOf } from "./useUrlImportBatch";
 
 const previewFromUrl = vi.fn();
 const fetchRowDetails = vi.fn();
 const commitFromUrl = vi.fn();
 const recaptureVisual = vi.fn();
+
+/** 抓取现在是服务端任务：替身逐条调预览接口，抓完把结果派发回结果登记台。 */
+const taskMocks = vi.hoisted(() => ({
+  startAiTask: vi.fn(),
+  attachAiTaskUi: vi.fn(() => () => {}),
+  cancelAiTaskEntry: vi.fn(),
+}));
+
+vi.mock("../../utils/aiTaskEntry", () => taskMocks);
 
 vi.mock("./importFromUrlApi", () => ({
   previewFromUrl: (...args: unknown[]) => previewFromUrl(...args),
@@ -150,9 +162,11 @@ function preview(): FromUrlPreview {
 
 function renderModal() {
   return render(
-    <AntdApp>
-      <ImportFromUrlModal open onClose={vi.fn()} onImported={vi.fn()} />
-    </AntdApp>,
+    <MemoryRouter>
+      <AntdApp>
+        <ImportFromUrlModal open onClose={vi.fn()} onImported={vi.fn()} />
+      </AntdApp>
+    </MemoryRouter>,
   );
 }
 
@@ -180,6 +194,11 @@ beforeEach(() => {
   fetchRowDetails.mockReset();
   commitFromUrl.mockReset();
   recaptureVisual.mockReset().mockResolvedValue(visualResult());
+  taskMocks.startAiTask.mockReset();
+  taskMocks.startAiTask.mockImplementation(
+    urlImportTaskStub(previewFromUrl, applyJobUrlImportResult),
+  );
+  resetJobUrlImportState();
 });
 
 afterEach(() => {

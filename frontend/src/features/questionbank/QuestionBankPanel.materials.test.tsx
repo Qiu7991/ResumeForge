@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { t } from "../../i18n";
 import { QUESTION_BANK_TYPES } from "../../types";
 import QuestionBankPanel from "./QuestionBankPanel";
+import { installQuestionBankTaskMock } from "../../test/questionBankPanelHarness";
 
 const api = vi.hoisted(() => ({
   generateQuestionBank: vi.fn(),
@@ -31,6 +32,15 @@ vi.mock("../../api/resumes", () => ({
   listResumes: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   getResume: vi.fn(),
 }));
+// Q-10：生成改成了**服务端任务**，面板不再等 Promise。既有用例的断言不变——替身把老接口
+// 的内容接到任务地基上（见 `installQuestionBankTaskMock`）。
+const taskMocks = vi.hoisted(() => ({
+  startAiTask: vi.fn(),
+  attachAiTaskUi: vi.fn(() => () => undefined),
+  cancelAiTaskEntry: vi.fn(),
+}));
+vi.mock("../../utils/aiTaskEntry", () => taskMocks);
+
 const MATERIAL = {
   name: "candidate.docx",
   text: "Engineer with Python",
@@ -60,11 +70,13 @@ function mount(onStartSession = vi.fn()) {
   return onStartSession;
 }
 // Q3 之后只有**简历侧**还有「导入文件」；岗位侧按决策只留「从记录选」，
-// 所以这里不再按下标取，改为断言只有一组可点。
+// 所以这里不再按下标取，改为断言只有一处可点的来源链接。
 function fileMode() {
-  const radios = screen.getAllByRole("radio", { name: t("interviewPage.setup.material.fromFile") });
-  expect(radios).toHaveLength(1);
-  fireEvent.click(radios[0]);
+  const toggles = screen.getAllByRole("button", {
+    name: new RegExp(t("interviewPage.setup.material.fromFile")),
+  });
+  expect(toggles).toHaveLength(1);
+  fireEvent.click(toggles[0]);
 }
 function upload(file: File) {
   const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
@@ -84,6 +96,7 @@ beforeEach(() => {
     total: 2,
   });
   external.getExternalResume.mockResolvedValue({ id: 9, has_text: true, ...MATERIAL });
+  installQuestionBankTaskMock(taskMocks, api);
 });
 afterEach(cleanup);
 
@@ -103,11 +116,15 @@ it("external resume uses text and filename without an internal id", async () => 
   fireEvent.click(screen.getByRole("button", { name: /生成题库/ }));
   await screen.findByText("1. Explain your project");
   expect(api.generateQuestionBank).toHaveBeenCalledWith(
-    {
+    expect.objectContaining({
       job_id: null,
       resume_text: MATERIAL.text,
       resume_title: MATERIAL.name,
-    },
+      per_type: "normal",
+      difficulty: "",
+      include_profile: true,
+      existing_questions: [],
+    }),
     expect.anything(),
   );
   expect(api.saveQuestionBank).toHaveBeenCalledWith(
@@ -133,20 +150,31 @@ it("resume file side can generate alone; upload metadata stays outside request",
   fireEvent.click(screen.getByRole("button", { name: /生成题库/ }));
   await waitFor(() => expect(api.generateQuestionBank).toHaveBeenCalledTimes(1));
   const payload = api.generateQuestionBank.mock.calls[0][0];
-  expect(payload).toEqual({
-    job_id: null,
-    resume_text: MATERIAL.text,
-    resume_title: MATERIAL.name,
-  });
+  expect(payload).toEqual(
+    expect.objectContaining({
+      job_id: null,
+      resume_text: MATERIAL.text,
+      resume_title: MATERIAL.name,
+      per_type: "normal",
+      difficulty: "",
+      include_profile: true,
+      existing_questions: [],
+    }),
+  );
   expect(payload).not.toHaveProperty("warnings");
   expect(payload).not.toHaveProperty("parser");
-  expect(document.querySelector("textarea")).toBeNull();
+  // 页面上唯一的 textarea 是补充要求输入框，不是简历粘贴正文框。
+  expect(document.querySelector("textarea")?.getAttribute("placeholder")).toBe(
+    t("questionBankPanel.form.requirementsPlaceholder"),
+  );
 });
 
 it("job side has no file import (Q3 keeps record-only on the job side)", () => {
   mount();
   expect(
-    screen.queryAllByRole("radio", { name: t("interviewPage.setup.material.fromFile") }),
+    screen.queryAllByRole("button", {
+      name: new RegExp(t("interviewPage.setup.material.fromFile")),
+    }),
   ).toHaveLength(1);
 });
 

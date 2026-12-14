@@ -223,9 +223,6 @@ _EXEMPTIONS: dict[str, Exemption] = {
     # - document_html.py / resume_profile_append.py：**本次刚过线**（503 / 518），
     #   document_html 只多 3 行（section 级 hidden 过滤），append 多的是双路径取数与
     #   幂等注释。这两条必须在下一批改动前处理掉，否则会继续借势增长。
-    "backend/app/api/apply.py": Exemption(
-        "二开加招呼语闸门/失败分类分支，拆分会切断单条投递链路", _FORK_BACKSTOP
-    ),
     # browser_manager.py 的豁免已在合并上游 2.1.0（2026-11-13）时删除；
     # interview.py / task_apply.py / document_html.py / InterviewPage.tsx /
     # modules-interview.css 在合并上游 2.3.1（2026-11-23）后均降至 ≤500 行，豁免同批删除。

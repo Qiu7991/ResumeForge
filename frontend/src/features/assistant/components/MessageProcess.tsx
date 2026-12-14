@@ -63,9 +63,15 @@ function hasToolStepDetail(call: AssistantToolCall): boolean {
   );
 }
 
-/** 过程入口的标题：进行中 / 中性「处理过程」 / 已完成（#03 同一条状态只出现一次）。 */
-function processTitle(running: boolean, neutral: boolean): string {
+/** 过程入口的标题：进行中 / 中性「处理过程」 / 已完成（#03 同一条状态只出现一次）。
+ *
+ * 第 12 项：有失败步骤时不能写「已完成」——全失败说「执行失败」，部分失败说「部分完成」。
+ */
+function processTitle(running: boolean, neutral: boolean, failed: number, total: number): string {
   if (running) return t("assistantUi.process.running");
+  if (failed > 0) {
+    return failed === total ? t("assistantUi.process.failed") : t("assistantUi.process.partial");
+  }
   if (neutral) return t("assistantUi.process.neutral");
   return t("assistantUi.process.done");
 }
@@ -188,7 +194,9 @@ export default function MessageProcess({
           ) : (
             <CheckCircleOutlined className="assistant-process-icon is-done" />
           )}
-          <span className="assistant-process-title">{processTitle(running, quiet)}</span>
+          <span className="assistant-process-title">
+            {processTitle(running, quiet, failedCount, calls.length)}
+          </span>
           <span className="assistant-process-count">
             {t("assistantUi.process.steps", { count: calls.length })}
           </span>
@@ -273,13 +281,10 @@ export default function MessageProcess({
                     {chevron(expanded)}
                   </button>
                   {expanded && showDetail && (
-                    // #02：成功且只含技术细节（+ 可选链接）的只读步骤，外层白框融入消息背景；
-                    // 写入明细（preview）、非只读（changed）与失败步骤保持原来的卡片表达。
+                    // 成功且没有改动对照时，技术信息采用轻量样式。改动对照和失败信息保留卡片。
                     <div
                       className={`assistant-process-detail${
-                        call.ok && !call.preview && call.changed !== true
-                          ? " assistant-process-detail--quiet"
-                          : ""
+                        call.ok && !call.preview ? " assistant-process-detail--quiet" : ""
                       }`}
                     >
                       <MessageToolCallDetails
@@ -287,12 +292,8 @@ export default function MessageProcess({
                         callIndex={index}
                         conversationId={conversationId}
                         messageId={messageId}
+                        link={call.ok ? call.link : undefined}
                       />
-                      {call.ok && call.link && (
-                        <a className="assistant-process-link" href={call.link}>
-                          {t("toolCalls.view")}
-                        </a>
-                      )}
                     </div>
                   )}
                 </div>
