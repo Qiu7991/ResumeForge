@@ -12,11 +12,12 @@ from ...models.apply import (
     ADMISSION_BLOCK,
     HARD_GATES,
     QUEUE_STATUS_PENDING,
+    QUEUE_STATUS_SKIPPED,
     ApplyQueueItem,
     ApplyTaskItem,
     JobMatchAnalysis,
 )
-from ...models.job import Job
+from ...models.job import JOB_STATUS_OPEN, Job
 from ...models.profile import utcnow
 from ...schemas.apply import (
     ApplyQueueItemOut,
@@ -316,7 +317,9 @@ def add_to_queue(db: Session, request: Any) -> list[ApplyQueueItemOut]:
             existing = (
                 db.query(ApplyQueueItem).filter(ApplyQueueItem.job_id == job.id).one_or_none()
             )
-            if existing is not None:
+            if existing is not None and not (
+                existing.status == QUEUE_STATUS_SKIPPED and job.status == JOB_STATUS_OPEN
+            ):
                 raise ApplyConflict(
                     {"message": f"「{job.title or '该岗位'}」已在投递队列中", "job_id": job.id}
                 )
@@ -346,6 +349,12 @@ def add_to_queue(db: Session, request: Any) -> list[ApplyQueueItemOut]:
                 # 未知取值 / hard_gate=unknown 且无标记）**同级处理**：都不阻断入队，但该条目被视为
                 # 未获授权自动投递——`_match_requires_confirm` 会据此算出 requires_confirm=True，
                 # 投递前仍要用户逐条确认。未知/空结论绝不默认放行。
+            if existing is not None:
+                existing.status = QUEUE_STATUS_PENDING
+                existing.updated_at = utcnow()
+                created.append(existing)
+                created_jobs.append(job)
+                continue
             next_order += 1
             greeting = _clip_greeting(entry.greeting)
             # T30：入队时就把"用哪份简历"收敛成三元组（内外互斥 + 外部简历必须还存在）。

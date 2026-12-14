@@ -3,6 +3,7 @@
 
 ``MarkerClient``/常量/state helper 留在主文件（test_boss_apply.py）。
 """
+
 import json
 import shutil
 import subprocess
@@ -40,7 +41,7 @@ def _startchat_dialog_state(**overrides):
 
 def test_fill_and_submit_supports_startchat_dialog_form():
     """新会话对话框形态：输入框在 .dialog-container 里、发送按钮是 .send-message、
-    成功以"对话框关闭 / 已发送预览 / 预览含全文"之一判定。"""
+    此用例通过可见的发送确认预览确认成功。"""
 
     class DialogClient(MarkerClient):
         """对话流程全部发生在岗位详情页上（无导航）。"""
@@ -92,48 +93,74 @@ def test_fill_and_submit_supports_startchat_dialog_form():
             ]
 
     client = DialogClient()
-    outcome = BossAdapter(ready_wait=READY_WAIT).fill_and_submit(
-        client, {}, GREETING
-    )
+    outcome = BossAdapter(ready_wait=READY_WAIT).fill_and_submit(client, {}, GREETING)
 
     assert outcome.success is True
     assert outcome.greeting_sent == GREETING
 
 
 @pytest.mark.parametrize(
-    ("mode", "url", "has_bubble", "expected"),
+    ("mode", "url", "bodies", "failed", "notice", "expected"),
     [
-        ("chat_page", CHAT_URL, False, False),
-        ("chat_page", CHAT_URL, True, True),
-        ("auto", JOB_URL, False, False),
-        ("startchat_dialog", JOB_URL, False, True),
+        ("chat_page", CHAT_URL, [GREETING], False, "", False),
+        ("chat_page", CHAT_URL, [GREETING, "Other text"], False, "", False),
+        ("chat_page", CHAT_URL, ["Old text", GREETING + " or another job"], False, "", False),
+        ("chat_page", CHAT_URL, ["Old text", GREETING], False, "", True),
+        ("chat_page", CHAT_URL, ["Old text", GREETING + "\n已读"], False, "", True),
+        ("chat_page", CHAT_URL, ["Old text", GREETING], True, "", False),
+        ("chat_page", CHAT_URL, ["Old text", GREETING], False, "发送失败", False),
+        ("auto", JOB_URL, [], False, "", False),
+        ("startchat_dialog", JOB_URL, [], False, "", False),
+        ("startchat_dialog", JOB_URL, [], False, "发送成功", True),
+        ("startchat_dialog", JOB_URL, [GREETING], False, "操作频繁，请稍后再试", False),
     ],
 )
-def test_submit_state_ignores_hidden_generic_dialog_and_body_text(mode, url, has_bubble, expected):
+def test_submit_state_requires_positive_evidence_without_errors(
+    mode, url, bodies, failed, notice, expected
+):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is required to execute the submit-state script")
-    script = _submit_state_script(GREETING, mode=mode, before_count=2)
+    script = _submit_state_script(GREETING, mode=mode, before_count=1)
     mine = next(line for line in script.splitlines() if "const MINE =" in line).split("=", 1)[1]
     setup = f"""
       const mine = {mine}
       const location = {{ href: {json.dumps(url)} }};
       const dialog = {{ getClientRects: () => [] }};
-      const bubbles = {json.dumps([{"innerText": GREETING}] if has_bubble else [])};
+      const getComputedStyle = () => ({{visibility: 'visible'}});
+      const box = (innerText, failed = false) => ({{
+        innerText, getClientRects: () => [{{}}], closest: () => null,
+        matches: (selector) => failed && selector.includes('.status-fail'),
+        querySelector: () => null,
+        querySelectorAll: () => []
+      }});
+      const bodies = {json.dumps(bodies)};
+      const bubbles = bodies.map((body, i) =>
+        box(body, i === bodies.length - 1 && {json.dumps(failed)}));
+      const notice = {json.dumps(notice)};
+      const conversation = {{ innerText: '', querySelectorAll: (sel) => sel === mine ? bubbles : [] }};
       const document = {{
         body: {{ innerText: '沟通成功' }},
-        querySelector: (selector) => selector.includes('.dialog-container') ? dialog : null,
+        querySelector: (selector) => selector === '.chat-conversation' ? conversation :
+          (selector.includes('.dialog-container') ? dialog : null),
         querySelectorAll: (selector) => selector === mine ? bubbles :
-          (selector === '.startchat-dialog, .dialog-container' ? [dialog] : [])
+          (selector === '.startchat-dialog, .dialog-container' ? [dialog] :
+          (selector.includes('.toast,') && notice ? [box(notice)] : []))
       }};
     """
     result = subprocess.run(
-        [node, "-"], input=f"{setup}\nconsole.log({script});", encoding="utf-8",
-        capture_output=True, check=True, timeout=10,
+        [node, "-"],
+        input=f"{setup}\nconsole.log({script});",
+        encoding="utf-8",
+        capture_output=True,
+        check=True,
+        timeout=10,
     )
     state = json.loads(result.stdout)
     assert state["success"] is expected
-    assert state["before_count"] == 2
+    assert state["before_count"] == 1
+    if mode == "startchat_dialog":
+        assert state["dialog_closed"] is True
 
 
 def test_dialog_draft_still_present_is_not_success():
@@ -165,6 +192,7 @@ def test_greeting_state_and_fill_share_one_input_finder():
 
     assert "const findChatInput" in state_script
     assert "const findChatInput" in fill_script
+
     # 整段定位逻辑（作用域、判定、兜底）必须逐字相同，而不只是"都叫这个名字"。
     def finder(script: str) -> str:
         return script.split("const CHAT_SCOPES")[1].split("const findChatInput")[0]

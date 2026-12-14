@@ -57,6 +57,107 @@ def _queue_with_success(db, *, status=QUEUE_STATUS_DONE, track_status=STATUS_APP
     return item, job, task, record, track
 
 
+@pytest.mark.parametrize("requeue", [False, True])
+def test_job_correction_updates_linked_records_once(db_session, client, requeue):
+    item, job, task, record, track = _queue_with_success(db_session)
+    progressed = ApplicationTrack(
+        job_id=job.id,
+        title="Updated job title",
+        title_key="updated job title",
+        source=SOURCE_APPLY,
+        status=STATUS_INTERVIEW,
+    )
+    older = ApplyTaskItem(
+        job_id=job.id,
+        task_id=task.id,
+        status=ITEM_STATUS_SUCCESS,
+        finished_at=utcnow() - timedelta(days=1),
+    )
+    db_session.add_all([progressed, older])
+    db_session.commit()
+    old_updated_at = job.updated_at
+    path = f"/api/jobs/{job.id}/revert-applied"
+    payload = {"requeue": requeue, "reason": "Checked the conversation"} if requeue else {}
+
+    response = client.post(path, json=payload)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == JOB_STATUS_OPEN
+    assert result["requeued"] is requeue
+    assert result["corrected_apply_record"] is True
+    assert result["trashed_tracks"] == 1
+
+    repeated = client.post(path, json=payload)
+    assert repeated.status_code == 200
+    assert repeated.json()["corrected"] is False
+    assert repeated.json()["requeued"] is requeue
+
+    db_session.expire_all()
+    assert job.updated_at != old_updated_at
+    assert item.status == (QUEUE_STATUS_PENDING if requeue else QUEUE_STATUS_SKIPPED)
+    assert item.greeting_confirmed
+    assert task.succeeded == 0 and task.failed == 3
+    assert record.status == ITEM_STATUS_FAILED
+    assert record.failure_category == FAILURE_UNCONFIRMED
+    assert record.failure_detail == (
+        "Checked the conversation" if requeue else "人工核对未送达，已纠正为未投递"
+    )
+    assert older.status == ITEM_STATUS_SUCCESS
+    assert track.deleted_at is not None
+    assert progressed.deleted_at is None
+
+
+@pytest.mark.parametrize("requeue", [False, True])
+def test_job_correction_without_a_queue_item(db_session, client, requeue):
+    job = Job(
+        title="Platform engineer",
+        status=JOB_STATUS_APPLIED,
+        source_url="https://www.zhipin.com/job_detail/example.html",
+    )
+    db_session.add(job)
+    db_session.commit()
+    path = f"/api/jobs/{job.id}/revert-applied"
+
+    for _ in range(2):
+        response = client.post(path, json={"requeue": requeue})
+        assert response.status_code == 200, response.text
+        assert response.json()["requeued"] is requeue
+        assert response.json()["corrected_apply_record"] is False
+
+    queued = db_session.query(ApplyQueueItem).filter_by(job_id=job.id).all()
+    assert len(queued) == int(requeue)
+    if requeue:
+        assert queued[0].status == QUEUE_STATUS_PENDING
+
+
+def test_corrected_skipped_job_can_be_manually_added_again(db_session, client):
+    item, job, *_ = _queue_with_success(db_session)
+    job.source_url = "https://www.zhipin.com/job_detail/example.html"
+    db_session.commit()
+    assert client.post(f"/api/jobs/{job.id}/revert-applied", json={}).status_code == 200
+
+    response = client.post(
+        "/api/apply/queue", json={"items": [{"job_id": job.id, "confirm_unanalyzed": True}]}
+    )
+
+    assert response.status_code == 200, response.text
+    db_session.refresh(item)
+    assert item.status == QUEUE_STATUS_PENDING
+    assert item.greeting_confirmed
+
+
+def test_job_correction_does_not_enqueue_unsupported_jobs_partway(db_session, client):
+    job = Job(title="Offline role", status=JOB_STATUS_APPLIED)
+    db_session.add(job)
+    db_session.commit()
+
+    response = client.post(f"/api/jobs/{job.id}/revert-applied", json={"requeue": True})
+
+    assert response.status_code == 409
+    db_session.refresh(job)
+    assert job.status == JOB_STATUS_APPLIED
+
+
 def test_done_requeue_corrects_latest_success_and_preserves_materials(db_session, client):
     item, job, task, record, track = _queue_with_success(db_session)
     finished_at = record.finished_at

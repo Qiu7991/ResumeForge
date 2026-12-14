@@ -210,6 +210,21 @@ class JobBatchStatusResult(BaseModel):
     updated: int
 
 
+class JobRevertAppliedRequest(BaseModel):
+    requeue: bool = False
+    reason: str = Field(default="", max_length=1000)
+
+
+class JobRevertAppliedResult(BaseModel):
+    job_id: int
+    status: str
+    updated_at: datetime
+    requeued: bool
+    corrected: bool
+    corrected_apply_record: bool = False
+    trashed_tracks: int = 0
+
+
 class JobBatchDeleteResult(BaseModel):
     deleted: int
 

@@ -49,7 +49,12 @@ from ._queue import (
     unsupported_site_message,  # noqa: F401 - 历史导出
     update_queue_item,
 )
-from ._queue_revert import mark_job_closed, mark_queue_skipped, requeue_queue_item
+from ._queue_revert import (
+    mark_job_closed,
+    mark_queue_skipped,
+    requeue_queue_item,
+    revert_job_applied,
+)
 from ._records import (
     daily_success_count,
     delete_record,
@@ -160,6 +165,7 @@ __all__ = [
     "remove_queue_item",
     "reorder_queue",
     "requeue_queue_item",
+    "revert_job_applied",
     "reset_browser_manager",
     "resolve_greeting",
     "resume_plan",

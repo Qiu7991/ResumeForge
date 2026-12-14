@@ -17,11 +17,13 @@ from ...models.apply import (
     FAILURE_GREETING_MISSING,
     FAILURE_JOB_CLOSED,
     FAILURE_SELECTOR_INVALID,
+    FAILURE_UNCONFIRMED,
 )
 from ..browser.cdp_client import CdpClient, CdpError
 from ..browser.interaction import trusted_click
 from ..browser.page_ready import wait_for_page_state
 from .base import ApplyOutcome, SiteFailure
+from .boss_apply_confirmation import verify_closed_dialog
 from .boss_apply_image import BossGreetingImageMixin
 from .boss_apply_scripts import (
     _apply_entry_script as _apply_entry_script,
@@ -76,11 +78,12 @@ def classify_submit_state(state: dict[str, Any], greeting: str = "") -> ApplyOut
     blocker = detect_blocker(state)
     if blocker is not None:
         raise blocker_failure(blocker, state)
-    if state.get("success"):
+    if state.get("success") and not state.get("send_error"):
         return ApplyOutcome(success=True, greeting_sent=greeting)
     raise SiteFailure(
-        FAILURE_SELECTOR_INVALID,
-        selector_diagnostic(state, "发送结果确认（已出现本人消息或“发送成功”提示）"),
+        FAILURE_UNCONFIRMED,
+        state.get("send_error")
+        or selector_diagnostic(state, "发送结果确认（匹配本次招呼语的本人消息）"),
         url=state.get("url") or "",
         title=state.get("title") or "",
     )
@@ -112,6 +115,7 @@ class BossApplyMixin(BossGreetingImageMixin):
         ready,
         expected: str,
         probe_override=None,
+        timeout_category: str = FAILURE_SELECTOR_INVALID,
     ) -> dict[str, Any]:
         first = True
 
@@ -139,7 +143,7 @@ class BossApplyMixin(BossGreetingImageMixin):
 
         def _timeout(state: dict[str, Any]) -> SiteFailure:
             return SiteFailure(
-                FAILURE_SELECTOR_INVALID,
+                timeout_category,
                 selector_diagnostic(state, expected),
                 url=state.get("url") or "",
                 title=state.get("title") or "",
@@ -282,7 +286,11 @@ class BossApplyMixin(BossGreetingImageMixin):
         return state
 
     def _wait_chat_ready(
-        self, client: CdpClient, *, known_page_ids: set[str] | None = None
+        self,
+        client: CdpClient,
+        *,
+        known_page_ids: set[str] | None = None,
+        require_chat_page: bool = False,
     ) -> dict[str, Any]:
         """点击入口后等待聊天页（或页内聊天层）的输入框可用。
 
@@ -300,9 +308,14 @@ class BossApplyMixin(BossGreetingImageMixin):
 
         adopted: dict[str, bool] = {"done": False}
 
+        def _ready(state: dict[str, Any]) -> bool:
+            return bool(
+                state.get("input_found") and (not require_chat_page or state.get("on_chat"))
+            )
+
         def _probe() -> dict[str, Any]:
             value = _as_payload(client.evaluate(_chat_state_script()))
-            if isinstance(value, dict) and value.get("input_found"):
+            if isinstance(value, dict) and _ready(value):
                 return value
             # 当前页还没就绪：若允许，把"点击后新出现的聊天标签页"收养过来再探一次。
             if known_page_ids is not None and not adopted["done"]:
@@ -323,7 +336,7 @@ class BossApplyMixin(BossGreetingImageMixin):
             state,
             _chat_state_script(),
             probe_override=_probe,
-            ready=lambda item: bool(item.get("input_found")),
+            ready=_ready,
             expected="聊天页输入框（点击沟通后进入 /web/geek/chat）",
         )
         return state
@@ -371,10 +384,8 @@ class BossApplyMixin(BossGreetingImageMixin):
         """执行一次投递：可信点击沟通入口 → 进聊天页 → 填招呼语 → 可信点击发送，再确认结果。"""
         greeting = (greeting or "").strip()
 
-        # 1) 岗位详情页：定位沟通入口坐标（open_apply 已确认过入口，这里取坐标并再验一次）。
         entry = self._wait_entry_rect(client)
 
-        # 2) 招呼语是 BOSS 沟通链路的必填内容；在点击入口之前就拦下，避免无谓建立会话。
         if not greeting:
             raise SiteFailure(
                 FAILURE_GREETING_MISSING,
@@ -383,9 +394,7 @@ class BossApplyMixin(BossGreetingImageMixin):
                 title=entry.get("title") or "",
             )
 
-        # 3) 可信点击沟通入口（合成 click 对现版按钮无效），随后整页跳转到聊天页。
-        #    快照点击前的标签页集合：聊天页若开在**新**标签页里，等待循环要靠它收养；
-        #    点击前就存在的聊天标签页不属于这次投递，绝不能碰。
+        # Only adopt chat tabs opened after this click.
         page_ids_before_click = self._page_snapshot(client)
         self._trusted_click(client, float(entry["x"]), float(entry["y"]))
         chat_state = self._wait_chat_ready(client, known_page_ids=page_ids_before_click)
@@ -397,8 +406,24 @@ class BossApplyMixin(BossGreetingImageMixin):
                 else ("startchat_dialog" if chat_state.get("dialog") else "auto")
             )
         before_count = int(chat_state.get("my_message_count") or 0)
+        result = self._send_greeting(client, greeting, mode=mode, before_count=before_count)
+        if (
+            mode == "startchat_dialog"
+            and result.get("dialog_closed")
+            and not (result.get("success") or result.get("send_error"))
+        ):
+            result = verify_closed_dialog(self, client, greeting, result, data)
+        return classify_submit_state(result, greeting=greeting)
 
-        # 4) 在聊天页写入招呼语。
+    def _send_greeting(
+        self,
+        client: CdpClient,
+        greeting: str,
+        *,
+        mode: str,
+        before_count: int,
+        allow_draft_retry: bool = True,
+    ) -> dict[str, Any]:
         filled = _as_payload(client.evaluate(_fill_greeting_script(greeting)))
         fill_state = filled if isinstance(filled, dict) else {}
         if fill_state.get("ok") is not True:
@@ -409,36 +434,48 @@ class BossApplyMixin(BossGreetingImageMixin):
                 title=fill_state.get("title") or "",
             )
 
-        # 5) 等发送按钮启用后可信点击。
         send = self._wait_send_ready(client)
         self._trusted_click(client, float(send["x"]), float(send["y"]))
 
-        # 6) 等待本人消息气泡出现作为发送成功凭据。
         submit_script = _submit_state_script(greeting, mode=mode, before_count=before_count)
-        initial_result = _as_payload(client.evaluate(submit_script))
-        result = initial_result if isinstance(initial_result, dict) else {}
-        prefix = "".join(greeting.split())[:24]
+        result = self._probe_submit_state(client, submit_script)
+        expected_draft = "".join(greeting.split())
 
         def can_retry(state: dict[str, Any]) -> bool:
             draft = "".join(str(state.get("input_remaining") or "").split())
-            return not state.get("success") and not detect_blocker(state) and prefix in draft
+            return (
+                not state.get("success")
+                and not state.get("send_error")
+                and not detect_blocker(state)
+                and int(state.get("my_message_count") or 0) <= before_count
+                and draft == expected_draft
+            )
 
-        if mode == "chat_page" and can_retry(result):
+        if allow_draft_retry and mode == "chat_page" and can_retry(result):
             time.sleep(min(self._ready_wait.poll_interval, 0.4))
-            checked = _as_payload(client.evaluate(submit_script))
-            result = checked if isinstance(checked, dict) else {}
+            result = self._probe_submit_state(client, submit_script)
             if can_retry(result):
                 send = _as_payload(client.evaluate(_send_rect_script()))
                 if isinstance(send, dict) and send.get("found") and not send.get("disabled"):
                     self._trusted_click(client, float(send["x"]), float(send["y"]))
-        result = self._wait_state(
+        return self._wait_state(
             client,
             result,
             submit_script,
-            ready=lambda item: bool(item.get("success")),
-            expected="发送结果确认（已出现本人消息或“发送成功”提示）",
+            ready=lambda item: bool(
+                item.get("success") or item.get("send_error") or item.get("dialog_closed")
+            ),
+            expected="发送结果确认（匹配本次招呼语的本人消息）",
+            timeout_category=FAILURE_UNCONFIRMED,
         )
-        return classify_submit_state(result, greeting=greeting)
+
+    @staticmethod
+    def _probe_submit_state(client: CdpClient, script: str) -> dict[str, Any]:
+        try:
+            result = _as_payload(client.evaluate(script))
+        except CdpError:
+            return {}
+        return result if isinstance(result, dict) else {}
 
 
 __all__ = [

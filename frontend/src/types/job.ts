@@ -67,6 +67,7 @@ export const JOB_STATUS_OPTIONS = Object.entries(JOB_STATUS_META).map(([value, m
  */
 export const JOB_STATUS_OPEN = Object.keys(JOB_STATUS_META)[0];
 export const JOB_STATUS_CLOSED = Object.keys(JOB_STATUS_META)[1];
+export const JOB_STATUS_APPLIED = Object.keys(JOB_STATUS_META)[2];
 
 export interface Job {
   folder_id?: number | null;

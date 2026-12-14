@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Record closed jobs and return queue items to pending after manual verification."""
+"""Correct delivery records and queue state after manual verification."""
 
 from sqlalchemy.orm import Session
 
@@ -22,10 +22,11 @@ from ...models.tracker import (
     ApplicationTrack,
     ApplicationTrackEvent,
 )
-from ...schemas.apply import ApplyQueueItemOut
+from ...schemas.apply import ApplyQueueAddItem, ApplyQueueAddRequest, ApplyQueueItemOut
+from ...schemas.job import JobRevertAppliedResult
 from .. import trash
 from ._base import ApplyNotFound
-from ._queue import _queue_out
+from ._queue import _queue_out, add_to_queue
 from ._queue_resolve import _last_apply_results
 
 
@@ -45,7 +46,7 @@ def mark_job_closed(db: Session, job_id: int | None) -> None:
     )
 
 
-def _correct_success(db: Session, job_id: int, reason: str) -> None:
+def _correct_success(db: Session, job_id: int, reason: str) -> bool:
     record = (
         db.query(ApplyTaskItem)
         .filter(
@@ -64,9 +65,10 @@ def _correct_success(db: Session, job_id: int, reason: str) -> None:
         if task is not None:
             task.succeeded = max(0, task.succeeded - 1)
             task.failed += 1
+    return record is not None
 
 
-def _trash_unadvanced_tracks(db: Session, job_id: int) -> None:
+def _trash_unadvanced_tracks(db: Session, job_id: int) -> int:
     has_progress = (
         db.query(ApplicationTrackEvent.id)
         .filter(
@@ -89,6 +91,52 @@ def _trash_unadvanced_tracks(db: Session, job_id: int) -> None:
     )
     for track in tracks:
         trash.soft_delete(db, "track", track)
+    return len(tracks)
+
+
+def revert_job_applied(
+    db: Session, job_id: int, *, requeue: bool = False, reason: str = ""
+) -> JobRevertAppliedResult:
+    # Claim the applied → open transition before touching counters or linked history.
+    corrected = bool(
+        db.query(Job)
+        .filter(Job.id == job_id, Job.status == JOB_STATUS_APPLIED, trash.live_only(Job))
+        .update({Job.status: JOB_STATUS_OPEN, Job.updated_at: utcnow()})
+    )
+    job = db.get(Job, job_id, populate_existing=True)
+    if job is None or trash.is_deleted(job):
+        raise ApplyNotFound("岗位不存在或已被删除")
+    item = db.query(ApplyQueueItem).filter_by(job_id=job_id).one_or_none()
+    result = JobRevertAppliedResult(
+        job_id=job_id,
+        status=job.status,
+        updated_at=job.updated_at,
+        corrected=corrected,
+        requeued=bool(requeue and item is not None and item.status == QUEUE_STATUS_PENDING),
+    )
+    if not corrected:
+        return result
+
+    reason = reason.strip() or "人工核对未送达，已纠正为未投递"
+    result.corrected_apply_record = _correct_success(db, job_id, reason)
+    result.trashed_tracks = _trash_unadvanced_tracks(db, job_id)
+    if requeue and item is None:
+        # Reuse admission checks and commit the correction and new queue item together.
+        add_to_queue(
+            db,
+            ApplyQueueAddRequest(
+                items=[
+                    ApplyQueueAddItem(job_id=job_id, confirm_unanalyzed=True, confirm_real_gap=True)
+                ]
+            ),
+        )
+    else:
+        if item is not None and (requeue or item.status == QUEUE_STATUS_DONE):
+            item.status = QUEUE_STATUS_PENDING if requeue else QUEUE_STATUS_SKIPPED
+            item.updated_at = utcnow()
+        db.commit()
+    result.requeued = requeue
+    return result
 
 
 def requeue_queue_item(db: Session, item_id: int, *, reason: str = "") -> ApplyQueueItemOut:

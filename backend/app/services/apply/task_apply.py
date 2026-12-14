@@ -381,7 +381,11 @@ def execute_item(
     )
     step_started = time.monotonic()
     try:
-        outcome = adapter.fill_and_submit(client, data, greeting)
+        outcome = adapter.fill_and_submit(
+            client,
+            {**data, "target_company": item.company, "target_job_title": item.job_title},
+            greeting,
+        )
     except SiteFailure as exc:
         # fill_and_submit 覆盖「填招呼语」与「发送」两段，按诊断里的控件名分辨。
         exc.stage = STEP_GREETING if "输入框" in exc.detail else STEP_SUBMITTING

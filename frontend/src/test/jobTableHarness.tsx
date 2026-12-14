@@ -14,6 +14,7 @@ import type { Job, JobList, Page } from "../types";
 import { DEFAULT_JOB_SORT_STATE, type JobSortState } from "../utils/jobSort";
 import JobTable from "../features/jobs/JobTable";
 import type { RowActionItem } from "../components/common/RowActions";
+import type { RevertAppliedJobResult } from "../api/jobs";
 
 export const BASE_JOB: Job = {
   id: 1,
@@ -56,6 +57,7 @@ export interface RenderJobTableOptions {
   bulkActions?: RowActionItem[];
   onAddToTrack?: (job: JobList) => void;
   onEditNote?: (job: JobList) => void;
+  onAppliedReverted?: (result: RevertAppliedJobResult) => void;
 }
 
 /**
@@ -85,6 +87,7 @@ export function renderJobTable(jobs: JobList[], options: RenderJobTableOptions =
           onDelete={noop}
           onAddToTrack={options.onAddToTrack}
           onEditNote={options.onEditNote}
+          onAppliedReverted={options.onAppliedReverted}
           onEnterSelecting={noop}
           bulkActions={options.bulkActions ?? []}
           onPageChange={noop}

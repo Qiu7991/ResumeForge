@@ -9,11 +9,17 @@ import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import type { Job } from "../../types";
+import { revertAppliedJob, type RevertAppliedJobResult } from "../../api/jobs";
+import { t } from "../../i18n";
+import { JOB_STATUS_APPLIED, JOB_STATUS_OPEN, type Job } from "../../types";
 import JobDetailDrawer from "./JobDetailDrawer";
 
 const trackerMocks = vi.hoisted(() => ({ listTracksPage: vi.fn() }));
 vi.mock("../../api/tracker", () => trackerMocks);
+vi.mock("../../api/jobs", async (original) => ({
+  ...(await original<typeof import("../../api/jobs")>()),
+  revertAppliedJob: vi.fn(),
+}));
 vi.mock("../tracker/TrackFormModal", () => ({
   default: ({
     open,
@@ -63,7 +69,7 @@ const BASE_JOB: Job = {
   updated_at: "2026-08-21T09:30:00",
 };
 
-function renderDrawer(job: Job) {
+function renderDrawer(job: Job, onAppliedReverted?: (result: RevertAppliedJobResult) => void) {
   const noop = () => undefined;
   return render(
     <AntdApp>
@@ -81,6 +87,7 @@ function renderDrawer(job: Job) {
           onAskAssistant={noop}
           onFavorite={noop}
           onOpenWebForm={noop}
+          onAppliedReverted={onAppliedReverted}
         />
       </MemoryRouter>
     </AntdApp>,
@@ -90,6 +97,29 @@ function renderDrawer(job: Job) {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = "";
+});
+
+it("corrects and requeues the job from the drawer without another dialog", async () => {
+  const onAppliedReverted = vi.fn();
+  const result = {
+    job_id: BASE_JOB.id,
+    status: JOB_STATUS_OPEN,
+    updated_at: BASE_JOB.updated_at,
+    requeued: true,
+    corrected: true,
+    corrected_apply_record: true,
+    trashed_tracks: 1,
+  };
+  vi.mocked(revertAppliedJob).mockResolvedValueOnce(result);
+  renderDrawer({ ...BASE_JOB, status: JOB_STATUS_APPLIED }, onAppliedReverted);
+
+  fireEvent.click(screen.getByRole("button", { name: t("jobTable.revert.action") }));
+  fireEvent.click(await screen.findByRole("button", { name: t("jobTable.revert.requeue") }));
+
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(revertAppliedJob).toHaveBeenCalledWith(BASE_JOB.id, { requeue: true });
+  await waitFor(() => expect(onAppliedReverted).toHaveBeenCalledWith(result));
+  expect(await screen.findByText(t("jobTable.revert.queued"))).toBeInTheDocument();
 });
 
 describe("JobDetailDrawer 投递来源闸门", () => {

@@ -90,10 +90,9 @@ export default function JobsPage() {
     jobs,
     loading,
     reload,
+    syncRevertedJob,
     error,
   } = useJobsPageState();
-
-  // 页内收录（浏览器扩展悬浮按钮，B-6）：`?import_url=` 进来时自动导入、提示并切详情。
   useJobsImportBridge(reload);
 
   const {
@@ -374,6 +373,7 @@ export default function JobsPage() {
         <ErrorState description={error} onRetry={() => void reload()} />
       ) : (
         <JobTable
+          onAppliedReverted={syncRevertedJob}
           {...tableActions}
           jobs={jobs}
           loading={loading}
@@ -408,6 +408,7 @@ export default function JobsPage() {
 
       <JobDetailDrawer
         job={detailJob}
+        onAppliedReverted={syncRevertedJob}
         pending={detailPending}
         triage={triage.controls}
         onClose={triage.closeDetail}

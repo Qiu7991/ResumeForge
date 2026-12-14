@@ -11,6 +11,8 @@ from ..models.job import Job
 from ..runtime.blocking import run_sync
 from ..schemas.job import (
     JobMultiTextParseResult,
+    JobRevertAppliedRequest,
+    JobRevertAppliedResult,
     JobTextParseRequest,
     JobTextParseResult,
 )
@@ -19,6 +21,7 @@ from ..services import trash
 from ..services.actions import add_action_route
 from ..services.actions.domains.jobs import job_actions
 from ..services.actions.pilots import pilot_actions
+from ..services.apply import apply_service
 from ..services.job.job_position import JobPositionOut, locate_job
 from ..services.job.job_queries import filtered_query as _filtered_query
 from ..services.job.job_sorting import JobSort, JobSortOrder, job_order_by
@@ -152,6 +155,18 @@ add_action_route(router, pilot_actions()["get_job"])
 
 
 add_action_route(router, job_actions()["update_job"])
+
+
+@router.post("/{job_id}/revert-applied", response_model=JobRevertAppliedResult)
+def revert_applied_job(
+    job_id: int, payload: JobRevertAppliedRequest, db: Session = Depends(get_db)
+) -> JobRevertAppliedResult:
+    try:
+        return apply_service.revert_job_applied(
+            db, job_id, requeue=payload.requeue, reason=payload.reason
+        )
+    except apply_service.ApplyServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.delete("/{job_id}", status_code=204)

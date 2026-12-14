@@ -77,6 +77,26 @@ export function updateJob(id: number, payload: Partial<JobPayload>): Promise<Job
   return request(`/jobs/${id}`, { method: "PUT", body: JSON.stringify(payload) });
 }
 
+export interface RevertAppliedJobResult {
+  job_id: number;
+  status: string;
+  updated_at: string;
+  corrected: boolean;
+  requeued: boolean;
+  corrected_apply_record: boolean;
+  trashed_tracks: number;
+}
+
+export function revertAppliedJob(
+  id: number,
+  payload: { requeue: boolean; reason?: string },
+): Promise<RevertAppliedJobResult> {
+  return request(`/jobs/${id}/revert-applied`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function parseJobText(payload: {
   text: string;
   images?: ExtractionImageInput[];

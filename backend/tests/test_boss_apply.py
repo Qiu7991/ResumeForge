@@ -9,6 +9,7 @@
 （拆分说明：startchat 对话框形态与聊天输入框容器内兜底在 test_boss_apply_dialog.py。
 ``MarkerClient`` 与常量/helper 留在本文件供其复用。）
 """
+
 from __future__ import annotations
 
 import pytest
@@ -16,6 +17,7 @@ from app.models.apply import (
     FAILURE_CAPTCHA_REQUIRED,
     FAILURE_GREETING_MISSING,
     FAILURE_SELECTOR_INVALID,
+    FAILURE_UNCONFIRMED,
 )
 from app.services.browser.cdp_client import CdpError
 from app.services.browser.page_ready import ReadyWait
@@ -109,8 +111,7 @@ def _responses(greeting=GREETING):
         "rf:send-rect": _send_rect(),
         "rf:submit-state": [
             {"success": False, "matched": 0, "url": CHAT_URL, "title": "聊天"},
-            {"success": True, "sent_message": True, "matched": 1,
-             "url": CHAT_URL, "title": "聊天"},
+            {"success": True, "sent_message": True, "matched": 1, "url": CHAT_URL, "title": "聊天"},
         ],
     }
 
@@ -122,7 +123,7 @@ def test_entry_discovery_is_semantic_for_start_and_continue_chat():
     script = _apply_entry_script()
     assert "立即沟通" in script
     assert "继续沟通" in script
-    assert "role=\"button\"" in script or "[role='button']" in script
+    assert 'role="button"' in script or "[role='button']" in script
 
 
 def test_entry_rect_returns_a_viewport_center_point():
@@ -162,8 +163,7 @@ def test_open_apply_ignores_a_stale_previous_job_until_the_target_page_appears()
         {
             "rf:url": {"url": "https://www.zhipin.com/job_detail/old.html"},
             "rf:apply-entry": [
-                {"found": True, "matched": 1,
-                 "url": "https://www.zhipin.com/job_detail/old.html"},
+                {"found": True, "matched": 1, "url": "https://www.zhipin.com/job_detail/old.html"},
                 {"found": True, "matched": 1, "url": target},
             ],
         }
@@ -194,8 +194,9 @@ def test_fill_and_submit_trusted_clicks_navigates_fills_sends_and_confirms():
     # 两个可信点击：沟通入口 (500,200) 与发送按钮 (900,700)，坐标来自探针 rect。
     assert client.pressed_points() == [(500.0, 200.0), (900.0, 700.0)]
     # 整条链路不再使用合成 node.click() 探针。
-    assert not any("rf:click-apply" in item or "rf:click-send" in item
-                   for item in client.expressions)
+    assert not any(
+        "rf:click-apply" in item or "rf:click-send" in item for item in client.expressions
+    )
 
 
 def test_trusted_click_dispatches_a_full_mouse_press_release_sequence():
@@ -203,7 +204,8 @@ def test_trusted_click_dispatches_a_full_mouse_press_release_sequence():
     BossAdapter(ready_wait=READY_WAIT).fill_and_submit(client, {}, GREETING)
 
     entry_events = [
-        (method, params) for method, params in client.sends
+        (method, params)
+        for method, params in client.sends
         if method == "Input.dispatchMouseEvent" and params.get("x") == 500.0
     ]
     kinds = [params["type"] for _, params in entry_events]
@@ -240,8 +242,11 @@ def test_empty_greeting_is_blocked_before_any_click():
 
 def test_missing_entry_is_an_explicit_selector_failure():
     client = MarkerClient(
-        {"rf:entry-rect": _entry_rect(found=False, matched=0, label="",
-                                      x=0, y=0, width=0, height=0)}
+        {
+            "rf:entry-rect": _entry_rect(
+                found=False, matched=0, label="", x=0, y=0, width=0, height=0
+            )
+        }
     )
 
     with pytest.raises(SiteFailure) as excinfo:
@@ -256,8 +261,14 @@ def test_chat_page_never_appearing_times_out_with_diagnostics():
     """点击后始终停在岗位页、聊天输入框不出现 → selector_invalid，而不是误报成功。"""
     responses = _responses()
     responses["rf:chat-state"] = _chat_state(
-        on_chat=False, input_found=False, found=False, kind="",
-        position="", name="", url=JOB_URL, title="岗位详情",
+        on_chat=False,
+        input_found=False,
+        found=False,
+        kind="",
+        position="",
+        name="",
+        url=JOB_URL,
+        title="岗位详情",
     )
     client = MarkerClient(responses)
 
@@ -287,14 +298,17 @@ def test_send_button_that_stays_disabled_is_an_explicit_failure():
 def test_clicking_send_without_confirmation_times_out_instead_of_claiming_success():
     responses = _responses()
     responses["rf:submit-state"] = {
-        "success": False, "matched": 0, "url": CHAT_URL, "title": "聊天"
+        "success": False,
+        "matched": 0,
+        "url": CHAT_URL,
+        "title": "聊天",
     }
     client = MarkerClient(responses)
 
     with pytest.raises(SiteFailure) as excinfo:
         BossAdapter(ready_wait=FAST_WAIT).fill_and_submit(client, {}, GREETING)
 
-    assert excinfo.value.category == FAILURE_SELECTOR_INVALID
+    assert excinfo.value.category == FAILURE_UNCONFIRMED
     assert "发送结果" in excinfo.value.detail
 
 
@@ -309,19 +323,27 @@ def test_chat_send_only_retries_if_draft_persists(draft_persists):
     BossAdapter(ready_wait=READY_WAIT).fill_and_submit(client, {}, GREETING)
 
     assert sum("rf:send-rect" in item for item in client.expressions) == 1 + draft_persists
-    assert sum(
-        method == "Input.dispatchMouseEvent"
-        and params.get("type") == "mousePressed"
-        and params.get("x") == 900.0
-        for method, params in client.sends
-    ) == 1 + draft_persists
+    assert (
+        sum(
+            method == "Input.dispatchMouseEvent"
+            and params.get("type") == "mousePressed"
+            and params.get("x") == 900.0
+            for method, params in client.sends
+        )
+        == 1 + draft_persists
+    )
 
 
 def test_a_captcha_after_navigation_is_propagated():
     responses = _responses()
     responses["rf:chat-state"] = _chat_state(
-        on_chat=False, input_found=False, found=False, kind="",
-        captcha=True, url=JOB_URL, title="岗位详情",
+        on_chat=False,
+        input_found=False,
+        found=False,
+        kind="",
+        captcha=True,
+        url=JOB_URL,
+        title="岗位详情",
     )
     client = MarkerClient(responses)
 

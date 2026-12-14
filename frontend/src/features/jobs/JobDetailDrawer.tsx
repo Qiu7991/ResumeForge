@@ -48,6 +48,8 @@ import SkillTags from "./SkillTags";
 import CompanyName from "../../components/common/CompanyName";
 import { t, type MessageKey } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
+import type { RevertAppliedJobResult } from "../../api/jobs";
+import { RevertAppliedAction } from "./RevertAppliedAction";
 import {
   jobRecognitionSourceLabelKey,
   jobStatusLabelKey,
@@ -78,6 +80,7 @@ interface Props {
   onAskAssistant: (job: Job) => void;
   onFavorite: (job: Job) => void;
   onOpenWebForm: (job: Job) => void;
+  onAppliedReverted?: (result: RevertAppliedJobResult) => void;
   queueLoading?: boolean;
   webFormLoading?: boolean;
 }
@@ -118,6 +121,7 @@ export default function JobDetailDrawer({
   onAskAssistant,
   onFavorite,
   onOpenWebForm,
+  onAppliedReverted,
   queueLoading = false,
   webFormLoading = false,
 }: Props) {
@@ -286,6 +290,7 @@ export default function JobDetailDrawer({
                       {t("jobDetail.action.goApply")}
                     </Button>
                   )}
+                  <RevertAppliedAction key={job.id} job={job} onReverted={onAppliedReverted} />
                 </div>
               </div>
             )

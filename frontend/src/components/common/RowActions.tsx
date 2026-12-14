@@ -41,9 +41,17 @@ interface RowActionsProps {
   /** 收进「更多」下拉的操作，含删除等危险项；可用 divider 分组。 */
   more?: RowMenuItem[];
   disabled?: boolean;
+  moreOpen?: boolean;
+  onMoreOpenChange?: (open: boolean) => void;
 }
 
-export function RowActions({ primary = [], more = [], disabled = false }: RowActionsProps) {
+export function RowActions({
+  primary = [],
+  more = [],
+  disabled = false,
+  moreOpen,
+  onMoreOpenChange,
+}: RowActionsProps) {
   useLocale();
   const buildMenu = useRowActionMenu();
   const menuItems = buildMenu(more);
@@ -74,12 +82,21 @@ export function RowActions({ primary = [], more = [], disabled = false }: RowAct
         );
       })}
       {more.length > 0 && (
-        <Dropdown menu={{ items: menuItems }} trigger={["click"]} placement="bottomRight">
+        <Dropdown
+          menu={{ items: menuItems }}
+          trigger={["click"]}
+          placement="bottomRight"
+          open={moreOpen}
+          onOpenChange={onMoreOpenChange}
+          destroyOnHidden={moreOpen !== undefined}
+        >
           <Button
             type="text"
             size="small"
             className="row-actions-more"
             aria-label={t("common.rowActions.more")}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
             disabled={disabled || undefined}
             icon={<MoreOutlined />}
           />

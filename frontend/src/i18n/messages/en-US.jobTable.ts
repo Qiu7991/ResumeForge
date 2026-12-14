@@ -58,6 +58,15 @@ const jobTable = {
   "jobGraph.reset": "Fit to window",
   "jobGraph.canvas": "Resume relationships canvas",
   "jobTable.action.edit": "Edit",
+  "jobTable.revert.action": "Correct to not applied",
+  "jobTable.revert.hint":
+    "This also corrects the delivery record and moves any unadvanced automatic tracking record to Trash.",
+  "jobTable.revert.only": "Mark open only",
+  "jobTable.revert.requeue": "Correct and return to queue",
+  "jobTable.revert.done": "Application status corrected.",
+  "jobTable.revert.queued": "Application status corrected and returned to the queue.",
+  "jobTable.revert.error":
+    "Could not correct the application status. Refresh the job and try again.",
   "jobTable.action.note": "Edit note",
   "jobTable.sort.title": "Sort by job title",
   "jobTable.sort.company": "Sort by company name",

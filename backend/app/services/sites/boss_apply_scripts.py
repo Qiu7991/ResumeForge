@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 
+from .boss_chat_guard import chat_scope_js
 from .boss_page import _SELECTORS, _blocker_js
 
 # Discovery and trusted clicking share the same boundary to avoid targeting a recommendation.
@@ -199,6 +200,8 @@ def _chat_state_script() -> str:
 {_blocker_js()}
   const url = location.href;
   const onChat = /\\/web\\/geek\\/chat/.test(url);
+{chat_scope_js()}
+  const scope = onChat ? chatScope() : null;
   const visible = (node) => {{
     if (!node || node.disabled) return false;
     const rect = node.getBoundingClientRect();
@@ -207,6 +210,10 @@ def _chat_state_script() -> str:
       style.display !== 'none' && style.visibility !== 'hidden';
   }};
   const node = [...document.querySelectorAll(INPUT)].find(visible);
+  const inputFound = !!node && (!onChat || !!scope);
+  const mine = [...(scope || document).querySelectorAll({json.dumps(_SELECTORS["my_message"])})]
+    .filter((node) => node.getClientRects().length &&
+      getComputedStyle(node).visibility !== 'hidden' && outsideChatList(node));
   const startchatDialog = [...document.querySelectorAll('.startchat-dialog, .dialog-container')]
     .find((el) => visible(el) &&
       (el.classList.contains('startchat-dialog') || !!el.querySelector('textarea, .send-message')));
@@ -222,8 +229,8 @@ def _chat_state_script() -> str:
     url, title: document.title || '',
     on_chat: onChat,
     mode: onChat && !!node ? 'chat_page' : (startchatDialog && !!node ? 'startchat_dialog' : ''),
-    my_message_count: document.querySelectorAll({json.dumps(_SELECTORS["my_message"])}).length,
-    found: !!node, input_found: !!node, matched: node ? 1 : 0,
+    my_message_count: mine.length,
+    found: inputFound, input_found: inputFound, matched: inputFound ? 1 : 0,
     kind: node ? (node.isContentEditable ? 'contenteditable' : node.tagName.toLowerCase()) : '',
     position: text('.position-name, .chat-position-content .position-name').slice(0, 60),
     name: text('.name-text, .chat-person .name, .geek-chat-name').slice(0, 30),
@@ -345,7 +352,8 @@ def _click_script(selector: str, marker: str) -> str:
 
 
 def _submit_state_script(greeting: str = "", *, mode: str = "auto", before_count: int = 0) -> str:
-    return f"""(() => {{ /* rf:submit-state */
+    marker = "rf:chat-history" if mode == "chat_history" else "rf:submit-state"
+    return f"""(() => {{ /* {marker} */
 {_blocker_js()}
   const TEXT = {json.dumps(greeting.strip())};
   const MINE = {json.dumps(_SELECTORS["my_message"])};
@@ -353,47 +361,71 @@ def _submit_state_script(greeting: str = "", *, mode: str = "auto", before_count
   const MODE = {json.dumps(mode)};
   const BEFORE_COUNT = {json.dumps(before_count)};
 {_CHAT_INPUT_FINDER_JS}
+{chat_scope_js()}
   const onChat = /\\/web\\/geek\\/chat/.test(location.href);
-  const effectiveMode = ['chat_page', 'startchat_dialog'].includes(MODE)
-    ? MODE : (onChat ? 'chat_page' : 'startchat_dialog');
+  const effectiveMode = MODE === 'auto' ? (onChat ? 'chat_page' : 'startchat_dialog') : MODE;
   const norm = (raw) => raw.replace(/\\s+/g, ' ').trim();
   const target = norm(TEXT);
-  const probe = target.slice(0, 24);
-  const matchesGreeting = (raw) => !!target &&
-    (norm(raw).includes(target) || (probe.length >= 12 && norm(raw).includes(probe)));
-  const outgoing = [...document.querySelectorAll(MINE)];
-  const sentMessage = outgoing.some((node) => matchesGreeting(node.innerText || node.textContent || ''));
-  let inputRemaining = '';
+  const textOf = (el) => el.innerText || el.textContent || '';
+  const matchesGreeting = (raw) => !!target && norm(raw).includes(target);
+  const visible = (el) => !!el.getClientRects().length &&
+    getComputedStyle(el).visibility !== 'hidden';
+  const scope = onChat ? chatScope() : null;
+  const outgoing = [...(scope || document).querySelectorAll(MINE)]
+    .filter((node) => visible(node) && outsideChatList(node));
+  const dialogMode = effectiveMode === 'startchat_dialog';
+  const liveSend = effectiveMode === 'chat_page';
+  const eligible = liveSend ? outgoing.slice(BEFORE_COUNT) : outgoing;
+  const matchesBubble = (node) => {{
+    const body = node.querySelector('.message-text, .text-content, .message-content .text, .message-content') || node;
+    const raw = textOf(body);
+    if (!target || norm(raw) === target) return !!target;
+    const metadata = /^(已读|未读|已送达|发送失败|\\d{{1,2}}:\\d{{2}})$/;
+    return norm(raw.split('\\n').filter((line) => !metadata.test(line.trim())).join(' ')) === target;
+  }};
+  const matching = eligible.filter(matchesBubble);
+  const failSelector = ".status-fail, .icon-fail, .message-fail, [data-status='failed']";
+  const sendingSelector = ".status-sending, .icon-sending, [data-status='sending']";
+  const hasStatus = (node, selector) =>
+    node.matches(selector) || [...node.querySelectorAll(selector)].some(visible);
+  const failedBubble = matching.some((node) =>
+    hasStatus(node, failSelector) || norm(textOf(node)).replace(target, '').includes('发送失败'));
+  const sentMessage = (!liveSend || !!scope) &&
+    matching.some((node) => !hasStatus(node, sendingSelector));
+  const notices = [...document.querySelectorAll(
+    ".toast, .el-message, .ant-message, .message-tip, .error-tip, [role='alert'], [class*='toast']"
+  )].filter(visible).map((node) => norm(textOf(node)));
+  const sendError = notices.find((text) =>
+    /发送失败|频繁|上限|无法发送|发送.{0, 8}受限|请稍后再试/.test(text)) ||
+    (failedBubble ? '本人消息显示发送失败' : '');
+  const toastSuccess = notices.some((text) => /发送成功|沟通成功|消息已发送/.test(text));
+  const node = onChat ? findChatInput().node : null;
+  const inputRemaining = node
+    ? ((node.isContentEditable ? node.textContent : node.value) || '').trim() : '';
   let dialogClosed = false;
-  let dialogSent = false;
-  let toastSuccess = false;
-  if (effectiveMode === 'chat_page') {{
-    const node = findChatInput().node;
-    inputRemaining = node ? ((node.isContentEditable ? node.textContent : node.value) || '').trim() : '';
-  }} else {{
-    const visible = (el) => !!el.getClientRects().length &&
-      getComputedStyle(el).visibility !== 'hidden';
-    const startchatEl = document.querySelector('.startchat-dialog');
+  let dialogHasSentText = false;
+  if (dialogMode) {{
     const visibleDialog = [...document.querySelectorAll('.startchat-dialog, .dialog-container')]
       .find((el) => visible(el) &&
         (el.classList.contains('startchat-dialog') || !!el.querySelector('textarea, .send-message')));
     const preview = visibleDialog?.cloneNode(true);
     preview?.querySelectorAll('textarea, input, [contenteditable]').forEach((el) => el.remove());
-    const dialogHasSentText = !!preview && matchesGreeting(preview.textContent || '');
-    dialogClosed = !!(startchatEl && !startchatEl.getClientRects().length) ||
-      (!visibleDialog && !onChat && MODE === 'startchat_dialog');
-    dialogSent = dialogClosed || dialogHasSentText;
-    const successWords = ['发送成功', '沟通成功', '消息已发送'];
-    toastSuccess = [...document.querySelectorAll(
-      ".toast, .el-message, .ant-message, .message-tip, [role='alert'], [class*='toast']"
-    )].some((el) => visible(el) && successWords.some((word) => (el.innerText || '').includes(word)));
+    dialogHasSentText = !!preview && matchesGreeting(preview.textContent || '');
+    dialogClosed = MODE === 'startchat_dialog' && !visibleDialog;
   }}
+  // The editor can appear while the conversation is still loading its messages.
+  const historyReady = !!(scope && node && document.readyState === 'complete' &&
+    (outgoing.length || /正在与.{{1,80}}沟通/.test(norm(textOf(scope)))) &&
+    ![...scope.querySelectorAll(".loading, [aria-busy='true']")].some(visible));
   return JSON.stringify({{
     url: location.href, title: document.title || '',
     captcha: shown(CAPTCHA),
     login_required: shown(LOGIN),
-    sent_message: sentMessage || dialogSent,
-    success: sentMessage || toastSuccess || dialogSent,
+    sent_message: sentMessage,
+    success: !sendError && (sentMessage || (dialogMode && (dialogHasSentText || toastSuccess))),
+    send_error: sendError, on_chat: onChat, history_ready: historyReady,
+    conversation_title: scope ? norm(textOf(document.querySelector(CONVERSATION))) : '',
+    my_message_count: outgoing.length,
     matched: outgoing.length,
     mode: effectiveMode, dialog_closed: dialogClosed,
     input_remaining: inputRemaining, before_count: BEFORE_COUNT
