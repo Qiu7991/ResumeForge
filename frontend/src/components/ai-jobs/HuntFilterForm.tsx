@@ -136,9 +136,17 @@ interface Props {
  * （关键词要宽、经验中等、复选框最窄），固定标签列能让左边缘对齐成一条竖线。
  * Form.Item 的栅格适合整表单，不适合这种混合宽度的小工具条。
  */
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({
+  label,
+  children,
+  className = "hunt-field",
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="hunt-field">
+    <div className={className}>
       <span className="hunt-field-label">{label}</span>
       <div className="hunt-field-control">{children}</div>
     </div>
@@ -174,7 +182,7 @@ export default function HuntFilterForm({
 
   return (
     <div className="hunt-filters">
-      <Field label={t("aiJobs.hunt.keywordsLabel")}>
+      <Field label={t("aiJobs.hunt.keywordsLabel")} className="hunt-field hunt-field-keywords">
         <div className="hunt-keyword-control">
           <Tooltip title={t("aiJobs.hunt.keywordsHint")}>
             <Select<string[]>

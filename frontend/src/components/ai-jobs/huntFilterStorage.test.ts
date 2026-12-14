@@ -104,6 +104,11 @@ describe("normalizeSalary", () => {
 });
 
 describe("normalizeCity", () => {
+  it("keeps a cleared value and a saved nationwide code", () => {
+    expect(normalizeCity("", "Guangzhou")).toBe("");
+    expect(normalizeCity("100010000", "Guangzhou")).toBe("100010000");
+  });
+
   it("非空字符串去掉首尾空格", () => {
     expect(normalizeCity("  深圳 ", "广州")).toBe("深圳");
   });

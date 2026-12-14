@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Segmented, Space, Typography } from "antd";
+import { Segmented, Typography } from "antd";
 import { useId } from "react";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
@@ -30,9 +30,10 @@ export default function CollectResultHeader({
     imported: "collectResult.imported.hint",
   } as const;
   return (
-    <Space size={8} wrap>
+    <div className="collect-result-header">
       {!hideTitle && <Typography.Text strong>{t("collectResult.title")}</Typography.Text>}
       <Segmented<CollectResultView>
+        className="collect-result-view"
         size="small"
         name={`collect-result-view-${groupId}`}
         aria-label={t("aiJobs.hunt.resultTitle")}
@@ -48,7 +49,7 @@ export default function CollectResultHeader({
           { label: t("collectResult.view.imported"), value: "imported" },
         ]}
       />
-      <Typography.Text type="secondary">{t(hints[view])}</Typography.Text>
-    </Space>
+      <span className="collect-result-view-hint">{t(hints[view])}</span>
+    </div>
   );
 }

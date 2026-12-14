@@ -28,6 +28,21 @@ export interface JobHuntStatus {
   platforms: JobHuntPlatform[];
 }
 
+export interface JobHuntCity {
+  code: string;
+  name: string;
+  pinyin: string;
+  initials: string;
+  province: string;
+  hot: boolean;
+}
+
+export interface JobHuntCityCatalog {
+  cities: JobHuntCity[];
+  source: "memory" | "disk" | "remote" | "stale_cache" | "fallback";
+  fetched_at: number | null;
+}
+
 /** 采集到的一张岗位卡片（后端 `JobStub` 的投影）。 */
 export interface JobHuntStub {
   title: string;

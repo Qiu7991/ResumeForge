@@ -32,16 +32,16 @@ export default function CollectExperienceControls({
   const preferenceLabel = t("aiJobs.experience.preference");
   const filterLabel = t("aiJobs.experience.filter");
   return (
-    <Space wrap>
+    <>
       <Space size={6}>
-        <span>{preferenceLabel}</span>
+        <span className="collect-result-filter-label">{preferenceLabel}</span>
         <Select<PreferenceOption>
           aria-label={preferenceLabel}
           size="small"
           popupMatchSelectWidth={false}
           value={limit === null ? "unlimited" : limit}
           loading={pending}
-          disabled={disabled || pending || limit === undefined}
+          disabled={disabled || pending || limit === undefined || undefined}
           onChange={(value) => onSave(value === "unlimited" ? null : value)}
           options={[
             { value: 0, label: t("aiJobs.experience.entryOnly") },
@@ -59,22 +59,26 @@ export default function CollectExperienceControls({
         )}
       </Space>
       <Space size={6}>
-        <span>{filterLabel}</span>
+        <span className="collect-result-filter-label">{filterLabel}</span>
         <Select<ExperienceFilter>
           aria-label={filterLabel}
           size="small"
           popupMatchSelectWidth={false}
           value={filter}
-          disabled={disabled}
+          disabled={disabled || undefined}
           onChange={onFilter}
           options={[
             { value: "all", label: t("aiJobs.experience.all") },
-            { value: "fits", label: t("aiJobs.experience.fits"), disabled: limit === undefined },
+            {
+              value: "fits",
+              label: t("aiJobs.experience.fits"),
+              disabled: limit === undefined || undefined,
+            },
             { value: "two", label: t("aiJobs.experience.requiresTwo") },
             { value: "three-plus", label: t("aiJobs.experience.requiresThreePlus") },
           ]}
         />
       </Space>
-    </Space>
+    </>
   );
 }

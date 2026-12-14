@@ -69,6 +69,7 @@ export default function BackfillCandidateCompanyButton({
     <Tooltip title={t("collectResult.backfillCompany.tooltip")}>
       <span>
         <Button
+          size="small"
           loading={submitting}
           disabled={disabled || submitting || undefined}
           onClick={() => void runBackfill()}

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..services.job_hunt.cities import CityCatalogResult, city_catalog
 from ..services.job_hunt.cursor_store import clear_cursor, load_cursor, save_cursor
 from ..services.job_hunt.experience_preference import (
     read_max_acceptable_years,
@@ -72,6 +73,12 @@ def status() -> dict:
         "backend": "native",
         "platforms": [{"key": a.key, "name": a.name} for a in registry.all()],
     }
+
+
+@router.get("/cities")
+def list_cities(refresh: bool = False) -> CityCatalogResult:
+    """读取城市目录，可强制重新拉取。"""
+    return city_catalog.get(refresh=refresh)
 
 
 @router.post("/collect")

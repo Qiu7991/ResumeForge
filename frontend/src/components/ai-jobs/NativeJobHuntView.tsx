@@ -13,6 +13,7 @@ import { useLocale } from "../../i18n/i18nContext";
 import type { CollectSource } from "../../types";
 import type { JobHuntStatus } from "../../types/jobHunt";
 import BlocklistCard from "./BlocklistCard";
+import { findCatalogCity, NATIONWIDE_CITY_CODE, useCityCatalog } from "./cityCatalogCache";
 import CollectProgressPanel from "./CollectProgressPanel";
 import HuntFilterForm, { DEFAULT_FILTERS, DEFAULT_KEYWORDS } from "./HuntFilterForm";
 import HuntSourceRow from "./HuntSourceRow";
@@ -96,6 +97,9 @@ export default function NativeJobHuntView({ status }: Props) {
     t("aiJobs.native.defaultCity"),
     (raw) => normalizeCity(raw, t("aiJobs.native.defaultCity")),
   );
+  const cities = useCityCatalog();
+  const selectedCity = findCatalogCity(cities, city);
+  const nationwide = selectedCity?.code === NATIONWIDE_CITY_CODE;
   const [maxPages, setMaxPages] = usePersistentValue(
     HUNT_STORAGE_KEYS.maxPages,
     1,
@@ -185,7 +189,12 @@ export default function NativeJobHuntView({ status }: Props) {
       sort: newestFirst ? "newest" : "default",
       salary_min_k: salary.min,
       salary_max_k: salary.max,
-      city,
+      city:
+        siteKey === "boss"
+          ? (selectedCity?.code ?? city)
+          : nationwide
+            ? ""
+            : (selectedCity?.name ?? city),
       max_pages: maxPages,
       persist: true,
       auto_score: autoScore,
@@ -240,7 +249,7 @@ export default function NativeJobHuntView({ status }: Props) {
   const platform = status.platforms.find((item) => item.key === siteKey)?.name ?? siteKey;
   const summary = [
     platform,
-    city,
+    nationwide ? t("aiJobs.hunt.cityNationwide") : (selectedCity?.name ?? city),
     t("aiJobs.hunt.summaryKeywords", { count: keywords.length }),
     salary.min || salary.max
       ? t("aiJobs.hunt.summarySalary", {
@@ -323,49 +332,65 @@ export default function NativeJobHuntView({ status }: Props) {
         <div id="hunt-collection-filters" hidden={collapsed}>
           {!collapsed && (
             <>
-              <HuntFilterForm
-                keywords={keywords}
-                onKeywordsChange={changeKeywords}
-                keywordPool={keywordPool}
-                keywordHistory={
-                  <KeywordHistoryPopover
-                    keywords={keywords}
-                    recent={recentKeywordCollections}
-                    presets={keywordPresets}
-                    onApply={(words, append) =>
-                      changeKeywords(append ? [...keywords, ...words] : words)
-                    }
-                    onSavePreset={(name) =>
-                      setKeywordPresets(
-                        normalizeKeywordPresets([{ name, keywords }, ...keywordPresets]),
-                      )
-                    }
-                    onDeletePreset={(name) =>
-                      setKeywordPresets(keywordPresets.filter((preset) => preset.name !== name))
-                    }
-                    onDeleteRecent={(key) =>
-                      setRecentKeywordCollections(
-                        recentKeywordCollections.filter(
-                          (collection) => keywordCollectionKey(collection.keywords) !== key,
-                        ),
-                      )
-                    }
-                  />
-                }
-                filters={filters}
-                onFiltersChange={setFilters}
-                newestFirst={newestFirst}
-                onNewestFirstChange={setNewestFirst}
-                salaryMinK={salary.min}
-                salaryMaxK={salary.max}
-                onSalaryRangeChange={(min, max) => setSalary({ min, max })}
-                unapplied={task?.unapplied_filters ?? []}
-              />
+              <div className="hunt-section">
+                <HuntFilterForm
+                  keywords={keywords}
+                  onKeywordsChange={changeKeywords}
+                  keywordPool={keywordPool}
+                  keywordHistory={
+                    <KeywordHistoryPopover
+                      keywords={keywords}
+                      recent={recentKeywordCollections}
+                      presets={keywordPresets}
+                      onApply={(words, append) =>
+                        changeKeywords(append ? [...keywords, ...words] : words)
+                      }
+                      onSavePreset={(name) =>
+                        setKeywordPresets(
+                          normalizeKeywordPresets([{ name, keywords }, ...keywordPresets]),
+                        )
+                      }
+                      onDeletePreset={(name) =>
+                        setKeywordPresets(keywordPresets.filter((preset) => preset.name !== name))
+                      }
+                      onDeleteRecent={(key) =>
+                        setRecentKeywordCollections(
+                          recentKeywordCollections.filter(
+                            (collection) => keywordCollectionKey(collection.keywords) !== key,
+                          ),
+                        )
+                      }
+                    />
+                  }
+                  filters={filters}
+                  onFiltersChange={setFilters}
+                  newestFirst={newestFirst}
+                  onNewestFirstChange={setNewestFirst}
+                  salaryMinK={salary.min}
+                  salaryMaxK={salary.max}
+                  onSalaryRangeChange={(min, max) => setSalary({ min, max })}
+                  unapplied={task?.unapplied_filters ?? []}
+                />
+                <div>
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0 }}
+                    aria-expanded={blocklistOpen}
+                    onClick={() => setBlocklistOpen((open) => !open)}
+                  >
+                    {blocklistOpen ? "− " : "+ "}
+                    {t("aiJobs.hunt.blocklistToggle")}
+                  </Button>
+                  {blocklistOpen && <BlocklistCard />}
+                </div>
+              </div>
               <HuntSourceRow
                 status={status}
                 siteKey={siteKey}
                 onSiteKeyChange={setSiteKey}
                 city={city}
+                cities={cities}
                 onCityChange={setCity}
                 maxPages={maxPages}
                 onMaxPagesChange={setMaxPages}
@@ -374,17 +399,6 @@ export default function NativeJobHuntView({ status }: Props) {
                 keywords={keywords.length}
                 actions={actions}
               />
-              <Button
-                type="link"
-                size="small"
-                style={{ padding: 0 }}
-                aria-expanded={blocklistOpen}
-                onClick={() => setBlocklistOpen((open) => !open)}
-              >
-                {blocklistOpen ? "− " : "+ "}
-                {t("aiJobs.hunt.blocklistToggle")}
-              </Button>
-              {blocklistOpen && <BlocklistCard />}
             </>
           )}
         </div>

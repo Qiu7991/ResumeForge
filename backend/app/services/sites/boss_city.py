@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """BOSS 城市名称到搜索参数编码的动态解析。"""
+
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 from urllib.request import Request, urlopen
 
@@ -37,7 +39,17 @@ class CityResolutionError(ValueError):
     """城市清单不可用或输入无法映射到 BOSS 城市编码。"""
 
 
-def _default_fetcher(url: str, timeout: float) -> Any:
+@dataclass(frozen=True)
+class CityNode:
+    code: str
+    name: str
+    pinyin: str
+    initials: str
+    province: str
+    hot: bool
+
+
+def fetch_city_payload(url: str, timeout: float) -> Any:
     request = Request(url, headers={"User-Agent": "Mozilla/5.0 ResumeForge"})
     with urlopen(request, timeout=timeout) as response:
         raw = response.read(MAX_CITY_RESPONSE_BYTES + 1)
@@ -79,7 +91,7 @@ def _decode_payload(value: Any) -> dict[str, Any]:
     return value
 
 
-def _city_nodes(payload: dict[str, Any]) -> list[dict[str, Any]]:
+def _city_nodes(payload: dict[str, Any]) -> Iterator[tuple[dict[str, Any], str, bool]]:
     code = payload.get("code")
     if code not in (None, 0, "0"):
         message = _text(payload.get("message") or payload.get("msg"))
@@ -90,11 +102,10 @@ def _city_nodes(payload: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(data, dict):
         raise CityResolutionError("BOSS 城市接口缺少城市数据")
 
-    result: list[dict[str, Any]] = []
     for key in ("hotCityList", "hotCities"):
         values = data.get(key)
         if isinstance(values, list):
-            result.extend(item for item in values if isinstance(item, dict))
+            yield from ((item, "", True) for item in values if isinstance(item, dict))
     provinces = data.get("cityList")
     if not isinstance(provinces, list):
         provinces = data.get("cities")
@@ -106,28 +117,41 @@ def _city_nodes(payload: dict[str, Any]) -> list[dict[str, Any]]:
             if not isinstance(children, list):
                 children = province.get("children")
             if isinstance(children, list) and children:
-                result.extend(item for item in children if isinstance(item, dict))
+                name = _text(province.get("name") or province.get("provinceName"))
+                yield from ((item, name, False) for item in children if isinstance(item, dict))
             else:
-                result.append(province)
+                yield province, "", False
     location = data.get("locationCity")
     if isinstance(location, dict):
-        result.append(location)
-    return result
+        yield location, "", False
+
+
+def parse_city_nodes(payload: Any) -> Iterator[CityNode]:
+    """校验公共目录并遍历城市，保留热门标记与省份。"""
+    for node, province, hot in _city_nodes(_decode_payload(payload)):
+        code = _text(node.get("code") or node.get("value"))
+        name = _text(node.get("name") or node.get("cityName"))
+        if not (code.isdigit() and len(code) == 9 and name):
+            continue
+        yield CityNode(
+            code,
+            name,
+            _text(node.get("pinyin")),
+            _text(node.get("initials")),
+            province or _text(node.get("provinceName") or node.get("province")),
+            hot,
+        )
 
 
 def parse_city_aliases(payload: Any) -> dict[str, str]:
     """从公开城市接口中建立唯一别名到 BOSS 搜索编码的映射。"""
     candidates: dict[str, set[str]] = {}
-    for node in _city_nodes(_decode_payload(payload)):
-        code = _text(node.get("code") or node.get("value"))
-        name = _text(node.get("name") or node.get("cityName"))
-        if not (code.isdigit() and len(code) == 9 and name):
-            continue
-        aliases = {code, name, _short_name(name), _text(node.get("pinyin"))}
+    for node in parse_city_nodes(payload):
+        aliases = {node.code, node.name, _short_name(node.name), node.pinyin}
         for alias in aliases:
             key = _normalise_alias(alias)
             if key:
-                candidates.setdefault(key, set()).add(code)
+                candidates.setdefault(key, set()).add(node.code)
     return {alias: next(iter(codes)) for alias, codes in candidates.items() if len(codes) == 1}
 
 
@@ -141,7 +165,7 @@ class CityResolver:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         seed: Mapping[str, str] | None = None,
     ) -> None:
-        self._fetcher = fetcher or _default_fetcher
+        self._fetcher = fetcher or fetch_city_payload
         self._timeout = max(float(timeout), 0.1)
         initial = _BOOTSTRAP_CODES if seed is None else seed
         self._aliases: dict[str, str] = {}
@@ -185,7 +209,10 @@ class CityResolver:
 __all__ = [
     "CITY_ENDPOINT",
     "MAX_CITY_RESPONSE_BYTES",
+    "CityNode",
     "CityResolutionError",
     "CityResolver",
+    "fetch_city_payload",
     "parse_city_aliases",
+    "parse_city_nodes",
 ]

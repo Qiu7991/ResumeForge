@@ -155,6 +155,48 @@ describe("CollectResultPanel", () => {
     );
   });
 
+  it("puts search and sort together and groups selection separately from list shortcuts", async () => {
+    apiMocks.listCandidateJobs.mockResolvedValue([
+      candidate({ score_total: 88 }),
+      candidate({ id: 2, score_total: null }),
+    ]);
+    const { container } = renderPanel({
+      scoreThreshold: 70,
+      onScoreThresholdChange: vi.fn(),
+      onScoreStarted: vi.fn(),
+    });
+    const filters = container.querySelector<HTMLElement>(".collect-result-action-filters")!;
+    expect(within(filters).getByLabelText(t("collectResult.filter.keyword"))).toBeVisible();
+    expect(filters.firstElementChild).toHaveClass("collect-result-search");
+    expect(
+      within(filters).getByRole("radio", { name: t("collectResult.sort.latest") }),
+    ).toBeInTheDocument();
+    expect(
+      within(filters).getByRole("spinbutton", { name: t("aiJobs.hunt.threshold") }),
+    ).toBeVisible();
+
+    const batch = container.querySelector<HTMLElement>(".collect-result-batch-actions")!;
+    const selectedActions = within(batch.firstElementChild as HTMLElement);
+    const listActions = within(batch.lastElementChild as HTMLElement);
+    expect(
+      selectedActions.getByRole("button", { name: t("collectResult.action.clearSelection") }),
+    ).toBeDisabled();
+    const selectPriorities = await listActions.findByRole("button", {
+      name: t("collectResult.action.selectPriorities", { count: 1 }),
+    });
+    fireEvent.click(selectPriorities);
+    expect(
+      selectedActions.getByRole("button", {
+        name: t("collectResult.action.scoreSelected", { count: 1 }),
+      }),
+    ).toBeEnabled();
+    expect(
+      listActions.getByRole("button", {
+        name: t("collectResult.action.scoreUnscored", { count: 1 }),
+      }),
+    ).toBeEnabled();
+  });
+
   it("filters the same pending list by collection task and restores the all-pending view", async () => {
     apiMocks.listCandidateJobs.mockResolvedValue([
       candidate({ title: "Current match" }),

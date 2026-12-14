@@ -43,6 +43,10 @@ vi.mock("../../api/candidateJob", async (original) => ({
 }));
 
 vi.mock("../../api/jobFolders", () => ({ listJobFolders: mocks.listJobFolders }));
+vi.mock("../../api/jobHunt", async (original) => ({
+  ...(await original<typeof import("../../api/jobHunt")>()),
+  getJobHuntCities: async () => ({ cities: [], source: "fallback", fetched_at: null }),
+}));
 
 vi.mock("../../api/apply", async (original) => ({
   ...(await original<typeof import("../../api/apply")>()),
@@ -123,7 +127,10 @@ it("shows one candidate surface and persists the collapsed filters", async () =>
   const renderResult = render(page());
   expect(screen.queryByText(t("aiJobs.native.poolTitle"))).not.toBeInTheDocument();
   expect(screen.queryByText(t("aiJobs.native.replyNotAvailable"))).not.toBeInTheDocument();
-  expect(screen.getByLabelText(t("aiJobs.native.city"))).toBeVisible();
+  expect(screen.getByRole("combobox", { name: t("aiJobs.native.city") })).toBeVisible();
+  const blocklist = screen.getByRole("button", { name: `+ ${t("aiJobs.hunt.blocklistToggle")}` });
+  const start = screen.getByRole("button", { name: t("aiJobs.native.collect") });
+  expect(blocklist.compareDocumentPosition(start)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
   fireEvent.click(screen.getByRole("button", { name: t("aiJobs.hunt.collapseFilters") }));
   expect(screen.getByText(/Example Platform/)).toBeInTheDocument();

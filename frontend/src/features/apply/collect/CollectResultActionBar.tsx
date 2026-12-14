@@ -71,9 +71,6 @@ export default function CollectResultActionBar({
   const importLabel = count
     ? t("collectResult.import.labelWithCount", { count })
     : t("collectResult.import.label");
-  const scoreLabel = count
-    ? t("collectResult.action.scoreSelected", { count })
-    : t("collectResult.action.scoreUnscored", { count: unscored.length });
   const deleteLabel = t("collectResult.action.deleteSelected");
   const deleteButton = (
     <Button size="small" danger loading={deleting} disabled={busy || !count || undefined}>
@@ -83,103 +80,16 @@ export default function CollectResultActionBar({
 
   return (
     <div className="collect-result-action-bar">
-      <Space size={8} wrap>
-        {showFolderImport ? (
-          <CandidateFolderImport
-            busy={busy}
-            importing={importing}
-            hasSelection={count > 0}
-            folders={folders.data?.items}
-            label={importLabel}
-            icon={<UploadOutlined />}
-            onImport={onImport}
-          />
-        ) : (
-          <Button
-            size="small"
-            type="primary"
-            icon={<UploadOutlined />}
-            loading={importing}
-            disabled={busy || !count || undefined}
-            aria-label={importLabel}
-            onClick={() => onImport()}
-          >
-            {importLabel}
-          </Button>
-        )}
-        {onImportAndQueue && (
-          <Tooltip title={t("collectResult.queue.tooltip")}>
-            <Button
-              size="small"
-              icon={<SendOutlined />}
-              loading={importing}
-              disabled={busy || !count || undefined}
-              aria-label={t("collectResult.queue.aria", { count })}
-              onClick={onImportAndQueue}
-            >
-              {t("collectResult.queue.label")}
-            </Button>
-          </Tooltip>
-        )}
-        {count > UNDO_MAX_IDS ? (
-          <Popconfirm
-            title={t("collectResult.action.confirmDelete", { count })}
-            description={t("collectResult.action.deleteHint")}
-            okText={deleteLabel}
-            okButtonProps={{ danger: true }}
-            onConfirm={onBulkDelete}
-          >
-            {deleteButton}
-          </Popconfirm>
-        ) : (
-          <Button
-            size="small"
-            danger
-            loading={deleting}
-            disabled={busy || !count || undefined}
-            onClick={onBulkDelete}
-          >
-            {deleteLabel}
-          </Button>
-        )}
-        {onStartScore && (count > 0 || unscored.length > 0 || scoreRunning) && (
-          <Button
-            size="small"
-            loading={scoreRunning}
-            disabled={busy || scoreRunning || (!count && !unscored.length) || undefined}
-            onClick={() =>
-              onStartScore(
-                count ? selectedIds : unscored,
-                count > 0 && selectedIds.every((id) => !unscoredIds.has(id)),
-              )
-            }
-          >
-            {scoreLabel}
-          </Button>
-        )}
-        <Button
-          size="small"
-          aria-label={selectAllLabel}
-          disabled={busy || !selectAll.length || undefined}
-          onClick={() => onSelect(selectAll)}
-        >
-          {selectAllLabel}
-        </Button>
-        <Button
-          size="small"
-          aria-label={t("collectResult.action.clearSelection")}
-          disabled={busy || !count || undefined}
-          onClick={() => onSelect([])}
-        >
-          {t("collectResult.action.clearSelection")}
-        </Button>
-        <BackfillCandidateCompanyButton
-          candidates={candidates}
-          selectedIds={selectedIds}
-          disabled={busy || undefined}
-        />
-      </Space>
       <div className="collect-result-action-filters">
+        <Input.Search
+          className="collect-result-search"
+          size="small"
+          allowClear
+          value={keyword}
+          aria-label={t("collectResult.filter.keyword")}
+          placeholder={t("collectResult.filter.keyword")}
+          onChange={(event) => onKeywordChange(event.target.value)}
+        />
         {sort && (
           <Segmented
             size="small"
@@ -194,16 +104,8 @@ export default function CollectResultActionBar({
             ]}
           />
         )}
-        <Input.Search
-          size="small"
-          allowClear
-          value={keyword}
-          aria-label={t("collectResult.filter.keyword")}
-          placeholder={t("collectResult.filter.keyword")}
-          onChange={(event) => onKeywordChange(event.target.value)}
-        />
         {scoreThreshold !== undefined && onScoreThresholdChange && (
-          <label className="collect-result-score-filter">
+          <label className="collect-result-score-filter collect-result-filter-label">
             {t("aiJobs.hunt.threshold")}
             <InputNumber
               aria-label={t("aiJobs.hunt.threshold")}
@@ -219,6 +121,116 @@ export default function CollectResultActionBar({
           </label>
         )}
         {experienceControls}
+      </div>
+      <div className="collect-result-batch-actions">
+        <Space size={8} wrap>
+          {showFolderImport ? (
+            <CandidateFolderImport
+              busy={busy}
+              importing={importing}
+              hasSelection={count > 0}
+              folders={folders.data?.items}
+              label={importLabel}
+              icon={<UploadOutlined />}
+              onImport={onImport}
+            />
+          ) : (
+            <Button
+              size="small"
+              type="primary"
+              icon={<UploadOutlined />}
+              loading={importing}
+              disabled={busy || !count || undefined}
+              aria-label={importLabel}
+              onClick={() => onImport()}
+            >
+              {importLabel}
+            </Button>
+          )}
+          {onImportAndQueue && (
+            <Tooltip title={t("collectResult.queue.tooltip")}>
+              <Button
+                size="small"
+                icon={<SendOutlined />}
+                loading={importing}
+                disabled={busy || !count || undefined}
+                aria-label={t("collectResult.queue.aria", { count })}
+                onClick={onImportAndQueue}
+              >
+                {t("collectResult.queue.label")}
+              </Button>
+            </Tooltip>
+          )}
+          {count > UNDO_MAX_IDS ? (
+            <Popconfirm
+              title={t("collectResult.action.confirmDelete", { count })}
+              description={t("collectResult.action.deleteHint")}
+              okText={deleteLabel}
+              okButtonProps={{ danger: true }}
+              onConfirm={onBulkDelete}
+            >
+              {deleteButton}
+            </Popconfirm>
+          ) : (
+            <Button
+              size="small"
+              danger
+              loading={deleting}
+              disabled={busy || !count || undefined}
+              onClick={onBulkDelete}
+            >
+              {deleteLabel}
+            </Button>
+          )}
+          {onStartScore && count > 0 && (
+            <Button
+              size="small"
+              loading={scoreRunning}
+              disabled={busy || scoreRunning || undefined}
+              onClick={() =>
+                onStartScore(
+                  selectedIds,
+                  selectedIds.every((id) => !unscoredIds.has(id)),
+                )
+              }
+            >
+              {t("collectResult.action.scoreSelected", { count })}
+            </Button>
+          )}
+          <Button
+            size="small"
+            aria-label={t("collectResult.action.clearSelection")}
+            disabled={busy || !count || undefined}
+            onClick={() => onSelect([])}
+          >
+            {t("collectResult.action.clearSelection")}
+          </Button>
+        </Space>
+        <Space size={8} wrap>
+          <Button
+            size="small"
+            aria-label={selectAllLabel}
+            disabled={busy || !selectAll.length || undefined}
+            onClick={() => onSelect(selectAll)}
+          >
+            {selectAllLabel}
+          </Button>
+          {onStartScore && (unscored.length > 0 || (scoreRunning && !count)) && (
+            <Button
+              size="small"
+              loading={scoreRunning}
+              disabled={busy || scoreRunning || undefined}
+              onClick={() => onStartScore(unscored, false)}
+            >
+              {t("collectResult.action.scoreUnscored", { count: unscored.length })}
+            </Button>
+          )}
+          <BackfillCandidateCompanyButton
+            candidates={candidates}
+            selectedIds={selectedIds}
+            disabled={busy || undefined}
+          />
+        </Space>
       </div>
     </div>
   );

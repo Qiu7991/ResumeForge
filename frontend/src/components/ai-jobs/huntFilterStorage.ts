@@ -88,8 +88,9 @@ export function normalizeSalary(raw: unknown): { min: number; max: number } {
   return { min, max };
 }
 
-/** 城市：非空字符串，否则回退出厂默认（默认值本身来自 i18n，由调用方传进来）。 */
+/** 城市：空字符串表示主动清除，其他字符串依旧兼容旧城市名与编码。 */
 export function normalizeCity(raw: unknown, fallback: string): string {
+  if (raw === "") return "";
   if (typeof raw !== "string") return fallback;
   const city = raw.trim();
   return city || fallback;

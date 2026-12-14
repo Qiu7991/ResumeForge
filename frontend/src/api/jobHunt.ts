@@ -10,6 +10,7 @@ import type {
   CollectTaskSnapshot,
   ExperiencePreference,
   JobHuntBlocklist,
+  JobHuntCityCatalog,
   JobHuntCollectRequest,
   JobHuntCollectResult,
   JobHuntPersistLedger,
@@ -22,6 +23,10 @@ import { request } from "./client";
 /** 开关状态 + 已注册平台清单（设置页切换项的数据源）。 */
 export function getJobHuntStatus(signal?: AbortSignal): Promise<JobHuntStatus> {
   return request<JobHuntStatus>("/job-hunt/status", { signal });
+}
+
+export function getJobHuntCities(refresh = false): Promise<JobHuntCityCatalog> {
+  return request(`/job-hunt/cities${refresh ? "?refresh=true" : ""}`);
 }
 
 export function getExperiencePreference(signal?: AbortSignal): Promise<ExperiencePreference> {

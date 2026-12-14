@@ -16,10 +16,9 @@
 
 .hunt-field-label {
   flex: 0 0 88px;
-  color: var(--rf-text-secondary, rgba(0, 0, 0, 0.65));
+  color: var(--rf-text-secondary);
   font-size: 13px;
   line-height: 32px;
-  white-space: nowrap;
 }
 
 .hunt-field-control {
@@ -27,10 +26,14 @@
   min-width: 0;
 }
 
+.hunt-field-keywords,
+.hunt-keyword-control {
+  align-items: flex-start;
+}
+
 .hunt-keyword-control {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 8px;
 }
 
@@ -83,7 +86,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 32px;
-  max-width: 1100px;
 }
 
 @media (max-width: 767px) {
@@ -104,7 +106,7 @@
 }
 
 .hunt-section + .hunt-section {
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  border-block-start: 1px solid var(--rf-border);
 }
 
 .hunt-section-title {
@@ -121,7 +123,8 @@
 }
 
 .hunt-collapsed-summary,
-.collect-result-action-bar {
+.hunt-section.hunt-actions,
+.collect-result-batch-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -129,6 +132,12 @@
   gap: 8px 16px;
 }
 
+.hunt-section.hunt-actions {
+  flex-direction: row;
+  padding-block-end: 0;
+}
+
+.collect-result-header,
 .collect-result-action-filters {
   display: flex;
   flex-wrap: wrap;
@@ -137,15 +146,38 @@
   min-width: 0;
 }
 
-.collect-result-action-filters > :first-child {
-  width: min(240px, 100%);
+.collect-result-view {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.collect-result-view-hint,
+.collect-result-filter-label {
+  color: var(--rf-text-secondary);
+  font-size: 12px;
+}
+
+.collect-result-action-bar {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.collect-result-action-filters .collect-result-search {
+  inline-size: min(240px, 100%);
+}
+
+.collect-result-batch-actions {
+  padding: 8px;
+  border: 1px solid var(--rf-border);
+  border-radius: var(--rf-radius-control);
+  background: var(--rf-surface-alt);
 }
 
 .collect-result-score-filter {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--rf-text-secondary);
   white-space: nowrap;
 }
 
@@ -202,12 +234,12 @@
 }
 
 .hunt-salary-dash {
-  color: var(--rf-text-secondary, rgba(0, 0, 0, 0.45));
+  color: var(--rf-text-secondary);
   flex: 0 0 auto;
 }
 
 .hunt-salary-unit {
-  color: var(--rf-text-secondary, rgba(0, 0, 0, 0.45));
+  color: var(--rf-text-secondary);
   font-size: 12px;
   flex: 0 0 auto;
 }
