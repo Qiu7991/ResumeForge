@@ -8,7 +8,7 @@
  * 2. **评分任务**在后台跑，跑完（或进度推进）要重拉列表才能看到分数出现。
  *
  * 放在组件里各写一遍 `useEffect` 会漏掉"任务刚结束就重拉"这类衔接。收在一处，
- * 轮询只在任务真的在跑时才启动，空闲时一次请求都不发。
+ * 挂载时查询一次后台任务，之后只在任务还在跑时持续轮询。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -85,18 +85,36 @@ export function useCandidates(
     }
   }, [onScoreFinished, refresh, stopPolling]);
 
+  const scheduleScorePoll = useCallback(() => {
+    if (timer.current !== null) return false;
+    timer.current = window.setInterval(() => void pollScoreTask(), SCORE_POLL_MS);
+    return true;
+  }, [pollScoreTask]);
+
   /** 开始轮询评分任务（采集后自动评分，或用户手动点评分时调用）。 */
   const watchScoreTask = useCallback(() => {
-    if (timer.current !== null) return;
-    timer.current = window.setInterval(() => void pollScoreTask(), SCORE_POLL_MS);
-    void pollScoreTask();
-  }, [pollScoreTask]);
+    if (scheduleScorePoll()) void pollScoreTask();
+  }, [scheduleScorePoll, pollScoreTask]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  useEffect(() => stopPolling, [stopPolling]);
+  useEffect(() => {
+    let cancelled = false;
+    void getCandidateScoreTask()
+      .then((task) => {
+        if (cancelled || !task.running || !scheduleScorePoll()) return;
+        setState((prev) => ({ ...prev, scoreTask: task }));
+      })
+      .catch(() => {
+        // An unavailable status check does not block the job hunt.
+      });
+    return () => {
+      cancelled = true;
+      stopPolling();
+    };
+  }, [scheduleScorePoll, stopPolling]);
 
   return { ...state, refresh, watchScoreTask, stopPolling };
 }

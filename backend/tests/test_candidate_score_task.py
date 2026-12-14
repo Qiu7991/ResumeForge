@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """备选岗位批量评分任务：缺 JD 不中断整批、环境错误才收尾、单条失败继续。"""
+
 from __future__ import annotations
 
 from app.models.material import CANDIDATE_JOB_PENDING, CandidateJob
@@ -26,8 +27,16 @@ def _stub_scoring(monkeypatch, behaviours: dict[str, object]) -> list[str]:
     called: list[str] = []
 
     async def fake_score_texts(
-        db, *, title, company, city="", salary="", jd="", jd_experience=None,
-        resume_id=None, compact=False,
+        db,
+        *,
+        title,
+        company,
+        city="",
+        salary="",
+        jd="",
+        jd_experience=None,
+        resume_id=None,
+        compact=False,
     ):
         called.append(title)
         outcome = behaviours.get(title)
@@ -103,20 +112,35 @@ def test_environment_error_marks_failed_when_nothing_scored(db_session, monkeypa
     assert "还没有配置大模型" in (task.error or "")
 
 
-def test_single_failure_continues(db_session, monkeypatch):
-    """单条模型调用失败不该中断整批。"""
-    broken = _candidate(db_session, title="会失败的", jd="职责 A。")
-    fine = _candidate(db_session, title="正常的", jd="职责 B。")
+def test_each_model_failure_is_recorded_and_the_batch_continues(db_session, monkeypatch):
+    broken = _candidate(db_session, title="会超时的", jd="职责 A。")
+    tls_error = _candidate(db_session, title="TLS 报错的", jd="职责 B。")
+    fine = _candidate(db_session, title="正常的", jd="职责 C。")
 
     from app.services.job_hunt.scoring_service import ScoringFailed
 
-    called = _stub_scoring(monkeypatch, {"会失败的": ScoringFailed("网络超时")})
+    called = _stub_scoring(
+        monkeypatch,
+        {"会超时的": ScoringFailed("网络超时"), "TLS 报错的": ScoringFailed("TLS 连接失败")},
+    )
+    task_mod._write_task(
+        db_session,
+        task_mod.CandidateScoreTask(task_id="task-3", status="running", requested=3),
+    )
     runner = CandidateScoreRunner()
-    runner._run("task-3", [broken.id, fine.id], None)
+    runner._run("task-3", [broken.id, tls_error.id, fine.id], None)
 
-    assert sorted(called) == sorted(["会失败的", "正常的"])
+    assert sorted(called) == sorted(["会超时的", "TLS 报错的", "正常的"])
     db_session.expire_all()
-    broken_row = db_session.get(CandidateJob, broken.id)
-    assert broken_row.score_total is None
-    assert "网络超时" in broken_row.score_error
+    for candidate, error in ((broken, "网络超时"), (tls_error, "TLS 连接失败")):
+        failed_row = db_session.get(CandidateJob, candidate.id)
+        assert failed_row is not None
+        assert failed_row.score_total is None
+        assert error in failed_row.score_error
     assert db_session.get(CandidateJob, fine.id).score_total == 70
+    task = task_mod.get_candidate_score_task(db_session)
+    assert task is not None
+    assert task.status == "completed"
+    assert task.completed == 1
+    assert task.failed == len(task.errors) == 2
+    assert task.error in {"网络超时", "TLS 连接失败"}

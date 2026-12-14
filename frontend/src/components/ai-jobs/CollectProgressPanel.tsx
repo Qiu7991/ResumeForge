@@ -100,7 +100,7 @@ function buildCards(
   // ---- 1. 采集 ----
   const collectState: CardState = failed
     ? "failed"
-    : collecting || (!collectFinished && (task?.stage === "collected" || !task?.stage))
+    : collecting || (task && !collectFinished && (task.stage === "collected" || !task.stage))
       ? "running"
       : (task?.collected ?? 0) > 0
         ? "done"

@@ -121,7 +121,9 @@ class CandidateScoreRunner:
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, candidate_ids: list[int], *, resume_id: int | None = None) -> CandidateScoreTask:
+    def start(
+        self, candidate_ids: list[int], *, resume_id: int | None = None
+    ) -> CandidateScoreTask:
         with self._lock:
             if self.is_running():
                 raise CandidateScoreBusy("已有备选岗位评分任务在后台运行，请等它结束")
@@ -198,7 +200,12 @@ class CandidateScoreRunner:
         cancelled = False
 
         def score_in_thread(
-            candidate_id: int, title: str, jd_text: str, city: str, salary: str, company: str,
+            candidate_id: int,
+            title: str,
+            jd_text: str,
+            city: str,
+            salary: str,
+            company: str,
             jd_experience: JdExperience,
         ) -> tuple[int, SemanticScore | None, str, str]:
             """工作线程：只调模型，不碰数据库。返回 (id, score, model, 错误)。"""
@@ -253,7 +260,10 @@ class CandidateScoreRunner:
             with ThreadPoolExecutor(max_workers=_SCORE_CONCURRENCY) as pool:
                 futures = [pool.submit(score_in_thread, *item) for item in plan]
                 self._update(
-                    session, task_id, message=f"正在评分（{len(futures)} 条）…", requested=len(futures)
+                    session,
+                    task_id,
+                    message=f"正在评分（{len(futures)} 条）…",
+                    requested=len(futures),
                 )
                 for future in as_completed(futures):
                     if stop.is_set():
@@ -275,16 +285,9 @@ class CandidateScoreRunner:
                         row = session.get(CandidateJob, candidate_id)
                         title = row.title if row is not None else str(candidate_id)
                         errors.append(f"{title}: {detail}")
-                        if detail.startswith("jd_missing"):
-                            # 单条问题：跳过，其余候选照常。
-                            failed += 1
-                            if row is not None:
-                                self._mark_error(session, row, detail)
-                            session.commit()
-                        elif detail and not fatal_error:
-                            # 真正环境问题（没配模型/资料为空）：记下第一条就够，
-                            # 但仍让已提交的任务跑完——它们的结果都是有效的。
-                            fatal_error = detail
+                        if detail:
+                            if not fatal_error and not detail.startswith("jd_missing"):
+                                fatal_error = detail
                             failed += 1
                             if row is not None:
                                 self._mark_error(session, row, detail)
@@ -302,7 +305,9 @@ class CandidateScoreRunner:
             self._finish(
                 session,
                 task_id,
-                status="failed" if (fatal_error and completed == 0) else ("cancelled" if cancelled else "completed"),
+                status="failed"
+                if (fatal_error and completed == 0)
+                else ("cancelled" if cancelled else "completed"),
                 error=fatal_error,
                 message=(
                     f"评分完成：{completed} 条成功，{failed} 条失败"
@@ -331,7 +336,9 @@ class CandidateScoreRunner:
                     self._current_task_id = None
                     self._thread = None
 
-    def _score_one(self, session: Session, candidate: CandidateJob, *, resume_id: int | None) -> None:
+    def _score_one(
+        self, session: Session, candidate: CandidateJob, *, resume_id: int | None
+    ) -> None:
         """对一条候选评分并写回五列。缺 JD 时抛 ScoringUnavailable（不调模型）。"""
         if not candidate_has_jd(candidate):
             # 协议值前缀 ``jd_missing``：前端据此决定显示「缺 JD」还是「失败」。

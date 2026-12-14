@@ -167,14 +167,14 @@ it("refreshes when candidates arrive and again when an unscored collection finis
     screen.getByRole("radio", { name: t("collectResult.view.current", { count: 1 }) }),
   ).toBeChecked();
   expect(screen.getByText(t("aiJobs.progress.badge.done"))).toBeVisible();
-  expect(mocks.getCandidateScoreTask).not.toHaveBeenCalled();
+  expect(mocks.getCandidateScoreTask).toHaveBeenCalledOnce();
 });
 
 it("refreshes once when the observed scoring task is already finished", async () => {
   mocks.task = { ...snapshot, score_started: true };
   render(page());
   await waitFor(() => expect(mocks.listCandidateJobs).toHaveBeenCalledTimes(2));
-  expect(mocks.getCandidateScoreTask).toHaveBeenCalledOnce();
+  expect(mocks.getCandidateScoreTask).toHaveBeenCalledTimes(2);
 });
 
 it.each([null, 23])(
