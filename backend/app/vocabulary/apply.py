@@ -28,6 +28,7 @@ FAILURE_UNCONFIRMED = "unconfirmed"
 # 「职位已关闭 / 停止招聘」：站点页面还在，但没有沟通入口。这不是我们的故障、也不是
 # 选择器失效——按软跳过处理（不触发熔断），并写清原因让用户把它移出队列。
 FAILURE_JOB_CLOSED = "job_closed"
+FAILURE_REQUIREMENT_MISMATCH = "requirement_mismatch"
 FAILURE_UNKNOWN = "unknown"
 FAILURE_CATEGORIES = (
     FAILURE_SELECTOR_INVALID,
@@ -41,5 +42,6 @@ FAILURE_CATEGORIES = (
     FAILURE_PROFILE_INSUFFICIENT,
     FAILURE_UNCONFIRMED,
     FAILURE_JOB_CLOSED,
+    FAILURE_REQUIREMENT_MISMATCH,
     FAILURE_UNKNOWN,
 )

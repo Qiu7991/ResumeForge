@@ -45,6 +45,8 @@ const applyUi = {
   "applyUi.recordDetail.advice.upload_failed": "检查简历文件能否打开、格式是否支持，再重投。",
   "applyUi.recordDetail.advice.site_unsupported": "这个岗位来源不支持自动投递，请到原站手动投递。",
   "applyUi.recordDetail.advice.profile_insufficient": "先在简历中心补一份可用简历，再重投。",
+  "applyUi.recordDetail.advice.requirement_mismatch":
+    "到 BOSS 个人中心核对在线简历的工作经历或身份，也可跳过该岗位。",
   "applyUi.recordDetail.advice.unconfirmed": "到投递浏览器里核对是否已经投出；确认前不要重复重投。",
   "applyUi.recordDetail.advice.unknown": "先重试一次；仍失败就把这条诊断反馈给维护者。",
 

@@ -115,6 +115,7 @@ FailureCategory = Literal[
     "profile_insufficient",
     "unconfirmed",
     "job_closed",
+    "requirement_mismatch",
     "unknown",
 ]
 

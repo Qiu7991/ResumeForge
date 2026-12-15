@@ -12,6 +12,7 @@ export const FAILURE_CATEGORIES = [
   "profile_insufficient",
   "unconfirmed",
   "job_closed",
+  "requirement_mismatch",
   "unknown",
 ] as const;
 
@@ -31,6 +32,7 @@ export const FAILURE_CATEGORY_LABELS: Record<FailureCategory, string> = {
   profile_insufficient: "资料不足，需要先补充简历/网申资料",
   unconfirmed: "无法确认投递结果，请到浏览器核对",
   job_closed: "岗位已关闭", // i18n-ok: 与后端 FAILURE_CATEGORY_LABELS 逐字一致，镜像测试锁定
+  requirement_mismatch: "岗位门槛不匹配", // i18n-ok: 与后端 FAILURE_CATEGORY_LABELS 逐字一致，镜像测试锁定
   unknown: "未知失败",
 };
 

@@ -2,12 +2,14 @@
 import { App } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/apiError";
 import { t } from "../../../i18n";
 import type { ApplyQueueItem } from "../../../types";
 import { ClosedAlternativesSection } from "./ClosedAlternativesSection";
 import { QueueStatusCell } from "./QueueStatusCell";
 
 const api = vi.hoisted(() => ({
+  openBrowserUrl: vi.fn(),
   probeQueueAlternatives: vi.fn(),
   switchQueueTarget: vi.fn(),
 }));
@@ -92,8 +94,6 @@ describe("ClosedAlternativesSection", () => {
       name: t("applyQueue.alternatives.switch"),
     });
 
-    const company = screen.getByRole("link", { name: t("applyQueue.alternatives.openCompany") });
-    expect(company.getAttribute("href")).toBe(ALTERNATIVES.company_jobs_url);
     expect(screen.getByText(CANDIDATE.title)).toBeTruthy();
     expect(screen.getByText("20K · Example recruiter · Example City")).toBeTruthy();
     expect(api.switchQueueTarget).not.toHaveBeenCalled();
@@ -107,6 +107,51 @@ describe("ClosedAlternativesSection", () => {
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(SWITCHED));
     await screen.findByText(t("applyQueue.alternatives.switched"));
+  });
+
+  it.each([
+    [
+      "applyQueue.alternatives.openCompany",
+      "applyQueue.alternatives.openJob",
+      ALTERNATIVES.company_jobs_url,
+    ],
+    ["applyQueue.alternatives.openJob", "applyQueue.alternatives.openCompany", CANDIDATE.url],
+  ] as const)("opens %s in the dedicated browser", async (label, otherLabel, url) => {
+    api.openBrowserUrl.mockResolvedValue({});
+    renderSection({ ...ITEM, closed_alternatives: ALTERNATIVES });
+    const button = screen.getByRole("button", { name: t(label) });
+    const otherButton = screen.getByRole("button", { name: t(otherLabel) });
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+
+    fireEvent.click(button);
+
+    expect(button).toBeDisabled();
+    expect(button).toHaveClass("ant-btn-loading");
+    expect(otherButton).toBeDisabled();
+    expect(otherButton).not.toHaveClass("ant-btn-loading");
+    fireEvent.click(button);
+    fireEvent.click(otherButton);
+    expect(api.openBrowserUrl).toHaveBeenCalledExactlyOnceWith(url);
+
+    await screen.findByText(t("applyQueue.alternatives.opened"));
+    expect(button).toBeEnabled();
+    expect(otherButton).toBeEnabled();
+  });
+
+  it("shows the browser conflict detail and falls back to a localized message", async () => {
+    const detail = "A browser task is already running";
+    api.openBrowserUrl.mockRejectedValueOnce(new ApiError(detail, 409)).mockRejectedValueOnce(null);
+    renderSection({ ...ITEM, closed_alternatives: ALTERNATIVES });
+    const company = screen.getByRole("button", { name: t("applyQueue.alternatives.openCompany") });
+    const job = screen.getByRole("button", { name: t("applyQueue.alternatives.openJob") });
+
+    fireEvent.click(company);
+    await screen.findByText(detail, { exact: false });
+    expect(company).toBeEnabled();
+
+    fireEvent.click(job);
+    await screen.findByText(t("applyQueue.alternatives.openError"));
+    expect(job).toBeEnabled();
   });
 
   it("accepts a pasted link and shows the conflict detail without refreshing", async () => {

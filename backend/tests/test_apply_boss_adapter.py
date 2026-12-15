@@ -8,11 +8,15 @@
 detail/open_apply/fill_and_submit 与网络捕获在 test_apply_boss_adapter_submit.py。
 `boss()`/`ScriptedCdpClient`/常量留在本文件，供两个主题文件复用。）
 """
+
+import json
+
 import pytest
 from app.models.apply import (
     FAILURE_CAPTCHA_REQUIRED,
     FAILURE_LOGIN_REQUIRED,
     FAILURE_SELECTOR_INVALID,
+    FAILURE_UNCONFIRMED,
 )
 from app.services.browser.cdp_client import CdpClient
 from app.services.browser.page_ready import ReadyWait
@@ -29,7 +33,12 @@ from app.services.sites.boss import (
     selector_diagnostic,
 )
 
-FAKE_JOB = type("FakeJob", (), {"source_url": "https://www.zhipin.com/job_detail/abc.html"})()
+
+class FakeJob:
+    source_url = "https://www.zhipin.com/job_detail/abc.html"
+
+
+FAKE_JOB = FakeJob()
 
 # 等待参数：离线测试用极短超时/间隔，避免用例真的等满默认的十几秒。
 FAST_WAIT = ReadyWait(timeout=0.05, poll_interval=0.001)
@@ -112,9 +121,7 @@ def test_every_selector_is_a_non_empty_string():
 def test_build_search_url_maps_keyword_city_and_page():
     adapter = BossAdapter()
 
-    url = adapter.build_search_url(
-        CollectQuery(keywords=["后端开发"], city="杭州"), page=3
-    )
+    url = adapter.build_search_url(CollectQuery(keywords=["后端开发"], city="杭州"), page=3)
 
     assert "query=%E5%90%8E%E7%AB%AF%E5%BC%80%E5%8F%91" in url
     assert "city=101210100" in url
@@ -155,7 +162,9 @@ def test_salary_experience_education_are_locally_filtered_instead_of_unmapped():
 def test_job_type_maps_to_official_site_param(job_type, expected_param):
     """实习/社招映射到站点官方 jobType 参数（真实实测的编码）；校招不映射。"""
     adapter = BossAdapter()
-    url = adapter.build_search_url(CollectQuery(keywords=["后端"], city="北京", job_type=job_type), 1)
+    url = adapter.build_search_url(
+        CollectQuery(keywords=["后端"], city="北京", job_type=job_type), 1
+    )
     assert "query=%E5%90%8E%E7%AB%AF" in url
     if expected_param is None:
         assert "jobType" not in url
@@ -194,8 +203,13 @@ def test_an_adapter_without_the_capability_still_reports_conditions_as_unmapped(
 def test_parse_search_payload_builds_results():
     payload = {
         "items": [
-            {"title": "后端开发", "company": "示例科技", "salary": "20-30K", "location": "北京",
-             "url": "https://www.zhipin.com/job_detail/1.html"},
+            {
+                "title": "后端开发",
+                "company": "示例科技",
+                "salary": "20-30K",
+                "location": "北京",
+                "url": "https://www.zhipin.com/job_detail/1.html",
+            },
             "not a dict",
         ],
         "has_next": True,
@@ -213,13 +227,18 @@ def test_parse_search_payload_builds_results():
 
 def test_parse_search_payload_rejects_a_broken_payload():
     with pytest.raises(SiteFailure) as excinfo:
-        parse_search_payload("nope", page=1)
+        parse_search_payload(json.loads('"nope"'), page=1)
     assert excinfo.value.category == FAILURE_SELECTOR_INVALID
 
 
 def test_parse_job_detail_reads_the_expected_fields():
     detail = parse_job_detail(
-        {"job_title": "后端开发", "company": "示例科技", "description": "职责", "requirements": "要求"}
+        {
+            "job_title": "后端开发",
+            "company": "示例科技",
+            "description": "职责",
+            "requirements": "要求",
+        }
     )
 
     assert detail["job_title"] == "后端开发"
@@ -278,12 +297,12 @@ def test_classify_submit_state_maps_captcha_and_login():
     assert login.value.category == FAILURE_LOGIN_REQUIRED
 
 
-def test_classify_submit_state_without_a_marker_is_a_selector_failure_with_diagnostics():
+def test_classify_submit_state_without_a_marker_is_unconfirmed_with_diagnostics():
     with pytest.raises(SiteFailure) as excinfo:
         classify_submit_state({"url": "https://x/job", "title": "岗位详情", "matched": 0})
 
     failure = excinfo.value
-    assert failure.category == FAILURE_SELECTOR_INVALID
+    assert failure.category == FAILURE_UNCONFIRMED
     assert "https://x/job" in failure.detail
     assert "岗位详情" in failure.detail
     assert "匹配到的控件数：0" in failure.detail

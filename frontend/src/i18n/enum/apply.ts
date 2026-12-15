@@ -132,6 +132,7 @@ export const FAILURE_CATEGORY_LABEL_KEYS: Record<FailureCategory, MessageKey> = 
   profile_insufficient: "enumsApply.failure.profile_insufficient",
   unconfirmed: "enumsApply.failure.unconfirmed",
   job_closed: "enumsApply.failure.job_closed",
+  requirement_mismatch: "enumsApply.failure.requirement_mismatch",
   unknown: "enumsApply.failure.unknown",
 };
 
@@ -178,6 +179,7 @@ export const FAILURE_REASON_LABEL_KEYS: Record<string, MessageKey> = {
   profile_insufficient: "enumsApply.failureReason.profile_insufficient",
   unconfirmed: "enumsApply.failureReason.unconfirmed",
   job_closed: "enumsApply.failureReason.job_closed",
+  requirement_mismatch: "enumsApply.failureReason.requirement_mismatch",
   unknown: "enumsApply.failureReason.unknown",
 };
 

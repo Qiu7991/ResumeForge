@@ -172,6 +172,29 @@ describe("ApplyQueuePanel queue experience", () => {
     },
   );
 
+  it("shows the requirement mismatch reason without offering closed-job alternatives", async () => {
+    const detail = "BOSS blocked communication because the work history did not match";
+    const row: ApplyQueueItem = {
+      ...closed,
+      job_id: null,
+      last_failure_category: "requirement_mismatch",
+      last_failure_detail: detail,
+    };
+    renderPanel([row]);
+    expect(await screen.findByText(t("applyQueue.applyResult.skipped"))).toBeInTheDocument();
+    expect(screen.getByText(t("enumsApply.failure.requirement_mismatch"))).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: t("applyQueue.table.viewDetailAria", { title: row.job_title }),
+      }),
+    );
+    const drawer = within(await screen.findByRole("dialog"));
+    expect(drawer.getByText(detail)).toBeInTheDocument();
+    expect(
+      drawer.queryByRole("button", { name: t("applyQueue.alternatives.probe") }),
+    ).not.toBeInTheDocument();
+  });
+
   it("confirms before requeuing a sent row and refreshes the list", async () => {
     const requeued = { ...sent, status: "pending" } as const;
     vi.mocked(requeueQueueItem).mockResolvedValue(requeued);

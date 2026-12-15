@@ -71,6 +71,7 @@ def _chat_state(**overrides):
     state = {
         "on_chat": True,
         "input_found": True,
+        "history_ready": True,
         "found": True,
         "kind": "contenteditable",
         "position": "后端开发",

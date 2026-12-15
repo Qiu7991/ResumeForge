@@ -15,6 +15,7 @@ from ...models.apply import (
     FAILURE_JOB_CLOSED,
     FAILURE_NETWORK_TIMEOUT,
     FAILURE_PROFILE_INSUFFICIENT,
+    FAILURE_REQUIREMENT_MISMATCH,
     FAILURE_SITE_UNSUPPORTED,
     FAILURE_UNCONFIRMED,
     FAILURE_UNKNOWN,
@@ -186,9 +187,8 @@ def run_apply(
                 task.skipped += 1
                 session.commit()
             except SiteFailure as exc:
-                if exc.category == FAILURE_JOB_CLOSED:
-                    # 岗位已关闭：站点页面还在、只是没有沟通入口，不是故障也不是选择器失效。
-                    # 记成软跳过（不计失败、不触发熔断），但保留分类与子码供筛选/复盘。
+                if exc.category in (FAILURE_JOB_CLOSED, FAILURE_REQUIREMENT_MISMATCH):
+                    # 站点阻止沟通时软跳过，保留分类和子码供筛选，不计入熔断。
                     item.status = ITEM_STATUS_SKIPPED
                     item.failure_category = exc.category
                     codes = classify_failure(exc.category, str(exc), step=getattr(exc, "stage", ""))
@@ -200,9 +200,11 @@ def run_apply(
                     task.processed += 1
                     task.skipped += 1
                     apply_service.mark_queue_skipped(session, item.job_id)
-                    apply_service.mark_job_closed(session, item.job_id)
+                    if exc.category == FAILURE_JOB_CLOSED:
+                        apply_service.mark_job_closed(session, item.job_id)
                     session.commit()
-                    probe_closed_job_after_skip(session, item.job_id, wrapped, registry)
+                    if exc.category == FAILURE_JOB_CLOSED:
+                        probe_closed_job_after_skip(session, item.job_id, wrapped, registry)
                 else:
                     runner._mark_failed(
                         session,

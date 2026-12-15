@@ -84,6 +84,7 @@ const enumsApply = {
     "Profile incomplete — add the missing Resume or web-form details first",
   "enumsApply.failure.unconfirmed": "Could not confirm the result — check it in the browser",
   "enumsApply.failure.job_closed": "Job closed",
+  "enumsApply.failure.requirement_mismatch": "Job requirements mismatch",
   "enumsApply.failure.unknown": "Unknown failure",
 
   // #39: display names for the three failure codes (protocol values live in the backend).
@@ -101,6 +102,7 @@ const enumsApply = {
   "enumsApply.failureReason.profile_insufficient": "Profile incomplete",
   "enumsApply.failureReason.unconfirmed": "Result unconfirmed",
   "enumsApply.failureReason.job_closed": "Job closed",
+  "enumsApply.failureReason.requirement_mismatch": "Job requirements mismatch",
   "enumsApply.failureReason.unknown": "Unknown reason",
   "enumsApply.failureTarget.chat_input": "Chat input",
   "enumsApply.failureTarget.send_button": "Send button",

@@ -110,7 +110,7 @@ export function buildApplyRecordColumns({
           <Space orientation="vertical" size={0}>
             {/* Tag=子码中文（可读结论）；原码小字（可筛选、可给建议）；第三行=诊断摘要。 */}
             <Space size={4} wrap>
-              <Tag color="red">{primaryLabel}</Tag>
+              <Tag color={record.status === "skipped" ? "default" : "red"}>{primaryLabel}</Tag>
               {record.failure_reason ? (
                 <Typography.Text code style={{ fontSize: 12 }}>
                   {record.failure_reason}
@@ -153,15 +153,17 @@ export function buildApplyRecordColumns({
       width: 220,
       render: (_, record) => (
         <Space size={4}>
-          <Button
-            size="small"
-            icon={<RedoOutlined />}
-            loading={retryingId === record.id}
-            disabled={disabled || record.job_id == null}
-            onClick={() => onRetry(record)}
-          >
-            {t("applyRecords.action.retry")}
-          </Button>
+          {record.failure_category !== "requirement_mismatch" ? (
+            <Button
+              size="small"
+              icon={<RedoOutlined />}
+              loading={retryingId === record.id}
+              disabled={disabled || record.job_id == null}
+              onClick={() => onRetry(record)}
+            >
+              {t("applyRecords.action.retry")}
+            </Button>
+          ) : null}
           {/* #14C 跟进闭环：投出去之后的事在求职进度里，这里一键把它写进去。 */}
           <ApplyRecordTrackButton record={record} />
           {/* 「查看详情」与「删除」都收进「···」菜单：整行点击本来就能看详情，

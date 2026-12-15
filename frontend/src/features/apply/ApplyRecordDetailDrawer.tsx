@@ -62,6 +62,7 @@ const ADVICE_KEYS: Record<string, MessageKey> = {
   upload_failed: "applyUi.recordDetail.advice.upload_failed",
   site_unsupported: "applyUi.recordDetail.advice.site_unsupported",
   profile_insufficient: "applyUi.recordDetail.advice.profile_insufficient",
+  requirement_mismatch: "applyUi.recordDetail.advice.requirement_mismatch",
   unconfirmed: "applyUi.recordDetail.advice.unconfirmed",
   unknown: "applyUi.recordDetail.advice.unknown",
 };

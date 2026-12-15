@@ -305,7 +305,9 @@ def start_browser(
             # 不带入口时传 None，窗口停在 about:blank。
             url = (default_entry_url(db) or None) if open_entry else None
             status = manager.start(
-                url=url, bounds=dict(bounds) if bounds else None, dock=get_browser_dock_setting(db).model_dump()
+                url=url,
+                bounds=dict(bounds) if bounds else None,
+                dock=get_browser_dock_setting(db).model_dump(),
             )
         except BrowserError as exc:
             raise ApplyConflict(str(exc)) from exc
@@ -330,17 +332,15 @@ def open_browser_url(db: Session) -> BrowserStatusOut:
 
 
 def open_browser_at(db: Session, url: str) -> BrowserStatusOut:
-    """在**投递专用浏览器**里打开一个具体岗位页。
-
-    与 ``open_browser_url`` 的区别：那个只回到站点首页，这里尊重调用方给的岗位地址。
-    浏览器没启动时直接用它作为启动地址（不会先闪一个空白页/站点首页）；已经在跑时
-    复用当前标签页导航。登录态与投递台完全同源，所以「前往投递」不会再落到一个
-    未登录的日常浏览器里。
-    """
+    """在投递专用浏览器中打开指定页面，按需启动浏览器并沿用登录态。"""
     from ..browser.browser_inputs import validated_browser_url
+    from ..browser_gate import ensure_browser_free
 
     target = validated_browser_url(str(url or "").strip())
     with _browser_operation_lock:
+        blocker = ensure_browser_free()
+        if blocker:
+            raise ApplyConflict(blocker)
         manager = get_browser_manager(db)
         try:
             if manager.is_active():

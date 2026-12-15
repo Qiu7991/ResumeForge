@@ -5,6 +5,7 @@
 `boss()`/`ScriptedCdpClient`/`FAKE_JOB` 留在主文件；`NetworkCaptureClient` 只被
 本文件的网络捕获用例使用，随组迁入。
 """
+
 import json
 
 import pytest
@@ -139,19 +140,36 @@ def test_fill_and_submit_success_sends_the_greeting():
     client = ScriptedCdpClient(
         {
             "rf:entry-rect": {
-                "found": True, "matched": 1, "label": "立即沟通",
-                "x": 500, "y": 200, "width": 120, "height": 40,
-                "url": "u", "title": "t",
+                "found": True,
+                "matched": 1,
+                "label": "立即沟通",
+                "x": 500,
+                "y": 200,
+                "width": 120,
+                "height": 40,
+                "url": "u",
+                "title": "t",
             },
             "rf:chat-state": {
-                "on_chat": True, "input_found": True, "found": True,
-                "kind": "contenteditable", "url": "u", "title": "聊天",
+                "on_chat": True,
+                "input_found": True,
+                "found": True,
+                "history_ready": True,
+                "kind": "contenteditable",
+                "url": "u",
+                "title": "聊天",
             },
             "rf:fill-greeting": {"ok": True, "value": "您好，很感兴趣。"},
             "rf:send-rect": {
-                "found": True, "disabled": False, "label": "发送",
-                "x": 900, "y": 700, "width": 60, "height": 36,
-                "url": "u", "title": "聊天",
+                "found": True,
+                "disabled": False,
+                "label": "发送",
+                "x": 900,
+                "y": 700,
+                "width": 60,
+                "height": 36,
+                "url": "u",
+                "title": "聊天",
             },
             "rf:submit-state": {"success": True, "url": "u", "title": "聊天"},
         }
@@ -163,8 +181,7 @@ def test_fill_and_submit_success_sends_the_greeting():
     assert outcome.greeting_sent == "您好，很感兴趣。"
     assert any("rf:fill-greeting" in expression for expression in client.expressions)
     # 现版链路用可信鼠标事件点击，不再发合成 click 探针。
-    assert not any("rf:click-apply" in e or "rf:click-send" in e
-                   for e in client.expressions)
+    assert not any("rf:click-apply" in e or "rf:click-send" in e for e in client.expressions)
 
 
 def test_fill_and_submit_blocks_when_a_required_greeting_is_empty():
@@ -172,9 +189,15 @@ def test_fill_and_submit_blocks_when_a_required_greeting_is_empty():
     client = ScriptedCdpClient(
         {
             "rf:entry-rect": {
-                "found": True, "matched": 1, "label": "立即沟通",
-                "x": 500, "y": 200, "width": 120, "height": 40,
-                "url": "u", "title": "t",
+                "found": True,
+                "matched": 1,
+                "label": "立即沟通",
+                "x": 500,
+                "y": 200,
+                "width": 120,
+                "height": 40,
+                "url": "u",
+                "title": "t",
             },
         }
     )
@@ -190,19 +213,36 @@ def test_fill_and_submit_propagates_a_captcha_at_submit():
     client = ScriptedCdpClient(
         {
             "rf:entry-rect": {
-                "found": True, "matched": 1, "label": "立即沟通",
-                "x": 500, "y": 200, "width": 120, "height": 40,
-                "url": "u", "title": "t",
+                "found": True,
+                "matched": 1,
+                "label": "立即沟通",
+                "x": 500,
+                "y": 200,
+                "width": 120,
+                "height": 40,
+                "url": "u",
+                "title": "t",
             },
             "rf:chat-state": {
-                "on_chat": True, "input_found": True, "found": True,
-                "kind": "contenteditable", "url": "u", "title": "聊天",
+                "on_chat": True,
+                "input_found": True,
+                "found": True,
+                "history_ready": True,
+                "kind": "contenteditable",
+                "url": "u",
+                "title": "聊天",
             },
             "rf:fill-greeting": {"ok": True, "value": "您好"},
             "rf:send-rect": {
-                "found": True, "disabled": False, "label": "发送",
-                "x": 900, "y": 700, "width": 60, "height": 36,
-                "url": "u", "title": "聊天",
+                "found": True,
+                "disabled": False,
+                "label": "发送",
+                "x": 900,
+                "y": 700,
+                "width": 60,
+                "height": 36,
+                "url": "u",
+                "title": "聊天",
             },
             "rf:submit-state": {"captcha": True, "url": "u", "title": "t"},
         }
@@ -230,11 +270,19 @@ def test_same_target_page_accepts_normalised_urls_but_rejects_other_pages():
     target = "https://www.zhipin.com/web/geek/job?query=%E5%90%8E%E7%AB%AF&city=&page=2"
 
     # 路径被规范化（/job → /jobs）、参数顺序不同 —— 都还算"就是目标那一页"。
-    assert same_target_page("https://www.zhipin.com/web/geek/jobs?query=%E5%90%8E%E7%AB%AF&city=&page=2", target)
-    assert same_target_page("https://www.zhipin.com/web/geek/job?page=2&city=&query=%E5%90%8E%E7%AB%AF", target)
+    assert same_target_page(
+        "https://www.zhipin.com/web/geek/jobs?query=%E5%90%8E%E7%AB%AF&city=&page=2", target
+    )
+    assert same_target_page(
+        "https://www.zhipin.com/web/geek/job?page=2&city=&query=%E5%90%8E%E7%AB%AF", target
+    )
     # 停在上一页 / 关键词不同 / 还没到搜索页 —— 都不算。
-    assert not same_target_page("https://www.zhipin.com/web/geek/job?query=%E5%90%8E%E7%AB%AF&city=&page=1", target)
-    assert not same_target_page("https://www.zhipin.com/web/geek/job?query=JAVA&city=&page=2", target)
+    assert not same_target_page(
+        "https://www.zhipin.com/web/geek/job?query=%E5%90%8E%E7%AB%AF&city=&page=1", target
+    )
+    assert not same_target_page(
+        "https://www.zhipin.com/web/geek/job?query=JAVA&city=&page=2", target
+    )
     assert not same_target_page("https://www.zhipin.com/", target)
 
 

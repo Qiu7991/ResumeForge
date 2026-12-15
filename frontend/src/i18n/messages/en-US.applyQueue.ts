@@ -455,6 +455,10 @@ const applyQueue = {
   "applyQueue.alternatives.empty":
     "No similar open roles were found. Check the company’s listings or paste a new job link.",
   "applyQueue.alternatives.openJob": "View original job listing",
+  "applyQueue.alternatives.opened":
+    "Opened in the dedicated application browser. Switch to that window to view the page.",
+  "applyQueue.alternatives.openError":
+    "Could not open the page in the dedicated application browser. Try again.",
   "applyQueue.alternatives.switch": "Switch to this job",
   "applyQueue.alternatives.switchBody":
     "This keeps your résumé, images, and greeting. Your greeting will need confirmation again after you review the new job requirements.",

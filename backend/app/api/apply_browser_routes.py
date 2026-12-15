@@ -96,7 +96,8 @@ def browser_open(db: Session = Depends(get_db)):
 
 @router.post("/browser/open-url", response_model=BrowserStatusOut)
 def browser_open_url(payload: BrowserOpenUrlIn, db: Session = Depends(get_db)):
-    """在**投递专用浏览器**里打开具体岗位页（「前往投递」与投递台共用登录态）。"""
+    """在投递专用浏览器中打开指定页面，与投递台共用登录态。"""
+    _reject_during_background_keepalive()
     try:
         return apply_service.open_browser_at(db, payload.url)
     except apply_service.ApplyServiceError as exc:

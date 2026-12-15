@@ -7,11 +7,15 @@ browser_port/fake_runner fixture 与 _job helper 定义在主文件
 """
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
+import pytest
 from app.config import apply_browser_port
 from app.models.apply import ApplyTask, ApplyTaskItem
 from app.models.profile import utcnow
-from app.services.apply import apply_service
+from app.services import browser_gate
+from app.services.apply import _site_browser, apply_service, login_keepalive
+from app.services.browser.browser_manager import BrowserStatus
 from test_apply_queue_and_api import _job, browser_port, fake_runner
 
 __all__ = ["browser_port", "fake_runner"]
@@ -273,10 +277,14 @@ def test_browser_start_can_skip_the_site_entry(client, fake_runner, monkeypatch)
     assert manager.started_with is None
 
 
-def test_browser_open_url_uses_the_apply_browser_environment(client, monkeypatch):
-    """「前往投递」必须落到投递专用浏览器：没启动就以岗位地址启动，已启动就复用导航。"""
-    from app.services.apply import _site_browser
-    from app.services.browser.browser_manager import BrowserStatus
+COMPANY_JOBS_URL = "https://www.zhipin.com/gongsi/job/example-demo.html?source=queue"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://www.zhipin.com/job_detail/abc.html?securityId=1", COMPANY_JOBS_URL]
+)
+def test_browser_open_url_uses_the_apply_browser_environment(client, monkeypatch, url):
+    """岗位页和公司在招页都可以作为启动地址，也可以在已启动的浏览器内打开。"""
 
     class FakeManager:
         def __init__(self) -> None:
@@ -290,9 +298,7 @@ def test_browser_open_url_uses_the_apply_browser_environment(client, monkeypatch
         def start(self, url: str | None = None) -> BrowserStatus:
             self.started = url
             self.active = True
-            return BrowserStatus(
-                state="running", port=9333, profile_dir="", browser_path=""
-            )
+            return BrowserStatus(state="running", port=9333, profile_dir="", browser_path="")
 
         def open_url(self, url: str) -> None:
             if not self.active:
@@ -310,7 +316,6 @@ def test_browser_open_url_uses_the_apply_browser_environment(client, monkeypatch
     manager = FakeManager()
     monkeypatch.setattr(_site_browser, "get_browser_manager", lambda db: manager)
 
-    url = "https://www.zhipin.com/job_detail/abc.html?securityId=1"
     first = client.post("/api/apply/browser/open-url", json={"url": url})
     assert first.status_code == 200
     assert manager.started == url
@@ -319,3 +324,35 @@ def test_browser_open_url_uses_the_apply_browser_environment(client, monkeypatch
     second = client.post("/api/apply/browser/open-url", json={"url": url + "2"})
     assert second.status_code == 200
     assert manager.opened == url + "2"
+
+
+@pytest.mark.parametrize(
+    ("occupier", "detail"),
+    [
+        ("collect", "岗位采集正在运行，请等它结束或停止后再启动"),
+        ("apply", "投递任务正在运行，请等它结束或停止后再启动"),
+        ("webform", "网申填表正在进行，请等它结束后再启动"),
+        ("closed_probe", "正在探测同公司在招岗位，请稍候再试"),
+        ("keepalive", login_keepalive.BUSY_MESSAGE),
+    ],
+)
+def test_browser_open_url_is_blocked_while_busy(client, monkeypatch, occupier, detail):
+    manager = Mock(spec=_site_browser.BrowserManager)
+    manager.is_active.return_value = True
+    manager.status.return_value = _RecordingBrowser().status()
+    monkeypatch.setattr(_site_browser, "get_browser_manager", lambda _db: manager)
+    monkeypatch.setattr(login_keepalive, "keepalive_in_progress", lambda: occupier == "keepalive")
+
+    def browser_occupier(*, include_probe: bool = True) -> str:
+        assert include_probe
+        assert _site_browser._browser_operation_lock.locked()
+        return occupier
+
+    monkeypatch.setattr(browser_gate, "browser_occupier", browser_occupier)
+
+    response = client.post("/api/apply/browser/open-url", json={"url": COMPANY_JOBS_URL})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == detail
+    manager.open_url.assert_not_called()
+    manager.start.assert_not_called()

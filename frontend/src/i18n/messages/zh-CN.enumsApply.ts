@@ -80,6 +80,7 @@ const enumsApply = {
   "enumsApply.failure.profile_insufficient": "资料不足，需要先补充简历/网申资料",
   "enumsApply.failure.unconfirmed": "无法确认投递结果，请到浏览器核对",
   "enumsApply.failure.job_closed": "岗位已关闭",
+  "enumsApply.failure.requirement_mismatch": "岗位门槛不匹配",
   "enumsApply.failure.unknown": "未知失败",
 
   // #39：失败三段码的展示名（协议值见 services/apply/failure_taxonomy.py）。
@@ -97,6 +98,7 @@ const enumsApply = {
   "enumsApply.failureReason.profile_insufficient": "资料不足",
   "enumsApply.failureReason.unconfirmed": "无法确认结果",
   "enumsApply.failureReason.job_closed": "岗位已关闭",
+  "enumsApply.failureReason.requirement_mismatch": "岗位门槛不匹配",
   "enumsApply.failureReason.unknown": "未知原因",
   "enumsApply.failureTarget.chat_input": "聊天输入框",
   "enumsApply.failureTarget.send_button": "发送按钮",

@@ -7,17 +7,179 @@
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from app.services.sites.base import SiteFailure
 from app.services.sites.boss import BossAdapter
 from app.services.sites.boss_apply import (
+    _chat_state_script,
+    _entry_rect_script,
     _fill_greeting_script,
     _greeting_state_script,
     _submit_state_script,
     classify_submit_state,
 )
-from test_boss_apply import CHAT_URL, GREETING, JOB_URL, READY_WAIT, MarkerClient, _entry_rect
+from app.services.sites.boss_apply_confirmation import matches_target_conversation
+from test_boss_apply import (
+    CHAT_URL,
+    GREETING,
+    JOB_URL,
+    READY_WAIT,
+    MarkerClient,
+    _chat_state,
+    _entry_rect,
+)
+
+_JSDOM = Path(__file__).resolve().parents[2] / "frontend" / "node_modules" / "jsdom"
+_MISMATCH_BODY = "您的工作经历与该岗位要求不匹配，得到回复的概率较低，建议您选择其他职位沟通。"
+
+
+def _probe_dom(html: str, url: str, script: str, *, setup_js: str = "") -> dict:
+    node = shutil.which("node")
+    if node is None or not _JSDOM.is_dir():
+        pytest.skip("Node.js and frontend jsdom are required to run the BOSS chat script")
+    setup = f"""
+const {{ JSDOM }} = require({json.dumps(str(_JSDOM))});
+const {{ window }} = new JSDOM({json.dumps("<title>岗位详情</title>" + html)}, {{
+  url: {json.dumps(url)},
+}});
+const {{ document, location, getComputedStyle, HTMLElement }} = window;
+Object.defineProperty(document, 'readyState', {{ value: 'complete' }});
+HTMLElement.prototype.getClientRects = function () {{
+  return this.closest('[hidden]') ? [] : [{{}}];
+}};
+HTMLElement.prototype.scrollIntoView = function () {{}};
+HTMLElement.prototype.getBoundingClientRect = function () {{
+  const size = this.closest('[hidden]') ? 0 : 100;
+  return {{ width: size, height: size }};
+}};
+Object.defineProperty(HTMLElement.prototype, 'innerText', {{
+  get() {{ return this.textContent; }},
+}});
+"""
+    result = subprocess.run(
+        [node, "-"],
+        input=f"{setup}\n{setup_js}\nconsole.log({script});",
+        encoding="utf-8",
+        capture_output=True,
+        check=True,
+        timeout=20,
+    )
+    return json.loads(result.stdout)
+
+
+def _probe_chat_state(html: str, url: str = JOB_URL) -> dict:
+    return _probe_dom(html, url, _chat_state_script())
+
+
+def test_entry_rect_captures_target_anchors_from_job_detail():
+    state = _probe_dom(
+        '<section class="job-banner"><h1>AI产品运维</h1><button>立即沟通</button></section>'
+        '<aside class="sider-company"><div class="company-info">'
+        '<a><img src="/logo.png"></a><a>蕉下</a></div></aside>'
+        '<div class="job-boss-info"><span class="name">张女士\n刚刚活跃</span></div>',
+        JOB_URL + "?source=queue",
+        _entry_rect_script(),
+    )
+    assert state["found"]
+    assert state["detail_company"] == "蕉下"
+    assert state["detail_job_title"] == "AI产品运维"
+    assert state["detail_recruiter"] == "张女士"
+    assert state["detail_job_id"] == "new"
+
+
+@pytest.mark.parametrize("loading", [False, True])
+def test_chat_state_reports_header_and_empty_history_readiness(loading):
+    busy = '<div class="loading"></div>' if loading else ""
+    state = _probe_chat_state(
+        '<section><header class="chat-conversation">张女士 蕉下 AI产品运维'
+        '<a href="/job_detail/new.html">查看职位</a></header>'
+        f'<p>正在与张女士沟通</p>{busy}<textarea class="chat-input"></textarea></section>',
+        CHAT_URL,
+    )
+    assert state["history_ready"] is (not loading)
+    assert state["conversation_job_href"].endswith("/job_detail/new.html")
+    assert state["conversation_job_id"] == "new"
+    assert "蕉下 AI产品运维" in state["conversation_title"]
+
+
+@pytest.mark.parametrize("history_probe", [False, True])
+@pytest.mark.parametrize("friend_field", ["selectedFriend", "currentFriend"])
+def test_chat_probes_match_job_id_from_vue_without_a_link(history_probe, friend_field):
+    state = _probe_dom(
+        '<section><header class="chat-conversation">蕉下<button>查看职位</button></header></section>',
+        CHAT_URL,
+        _submit_state_script(mode="chat_history") if history_probe else _chat_state_script(),
+        setup_js=(
+            f"const parent = {json.dumps({friend_field: {'encryptJobId': 'new_~-'}})};"
+            "document.querySelector('.chat-conversation').__vue__ = "
+            "{$parent: {$parent: {$parent: parent}}};"
+        ),
+    )
+    assert state["conversation_job_href"] == ""
+    assert state["conversation_job_id"] == "new_~-"
+    data = {"target_company": "深圳减字科技有限公司", "target_job_title": "AI产品运维"}
+    assert matches_target_conversation(state, data, {"detail_job_id": "new_~-"})
+    assert not matches_target_conversation(state, data, {"detail_job_id": "other"})
+
+
+@pytest.mark.parametrize(
+    ("modal_class", "heading", "body", "late"),
+    [
+        ("boss-popup__wrapper", "工作经历不匹配", _MISMATCH_BODY, False),
+        ("boss-layer__wrapper", "学历不匹配", "", True),
+    ],
+)
+def test_requirement_mismatch_stops_on_the_first_blocked_probe(modal_class, heading, body, late):
+    state = _probe_chat_state(
+        '<div class="modal-mask"></div><div role="dialog">站内通知</div>'
+        f'<div class="{modal_class}"><h2>{heading}</h2><p>{body}</p><button>个人中心</button></div>'
+    )
+    states = [{}, state] if late else [state]
+    client = MarkerClient(
+        {
+            "rf:entry-rect": _entry_rect(label="立即沟通"),
+            "rf:chat-state": [*states, _chat_state()],
+        },
+        targets_after_click=[{"id": "other-chat", "type": "page", "url": CHAT_URL}],
+    )
+
+    with pytest.raises(SiteFailure) as raised:
+        BossAdapter(ready_wait=READY_WAIT).fill_and_submit(client, {}, GREETING)
+
+    assert raised.value.category == "requirement_mismatch"
+    assert raised.value.url == JOB_URL
+    assert raised.value.title == "岗位详情"
+    assert heading in raised.value.detail
+    assert body in raised.value.detail
+    assert "个人中心核对在线简历" in raised.value.detail
+    assert sum("rf:chat-state" in script for script in client.expressions) == len(states)
+    assert client.pressed_points() == [(500.0, 200.0)]
+    assert client.switch_calls == []
+
+
+@pytest.mark.parametrize(
+    ("html", "url", "has_input"),
+    [
+        ('<div class="dialog-container">学历不匹配<textarea></textarea></div>', JOB_URL, True),
+        ('<div class="message-dialog">工作经历不匹配</div>', CHAT_URL, False),
+        ('<div role="dialog" hidden>学历不匹配</div>', JOB_URL, False),
+        ('<div role="dialog" style="visibility:hidden">年龄不匹配</div>', JOB_URL, False),
+    ],
+)
+def test_requirement_text_outside_a_visible_blocking_dialog_does_not_stop_waiting(
+    html, url, has_input
+):
+    state = _probe_chat_state(html, url)
+    assert state["input_found"] is has_input
+    ready = _chat_state()
+    client = MarkerClient({"rf:chat-state": [state, ready]})
+
+    result = BossAdapter(ready_wait=READY_WAIT)._wait_chat_ready(client)
+
+    assert result == (state if has_input else ready)
+
 
 # ===== startchat 对话框形态（2026-09-20 真实发现：新会话不跳聊天页，详情页弹出打招呼对话框；
 # 发送按钮是 div.send-message，不是 button）=====
@@ -41,7 +203,7 @@ def _startchat_dialog_state(**overrides):
 
 def test_fill_and_submit_supports_startchat_dialog_form():
     """新会话对话框形态：输入框在 .dialog-container 里、发送按钮是 .send-message、
-    此用例通过可见的发送确认预览确认成功。"""
+    此用例通过本人消息的送达证明确认成功。"""
 
     class DialogClient(MarkerClient):
         """对话流程全部发生在岗位详情页上（无导航）。"""
@@ -58,9 +220,6 @@ def test_fill_and_submit_supports_startchat_dialog_form():
                         "url": JOB_URL,
                         "title": "岗位详情",
                     },
-                    # 点击发送后：对话框切到「已发送」预览态、草稿清空——真实页面里
-                    # 这段判定由 _submit_state_script 的 JS 完成（对话框可见且含
-                    # 「已发送」+ 草稿不再等于全文），这里直接给 JS 的**输出**。
                     "rf:submit-state": [
                         {
                             "url": JOB_URL,
@@ -99,68 +258,79 @@ def test_fill_and_submit_supports_startchat_dialog_form():
     assert outcome.greeting_sent == GREETING
 
 
+def _bubble(body: str, status: str = "") -> str:
+    return (
+        '<li data-mid="1" class="message-item item-myself"><div class="message-content">'
+        f'<div class="text">{status}<p><span class="text-content">{body}</span></p></div></div></li>'
+    )
+
+
 @pytest.mark.parametrize(
-    ("mode", "url", "bodies", "failed", "notice", "expected"),
+    ("status", "vue_status", "sent", "failed"),
     [
-        ("chat_page", CHAT_URL, [GREETING], False, "", False),
-        ("chat_page", CHAT_URL, [GREETING, "Other text"], False, "", False),
-        ("chat_page", CHAT_URL, ["Old text", GREETING + " or another job"], False, "", False),
-        ("chat_page", CHAT_URL, ["Old text", GREETING], False, "", True),
-        ("chat_page", CHAT_URL, ["Old text", GREETING + "\n已读"], False, "", True),
-        ("chat_page", CHAT_URL, ["Old text", GREETING], True, "", False),
-        ("chat_page", CHAT_URL, ["Old text", GREETING], False, "发送失败", False),
-        ("auto", JOB_URL, [], False, "", False),
-        ("startchat_dialog", JOB_URL, [], False, "", False),
-        ("startchat_dialog", JOB_URL, [], False, "发送成功", True),
-        ("startchat_dialog", JOB_URL, [GREETING], False, "操作频繁，请稍后再试", False),
+        ('<i class="message-status status-loading"></i>', None, False, False),
+        ('<i class="message-status status-error"></i>', None, False, True),
+        ("", None, False, False),
+        ('<i class="message-status status-delivery">送达</i>', None, True, False),
+        ('<i class="message-status status-read">已读</i>', None, True, False),
+        ('<i class="message-status">未读</i>', None, True, False),
+        ("", 1, True, False),
+        ("", 2, True, False),
+        ('<i class="message-status status-delivery">送达</i>', 0, False, False),
+        ('<i class="message-status status-delivery">送达</i>', 4, False, True),
     ],
 )
-def test_submit_state_requires_positive_evidence_without_errors(
-    mode, url, bodies, failed, notice, expected
-):
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("Node.js is required to execute the submit-state script")
-    script = _submit_state_script(GREETING, mode=mode, before_count=1)
-    mine = next(line for line in script.splitlines() if "const MINE =" in line).split("=", 1)[1]
-    setup = f"""
-      const mine = {mine}
-      const location = {{ href: {json.dumps(url)} }};
-      const dialog = {{ getClientRects: () => [] }};
-      const getComputedStyle = () => ({{visibility: 'visible'}});
-      const box = (innerText, failed = false) => ({{
-        innerText, getClientRects: () => [{{}}], closest: () => null,
-        matches: (selector) => failed && selector.includes('.status-fail'),
-        querySelector: () => null,
-        querySelectorAll: () => []
-      }});
-      const bodies = {json.dumps(bodies)};
-      const bubbles = bodies.map((body, i) =>
-        box(body, i === bodies.length - 1 && {json.dumps(failed)}));
-      const notice = {json.dumps(notice)};
-      const conversation = {{ innerText: '', querySelectorAll: (sel) => sel === mine ? bubbles : [] }};
-      const document = {{
-        body: {{ innerText: '沟通成功' }},
-        querySelector: (selector) => selector === '.chat-conversation' ? conversation :
-          (selector.includes('.dialog-container') ? dialog : null),
-        querySelectorAll: (selector) => selector === mine ? bubbles :
-          (selector === '.startchat-dialog, .dialog-container' ? [dialog] :
-          (selector.includes('.toast,') && notice ? [box(notice)] : []))
-      }};
-    """
-    result = subprocess.run(
-        [node, "-"],
-        input=f"{setup}\nconsole.log({script});",
-        encoding="utf-8",
-        capture_output=True,
-        check=True,
-        timeout=10,
+def test_real_boss_message_status_controls_delivery(status, vue_status, sent, failed):
+    html = (
+        '<section><header class="chat-conversation">张女士 蕉下 AI产品运维'
+        '<a href="/job_detail/new.html?source=chat">查看职位</a></header>'
+        f"<ul>{_bubble('历史消息')}{_bubble(GREETING, status)}</ul><textarea></textarea></section>"
     )
-    state = json.loads(result.stdout)
-    assert state["success"] is expected
+    setup = (
+        "document.querySelector('li:last-child').__vue__ = "
+        f"{{message: {{status: {json.dumps(vue_status)}}}}};"
+    )
+    state = _probe_dom(
+        html,
+        CHAT_URL,
+        _submit_state_script(GREETING, mode="chat_page", before_count=1),
+        setup_js=setup,
+    )
+    assert state["sent_message"] is sent
+    assert state["success"] is sent
+    assert state["send_error"] == ("本人消息显示发送失败" if failed else "")
     assert state["before_count"] == 1
-    if mode == "startchat_dialog":
-        assert state["dialog_closed"] is True
+    assert state["conversation_job_href"].endswith("/job_detail/new.html?source=chat")
+
+
+@pytest.mark.parametrize(
+    ("body", "before_count", "notice"),
+    [(GREETING, 1, ""), (GREETING + "或其他岗位", 0, ""), (GREETING, 0, "发送失败")],
+)
+def test_chat_rejects_existing_or_different_messages_and_send_errors(body, before_count, notice):
+    bubble = _bubble(body, '<i class="message-status">送达</i>')
+    state = _probe_dom(
+        f'<section><header class="chat-conversation">岗位</header><ul>{bubble}</ul></section>'
+        f'<div class="toast">{notice}</div>',
+        CHAT_URL,
+        _submit_state_script(GREETING, mode="chat_page", before_count=before_count),
+    )
+    assert state["success"] is False
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_dialog_toast_and_residual_body_do_not_confirm_delivery(closed):
+    dialog = (
+        "" if closed else f'<div class="startchat-dialog">{GREETING}<textarea></textarea></div>'
+    )
+    state = _probe_dom(
+        f'{dialog}<div class="toast">沟通成功</div>',
+        JOB_URL,
+        _submit_state_script(GREETING, mode="startchat_dialog"),
+    )
+    assert state["sent_message"] is False
+    assert state["success"] is False
+    assert state["dialog_closed"] is closed
 
 
 def test_dialog_draft_still_present_is_not_success():

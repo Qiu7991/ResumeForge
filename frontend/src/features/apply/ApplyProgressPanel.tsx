@@ -142,11 +142,15 @@ export default function ApplyProgressPanel({
       title: t("applyProgress.column.failureKind"),
       dataIndex: "failure_category",
       width: 180,
-      render: (value: string) => {
+      render: (value: string, item) => {
         if (!value) return "-";
         // 已知分类走语言包；后端新增、尚未登记的分类回退原码（旧行为）。
         const key = failureCategoryKey(value);
-        return <Tag color="red">{key ? t(key) : failureLabel(value)}</Tag>;
+        return (
+          <Tag color={item.status === "skipped" ? "default" : "red"}>
+            {key ? t(key) : failureLabel(value)}
+          </Tag>
+        );
       },
     },
     { title: t("applyProgress.column.attempt"), dataIndex: "attempt", width: 64 },

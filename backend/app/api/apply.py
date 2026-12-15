@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models.apply import (
+    FAILURE_REQUIREMENT_MISMATCH,
     TASK_KIND_APPLY,
     TASK_KIND_COLLECT,
     ApplyTask,
@@ -345,6 +346,10 @@ def retry_record(item_id: int, db: Session = Depends(get_db)):
     item = trash.get_live(db, ApplyTaskItem, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="投递记录不存在或已被删除")
+    if item.failure_category == FAILURE_REQUIREMENT_MISMATCH:
+        raise HTTPException(
+            status_code=409, detail="岗位门槛不匹配，请先到 BOSS 个人中心核对在线简历"
+        )
     if item.job_id is None:
         raise HTTPException(status_code=409, detail="该记录对应的岗位已被删除，无法重投")
     payload = ApplyTaskCreate(job_ids=[item.job_id], use_queue=False)

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { App, Button, Card, Input, Popconfirm, Space, Typography } from "antd";
 import { useState } from "react";
-import { probeQueueAlternatives, switchQueueTarget } from "../../../api/apply";
+import { openBrowserUrl, probeQueueAlternatives, switchQueueTarget } from "../../../api/apply";
+import { formatErrorGuidance } from "../../../api/errorGuidance";
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
 import type { ApplyQueueItem, QueueSwitchTargetRequest } from "../../../types";
@@ -16,7 +17,7 @@ export function ClosedAlternativesSection({
   useLocale();
   const { message } = App.useApp();
   const [manualUrl, setManualUrl] = useState("");
-  const [busyAction, setBusyAction] = useState<"probe" | "switch" | null>(null);
+  const [busyAction, setBusyAction] = useState<"probe" | "switch" | { url: string } | null>(null);
   const alternatives = item.closed_alternatives;
   const busy = busyAction !== null;
   const manualTarget = manualUrl.trim();
@@ -51,6 +52,35 @@ export function ClosedAlternativesSection({
     }
   }
 
+  async function openUrl(url: string) {
+    if (busy) return;
+    setBusyAction({ url });
+    try {
+      await openBrowserUrl(url);
+      message.success(t("applyQueue.alternatives.opened"));
+    } catch (error) {
+      const fallback = t("applyQueue.alternatives.openError");
+      message.error(
+        error instanceof Error && error.message ? formatErrorGuidance(error, fallback) : fallback,
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function openButton(url: string, label: string) {
+    return (
+      <Button
+        type="link"
+        onClick={() => void openUrl(url)}
+        loading={typeof busyAction === "object" && busyAction?.url === url}
+        disabled={busy || undefined}
+      >
+        {label}
+      </Button>
+    );
+  }
+
   function switchButton(target: QueueSwitchTargetRequest) {
     const disabled = busy || !target.url;
     return (
@@ -77,11 +107,8 @@ export function ClosedAlternativesSection({
         >
           {t("applyQueue.alternatives.probe")}
         </Button>
-        {alternatives?.company_jobs_url && (
-          <Typography.Link href={alternatives.company_jobs_url} target="_blank" rel="noreferrer">
-            {t("applyQueue.alternatives.openCompany")}
-          </Typography.Link>
-        )}
+        {alternatives?.company_jobs_url &&
+          openButton(alternatives.company_jobs_url, t("applyQueue.alternatives.openCompany"))}
       </Space>
       {alternatives?.candidates.length === 0 && (
         <Typography.Text type="secondary">{t("applyQueue.alternatives.empty")}</Typography.Text>
@@ -94,9 +121,7 @@ export function ClosedAlternativesSection({
               <Typography.Text strong>{title}</Typography.Text>
               {details && <Typography.Text type="secondary">{details}</Typography.Text>}
               <Space wrap>
-                <Typography.Link href={url} target="_blank" rel="noreferrer">
-                  {t("applyQueue.alternatives.openJob")}
-                </Typography.Link>
+                {openButton(url, t("applyQueue.alternatives.openJob"))}
                 {switchButton({ url, title, salary, location })}
               </Space>
             </Space>

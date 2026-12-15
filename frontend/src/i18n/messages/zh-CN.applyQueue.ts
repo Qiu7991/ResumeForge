@@ -451,6 +451,8 @@ const applyQueue = {
   "applyQueue.alternatives.probeError": "探测失败。请检查投递专用浏览器后重试。",
   "applyQueue.alternatives.empty": "未读到相似的在招岗位，可打开公司职位页查看或手动粘贴新链接。",
   "applyQueue.alternatives.openJob": "查看原站岗位",
+  "applyQueue.alternatives.opened": "已在投递专用浏览器中打开，请切到该窗口查看。",
+  "applyQueue.alternatives.openError": "无法在投递专用浏览器中打开页面，请重试。",
   "applyQueue.alternatives.switch": "换投此岗位",
   "applyQueue.alternatives.switchBody":
     "保留原简历、配图和招呼语。招呼语会回到待确认，请核对新岗位要求后再确认。",

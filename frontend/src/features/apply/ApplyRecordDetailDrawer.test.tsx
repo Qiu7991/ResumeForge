@@ -171,6 +171,22 @@ describe("ApplyRecordDetailDrawer「我已提交」", () => {
   });
 });
 
+it("shows the BOSS Personal Center advice for a requirement mismatch", () => {
+  const detail = "BOSS blocked communication because the work history did not match";
+  renderDrawer(
+    makeRecord({
+      status: "skipped",
+      failure_category: "requirement_mismatch",
+      failure_reason: "requirement_mismatch",
+      failure_detail: detail,
+    }),
+  );
+  expect(screen.getByText(detail)).toBeInTheDocument();
+  expect(
+    screen.getByText(t("applyUi.recordDetail.advice.requirement_mismatch")),
+  ).toBeInTheDocument();
+});
+
 describe("ApplyRecordDetailDrawer 岗位正文（005）", () => {
   it("记录字段之后渲染三段 JD，空段连标题都不出现", async () => {
     renderDrawer(makeRecord());

@@ -52,6 +52,8 @@ const applyUi = {
     "This job source does not support auto-apply; apply manually on the original site.",
   "applyUi.recordDetail.advice.profile_insufficient":
     "Add a usable resume in the resume center first, then retry.",
+  "applyUi.recordDetail.advice.requirement_mismatch":
+    "Check the work history or identity details in your online resume in the BOSS Personal Center, or skip this job.",
   "applyUi.recordDetail.advice.unconfirmed":
     "Check in the apply browser whether it was actually sent; do not retry before that.",
   "applyUi.recordDetail.advice.unknown":

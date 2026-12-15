@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from ...models.apply import (
@@ -23,7 +24,8 @@ from ..browser.cdp_client import CdpClient, CdpError
 from ..browser.interaction import trusted_click
 from ..browser.page_ready import wait_for_page_state
 from .base import ApplyOutcome, SiteFailure
-from .boss_apply_confirmation import verify_closed_dialog
+from .boss_apply_blocker import requirement_mismatch_failure
+from .boss_apply_confirmation import verify_closed_dialog, wait_before_chat_send
 from .boss_apply_image import BossGreetingImageMixin
 from .boss_apply_scripts import (
     _apply_entry_script as _apply_entry_script,
@@ -101,8 +103,6 @@ class BossApplyMixin(BossGreetingImageMixin):
     发图走 ``adapter.upload_greeting_images(client, paths)``。
     """
 
-    # 宿主契约：`BossAdapter.__init__` 注入的页面就绪参数（见 boss.py）。
-    # 只写在 `TYPE_CHECKING` 里——运行期不能替宿主声明一份空实现。
     if TYPE_CHECKING:
         _ready_wait: ReadyWait
 
@@ -116,6 +116,7 @@ class BossApplyMixin(BossGreetingImageMixin):
         expected: str,
         probe_override=None,
         timeout_category: str = FAILURE_SELECTOR_INVALID,
+        timeout_seconds: float | None = None,
     ) -> dict[str, Any]:
         first = True
 
@@ -149,12 +150,15 @@ class BossApplyMixin(BossGreetingImageMixin):
                 title=state.get("title") or "",
             )
 
+        config = self._ready_wait
+        if timeout_seconds is not None:
+            config = replace(config, timeout=min(config.timeout, timeout_seconds))
         return wait_for_page_state(
             _probe,
             is_ready=ready,
             blocker=_blocker,
             on_timeout=_timeout,
-            config=self._ready_wait,
+            config=config,
         )
 
     def _ensure_apply_entry(self, state: dict[str, Any]) -> None:
@@ -292,20 +296,22 @@ class BossApplyMixin(BossGreetingImageMixin):
         known_page_ids: set[str] | None = None,
         require_chat_page: bool = False,
     ) -> dict[str, Any]:
-        """点击入口后等待聊天页（或页内聊天层）的输入框可用。
-
-        ``known_page_ids`` 是点击**前**的 page 目标 id 快照。等待期间若当前页迟迟没有
-        聊天输入框、而浏览器里**新出现**了一个聊天页标签页（id 不在快照里），就切换过去
-        继续等待——聊天页开在新标签页是真实环境里出现过的形态。只收养新标签页：点击前
-        就存在的聊天标签页可能是用户自己开着的旧会话，绝不能碰，否则招呼语会发错会话。
+        """点击入口后等待聊天输入框。只收养点击前 ``known_page_ids`` 快照以外的新聊天标签页，
+        避免向旧会话发送招呼语。
         """
+
+        def _read_state() -> dict[str, Any]:
+            value = _as_payload(client.evaluate(_chat_state_script()))
+            state = value if isinstance(value, dict) else {}
+            if (failure := requirement_mismatch_failure(state)) is not None:
+                raise failure
+            return state
+
         try:
-            initial = _as_payload(client.evaluate(_chat_state_script()))
+            initial = _read_state()
         except CdpError:
             # 点击入口触发整页导航，第一次探测就可能撞上"执行上下文已销毁"。
             initial = {}
-        state = initial if isinstance(initial, dict) else {}
-
         adopted: dict[str, bool] = {"done": False}
 
         def _ready(state: dict[str, Any]) -> bool:
@@ -314,8 +320,8 @@ class BossApplyMixin(BossGreetingImageMixin):
             )
 
         def _probe() -> dict[str, Any]:
-            value = _as_payload(client.evaluate(_chat_state_script()))
-            if isinstance(value, dict) and _ready(value):
+            value = _read_state()
+            if _ready(value):
                 return value
             # 当前页还没就绪：若允许，把"点击后新出现的聊天标签页"收养过来再探一次。
             if known_page_ids is not None and not adopted["done"]:
@@ -326,14 +332,14 @@ class BossApplyMixin(BossGreetingImageMixin):
                     if switch is not None and switch(candidate):
                         logger.info("聊天页在新标签页打开，已切换过去继续投递")
                         try:
-                            value = _as_payload(client.evaluate(_chat_state_script()))
+                            value = _read_state()
                         except CdpError:
                             value = {}
-            return value if isinstance(value, dict) else {}
+            return value
 
         state = self._wait_state(
             client,
-            state,
+            initial,
             _chat_state_script(),
             probe_override=_probe,
             ready=_ready,
@@ -383,7 +389,6 @@ class BossApplyMixin(BossGreetingImageMixin):
     ) -> ApplyOutcome:
         """执行一次投递：可信点击沟通入口 → 进聊天页 → 填招呼语 → 可信点击发送，再确认结果。"""
         greeting = (greeting or "").strip()
-
         entry = self._wait_entry_rect(client)
 
         if not greeting:
@@ -394,7 +399,6 @@ class BossApplyMixin(BossGreetingImageMixin):
                 title=entry.get("title") or "",
             )
 
-        # Only adopt chat tabs opened after this click.
         page_ids_before_click = self._page_snapshot(client)
         self._trusted_click(client, float(entry["x"]), float(entry["y"]))
         chat_state = self._wait_chat_ready(client, known_page_ids=page_ids_before_click)
@@ -405,6 +409,8 @@ class BossApplyMixin(BossGreetingImageMixin):
                 if chat_state.get("on_chat")
                 else ("startchat_dialog" if chat_state.get("dialog") else "auto")
             )
+        if mode == "chat_page":
+            chat_state = wait_before_chat_send(self, client, chat_state, data, entry)
         before_count = int(chat_state.get("my_message_count") or 0)
         result = self._send_greeting(client, greeting, mode=mode, before_count=before_count)
         if (
@@ -412,7 +418,7 @@ class BossApplyMixin(BossGreetingImageMixin):
             and result.get("dialog_closed")
             and not (result.get("success") or result.get("send_error"))
         ):
-            result = verify_closed_dialog(self, client, greeting, result, data)
+            result = verify_closed_dialog(self, client, greeting, result, data, entry)
         return classify_submit_state(result, greeting=greeting)
 
     def _send_greeting(

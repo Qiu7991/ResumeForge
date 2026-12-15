@@ -88,6 +88,9 @@ def _entry_rect_script() -> str:
 {_ENTRY_FINDER_JS}
   let rect = null;
   if (node) {{ node.scrollIntoView({{ block: 'center' }}); rect = node.getBoundingClientRect(); }}
+  const detailText = (...selectors) => selectors
+    .flatMap((selector) => [...document.querySelectorAll(selector)])
+    .map((el) => (el.innerText || el.textContent || '').trim()).find(Boolean) || '';
   return JSON.stringify({{
     ok: !!node, found: !!node, matched: node ? 1 : 0,
     label: node ? label(node) : '',
@@ -95,6 +98,10 @@ def _entry_rect_script() -> str:
     y: rect ? rect.y + rect.height / 2 : 0,
     width: rect ? rect.width : 0, height: rect ? rect.height : 0,
     url: location.href, title: document.title || '', closed,
+    detail_company: detailText('.sider-company .company-info a', '.company-info .name', '.company-info a'),
+    detail_job_title: detailText('.job-banner h1', '.job-primary .name h1'),
+    detail_recruiter: detailText('.job-boss-info .name').split(/\\r?\\n/, 1)[0].trim(),
+    detail_job_id: location.pathname.match(/\\/job_detail\\/([A-Za-z0-9_~-]+)\\.html$/)?.[1] || '',
     captcha: shown(CAPTCHA), login_required: shown(LOGIN)
   }});
 }})()"""
@@ -189,6 +196,28 @@ def _greeting_state_script() -> str:
 }})()"""
 
 
+_CHAT_HISTORY_JS = r"""
+  const header = scope ? document.querySelector(CONVERSATION) : null;
+  const conversationTitle = (header?.innerText || header?.textContent || '').trim();
+  const conversationJobHref = header?.querySelector('a[href*="/job_detail/"]')?.href || '';
+  let conversationJobId = '';
+  let cur = header?.__vue__;
+  for (let level = 0; cur && level < 4 && !conversationJobId; level++, cur = cur.$parent) {
+    conversationJobId = cur.selectedFriend?.encryptJobId || cur.currentFriend?.encryptJobId || '';
+  }
+  conversationJobId ||= conversationJobHref.match(/\/job_detail\/([A-Za-z0-9_~-]+)\.html(?:[?#]|$)/)?.[1] || '';
+  const hasMessages = !!scope && [...scope.querySelectorAll('.message-item')]
+    .some((el) => el.getClientRects().length && outsideChatList(el) &&
+      getComputedStyle(el).visibility !== 'hidden');
+  // The editor can appear before the history or the empty-conversation prompt.
+  const historyReady = (node, count) => !!(scope && node && document.readyState === 'complete' &&
+    (count || hasMessages || /正在与.{1,80}沟通/.test((scope.innerText || scope.textContent || '')
+      .replace(/\s+/g, ' '))) &&
+    ![...scope.querySelectorAll(".loading, [aria-busy='true']")].some((el) =>
+      el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'));
+"""
+
+
 def _chat_state_script() -> str:
     """点击沟通入口后的页面状态：是否已到聊天页、输入框是否可用、当前会话是谁。
 
@@ -202,14 +231,16 @@ def _chat_state_script() -> str:
   const onChat = /\\/web\\/geek\\/chat/.test(url);
 {chat_scope_js()}
   const scope = onChat ? chatScope() : null;
+{_CHAT_HISTORY_JS}
   const visible = (node) => {{
     if (!node || node.disabled) return false;
     const rect = node.getBoundingClientRect();
     const style = getComputedStyle(node);
     return rect.width > 5 && rect.height > 5 &&
-      style.display !== 'none' && style.visibility !== 'hidden';
+      style.display !== 'none' && style.visibility !== 'hidden' && style.visibility !== 'collapse' &&
+      node.checkVisibility?.({{ opacityProperty: true, visibilityProperty: true }}) !== false;
   }};
-  const node = [...document.querySelectorAll(INPUT)].find(visible);
+  const node = [...document.querySelectorAll(INPUT)].find((el) => visible(el) && !el.readOnly);
   const inputFound = !!node && (!onChat || !!scope);
   const mine = [...(scope || document).querySelectorAll({json.dumps(_SELECTORS["my_message"])})]
     .filter((node) => node.getClientRects().length &&
@@ -221,20 +252,25 @@ def _chat_state_script() -> str:
     const hit = document.querySelector(sel);
     return hit ? (hit.innerText || '').trim() : '';
   }};
-  // 可见的模态弹窗（隐藏的模板不计）：新会话可能出现"发送简历/完善简历"之类的拦截。
-  const dialog = [...document.querySelectorAll(
-      '.dialog-wrap, [role=dialog], .dialog-container, .modal-mask, [class*=modal]'
-    )].filter(visible).map((n) => (n.innerText || '').trim()).filter(Boolean)[0] || '';
+  // 遮罩或其他弹窗可能排在真实提示之前，采集所有可见容器的正文。
+  const dialogs = [...document.querySelectorAll(
+      '.dialog-wrap, .dialog-container, .boss-popup__wrapper, .boss-layer__wrapper, ' +
+      '[role=dialog], .modal-mask, [class*=modal], [class*=dialog]'
+    )].filter(visible).map((n) => (n.innerText || '').trim()).filter(Boolean);
   return JSON.stringify({{
     url, title: document.title || '',
     on_chat: onChat,
     mode: onChat && !!node ? 'chat_page' : (startchatDialog && !!node ? 'startchat_dialog' : ''),
     my_message_count: mine.length,
+    history_ready: historyReady(node, mine.length),
+    conversation_title: conversationTitle, conversation_job_href: conversationJobHref,
+    conversation_job_id: conversationJobId,
     found: inputFound, input_found: inputFound, matched: inputFound ? 1 : 0,
     kind: node ? (node.isContentEditable ? 'contenteditable' : node.tagName.toLowerCase()) : '',
     position: text('.position-name, .chat-position-content .position-name').slice(0, 60),
     name: text('.name-text, .chat-person .name, .geek-chat-name').slice(0, 30),
-    dialog: dialog.slice(0, 120),
+    dialog: (dialogs[0] || '').slice(0, 120),
+    dialogs,
     captcha: shown(CAPTCHA),
     login_required: shown(LOGIN),
     ready_state: document.readyState || '',
@@ -367,64 +403,65 @@ def _submit_state_script(greeting: str = "", *, mode: str = "auto", before_count
   const norm = (raw) => raw.replace(/\\s+/g, ' ').trim();
   const target = norm(TEXT);
   const textOf = (el) => el.innerText || el.textContent || '';
-  const matchesGreeting = (raw) => !!target && norm(raw).includes(target);
   const visible = (el) => !!el.getClientRects().length &&
     getComputedStyle(el).visibility !== 'hidden';
   const scope = onChat ? chatScope() : null;
-  const outgoing = [...(scope || document).querySelectorAll(MINE)]
-    .filter((node) => visible(node) && outsideChatList(node));
+{_CHAT_HISTORY_JS}
   const dialogMode = effectiveMode === 'startchat_dialog';
   const liveSend = effectiveMode === 'chat_page';
+  const visibleDialog = dialogMode && [...document.querySelectorAll('.startchat-dialog, .dialog-container')]
+    .find((el) => visible(el) &&
+      (el.classList.contains('startchat-dialog') || !!el.querySelector('textarea, .send-message')));
+  const messageScope = dialogMode ? visibleDialog : scope;
+  const outgoing = [...(messageScope ? messageScope.querySelectorAll(MINE) : [])]
+    .filter((node) => visible(node) && outsideChatList(node));
   const eligible = liveSend ? outgoing.slice(BEFORE_COUNT) : outgoing;
   const matchesBubble = (node) => {{
-    const body = node.querySelector('.message-text, .text-content, .message-content .text, .message-content') || node;
+    const body = node.querySelector('.text-content, .message-text') ||
+      node.querySelector('.message-content .text, .message-content') || node;
     const raw = textOf(body);
     if (!target || norm(raw) === target) return !!target;
-    const metadata = /^(已读|未读|已送达|发送失败|\\d{{1,2}}:\\d{{2}})$/;
+    const metadata = /^(已读|未读|送达|已送达|发送失败|\\d{{1,2}}:\\d{{2}})$/;
     return norm(raw.split('\\n').filter((line) => !metadata.test(line.trim())).join(' ')) === target;
   }};
   const matching = eligible.filter(matchesBubble);
-  const failSelector = ".status-fail, .icon-fail, .message-fail, [data-status='failed']";
-  const sendingSelector = ".status-sending, .icon-sending, [data-status='sending']";
+  const failSelector = ".status-error, .status-fail, .icon-fail, .message-fail, [data-status='failed']";
+  const sendingSelector = ".status-loading, .status-sending, .icon-sending, [data-status='sending']";
+  const deliveredSelector = ".status-delivery, .status-read, [data-status='delivered'], [data-status='read']";
   const hasStatus = (node, selector) =>
-    node.matches(selector) || [...node.querySelectorAll(selector)].some(visible);
-  const failedBubble = matching.some((node) =>
-    hasStatus(node, failSelector) || norm(textOf(node)).replace(target, '').includes('发送失败'));
-  const sentMessage = (!liveSend || !!scope) &&
-    matching.some((node) => !hasStatus(node, sendingSelector));
+    node.matches(selector) || !!node.querySelector(selector);
+  const statusText = (node) => norm(textOf(node)).replace(target, '').trim();
+  const isFailed = (node) => hasStatus(node, failSelector) ||
+    node.__vue__?.message?.status === 4 || statusText(node).includes('发送失败');
+  const isDelivered = (node) => {{
+    const status = node.__vue__?.message?.status;
+    if (isFailed(node) || status === 0 || hasStatus(node, sendingSelector)) return false;
+    const deliveredText = /(?:^|\\s)(已读|未读|送达|已送达)(?:\\s|$)/;
+    return status === 1 || status === 2 || hasStatus(node, deliveredSelector) ||
+      [...node.querySelectorAll('.message-status')].some((el) => deliveredText.test(norm(textOf(el)))) ||
+      deliveredText.test(statusText(node));
+  }};
+  const failedBubble = matching.some(isFailed);
+  const sentMessage = matching.some(isDelivered);
   const notices = [...document.querySelectorAll(
     ".toast, .el-message, .ant-message, .message-tip, .error-tip, [role='alert'], [class*='toast']"
   )].filter(visible).map((node) => norm(textOf(node)));
-  const sendError = notices.find((text) =>
-    /发送失败|频繁|上限|无法发送|发送.{0, 8}受限|请稍后再试/.test(text)) ||
-    (failedBubble ? '本人消息显示发送失败' : '');
-  const toastSuccess = notices.some((text) => /发送成功|沟通成功|消息已发送/.test(text));
+  const sendError = failedBubble ? '本人消息显示发送失败' : (notices.find((text) =>
+    /发送失败|频繁|上限|无法发送|发送.{{0,8}}受限|请稍后再试/.test(text)) || '');
   const node = onChat ? findChatInput().node : null;
   const inputRemaining = node
     ? ((node.isContentEditable ? node.textContent : node.value) || '').trim() : '';
-  let dialogClosed = false;
-  let dialogHasSentText = false;
-  if (dialogMode) {{
-    const visibleDialog = [...document.querySelectorAll('.startchat-dialog, .dialog-container')]
-      .find((el) => visible(el) &&
-        (el.classList.contains('startchat-dialog') || !!el.querySelector('textarea, .send-message')));
-    const preview = visibleDialog?.cloneNode(true);
-    preview?.querySelectorAll('textarea, input, [contenteditable]').forEach((el) => el.remove());
-    dialogHasSentText = !!preview && matchesGreeting(preview.textContent || '');
-    dialogClosed = MODE === 'startchat_dialog' && !visibleDialog;
-  }}
-  // The editor can appear while the conversation is still loading its messages.
-  const historyReady = !!(scope && node && document.readyState === 'complete' &&
-    (outgoing.length || /正在与.{{1,80}}沟通/.test(norm(textOf(scope)))) &&
-    ![...scope.querySelectorAll(".loading, [aria-busy='true']")].some(visible));
+  const dialogClosed = MODE === 'startchat_dialog' && !visibleDialog;
   return JSON.stringify({{
     url: location.href, title: document.title || '',
     captcha: shown(CAPTCHA),
     login_required: shown(LOGIN),
     sent_message: sentMessage,
-    success: !sendError && (sentMessage || (dialogMode && (dialogHasSentText || toastSuccess))),
-    send_error: sendError, on_chat: onChat, history_ready: historyReady,
-    conversation_title: scope ? norm(textOf(document.querySelector(CONVERSATION))) : '',
+    success: !sendError && sentMessage,
+    send_error: sendError, on_chat: onChat, history_ready: historyReady(node, outgoing.length),
+    conversation_title: conversationTitle, conversation_job_href: conversationJobHref,
+    conversation_job_id: conversationJobId,
+    has_messages: hasMessages,
     my_message_count: outgoing.length,
     matched: outgoing.length,
     mode: effectiveMode, dialog_closed: dialogClosed,

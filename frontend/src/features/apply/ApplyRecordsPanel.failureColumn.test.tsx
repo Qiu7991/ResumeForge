@@ -143,4 +143,25 @@ describe("ApplyRecordsPanel · 失败分类列（#39）", () => {
     // 没有子码就没有 code 小字（不留空壳）。
     expect(row.querySelector("code")).toBeNull();
   });
+
+  it("shows the mismatch label and omits record retry for a skipped job", async () => {
+    apiMocks.listRecordBatchItems.mockResolvedValueOnce({
+      items: [
+        {
+          ...WITH_REASON,
+          status: "skipped",
+          failure_category: "requirement_mismatch",
+          failure_reason: "requirement_mismatch",
+        },
+      ],
+      total: 1,
+    });
+    await renderExpanded();
+    const row = within(rowOf(WITH_REASON.job_title));
+
+    expect(row.getByText(t("enumsApply.failureReason.requirement_mismatch"))).toBeInTheDocument();
+    expect(
+      row.queryByRole("button", { name: t("applyRecords.action.retry") }),
+    ).not.toBeInTheDocument();
+  });
 });

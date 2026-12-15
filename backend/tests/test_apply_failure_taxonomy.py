@@ -20,6 +20,7 @@ from app.models.apply import (
     FAILURE_CAPTCHA_REQUIRED,
     FAILURE_CATEGORIES,
     FAILURE_LOGIN_REQUIRED,
+    FAILURE_REQUIREMENT_MISMATCH,
     FAILURE_SELECTOR_INVALID,
     FAILURE_UNKNOWN,
     ITEM_STATUS_FAILED,
@@ -39,12 +40,14 @@ from app.services.apply.failure_taxonomy import (
     REASON_LOGIN_REQUIRED,
     REASON_PAGE_NOT_NAVIGATED,
     REASON_RENDER_TIMEOUT,
+    REASON_REQUIREMENT_MISMATCH,
     REASON_SELECTOR_MISSING,
     REASON_SITE_CHANGED,
     REASON_UNKNOWN,
     TARGET_CHAT_INPUT,
     TARGET_JOB_CARD,
     classify_failure,
+    reason_is_retryable,
 )
 from app.services.apply.task_apply import mark_failed
 
@@ -91,6 +94,12 @@ def test_non_selector_categories_map_to_their_own_reason():
         == REASON_CAPTCHA_REQUIRED
     )
     assert classify_failure("", "").reason == REASON_UNKNOWN
+
+
+def test_requirement_mismatch_has_a_distinct_non_retryable_reason():
+    reason = classify_failure(FAILURE_REQUIREMENT_MISMATCH, "").reason
+    assert reason == REASON_REQUIREMENT_MISMATCH
+    assert not reason_is_retryable(reason)
 
 
 def test_explicit_codes_win_over_text_inference():
@@ -316,6 +325,5 @@ def test_failure_category_vocabulary_is_identical_everywhere():
         missing = sorted(authoritative - found)
         extra = sorted(found - authoritative)
         assert not missing and not extra, (
-            f"{label} 与 models/apply.py 的 FAILURE_CATEGORIES 不一致："
-            f"缺 {missing}，多 {extra}"
+            f"{label} 与 models/apply.py 的 FAILURE_CATEGORIES 不一致：缺 {missing}，多 {extra}"
         )

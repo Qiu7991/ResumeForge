@@ -7,6 +7,7 @@
 2. 前端 ``failures.ts`` 是后端 ``FAILURE_CATEGORY_LABELS`` 的手工镜像，加守卫防它落后；
 3. ``apply.step`` 诊断事件：带 task_id 串联、字段收敛、绝无资料值。
 """
+
 from __future__ import annotations
 
 import json
@@ -14,8 +15,9 @@ from pathlib import Path
 
 import pytest
 from app.models.apply import ApplyTask, ApplyTaskItem
+from app.models.job import JOB_STATUS_OPEN, Job
 from app.services.apply import task_apply, task_config
-from app.services.sites.base import ApplyOutcome
+from app.services.sites.base import ApplyOutcome, SiteFailure
 from app.services.sites.boss import BossAdapter
 from test_apply_task_runner import (
     FakeAdapter,
@@ -38,6 +40,68 @@ class UnconfirmingAdapter(FakeAdapter):
     def fill_and_submit(self, client, data, greeting) -> ApplyOutcome:
         self.calls += 1
         return ApplyOutcome(success=False, greeting_sent=greeting)
+
+
+def test_requirement_mismatches_skip_without_closing_jobs_or_tripping_breaker(
+    db_session, client, monkeypatch
+):
+    category = "requirement_mismatch"
+    detail = "BOSS 在点击「立即沟通」后提示：工作经历不匹配"
+    task = _setup_task(db_session, 3, breaker_threshold=2)
+    closed_probes = []
+    monkeypatch.setattr(
+        task_apply,
+        "probe_closed_job_after_skip",
+        lambda _db, job_id, *_: closed_probes.append(job_id),
+    )
+
+    class MismatchAdapter(FakeAdapter):
+        def fill_and_submit(self, client, data, greeting) -> ApplyOutcome:
+            self.calls += 1
+            raise SiteFailure(category, detail)
+
+    adapter = MismatchAdapter()
+    runner = _runner(adapter)
+    runner.start(task.id)
+    _wait(runner)
+    db_session.expire_all()
+
+    assert adapter.calls == 3
+    assert (task.status, task.processed, task.skipped, task.failed, task.succeeded) == (
+        "completed",
+        3,
+        3,
+        0,
+        0,
+    )
+    assert [job.status for job in db_session.query(Job)] == [JOB_STATUS_OPEN] * 3
+    assert closed_probes == []
+
+    queue = client.get("/api/apply/queue").json()["items"]
+    assert len(queue) == 3
+    for row in queue:
+        assert row["status"] == row["last_apply_status"] == "skipped"
+        assert row["last_failure_category"] == category
+        assert row["last_failure_detail"] == detail
+        assert row["closed_alternatives"] is None
+
+    response = client.get(
+        "/api/apply/records/grouped", params={"result": "skipped", "failure_category": category}
+    )
+    assert response.status_code == 200
+    (batch,) = response.json()["items"]
+    assert batch["retryable_count"] == 0
+    assert len(batch["items"]) == 3
+    for row in batch["items"]:
+        assert row["status"] == "skipped"
+        assert row["failure_category"] == row["failure_reason"] == category
+        assert row["failure_label"] == "岗位门槛不匹配"
+        assert row["failure_detail"] == detail
+        assert (row["failure_step"], row["failure_target"]) == ("submitting", "apply_entry")
+        assert row["finished_at"]
+    rejected = client.post(f"/api/apply/records/{batch['items'][0]['id']}/retry")
+    assert rejected.status_code == 409
+    assert "岗位门槛不匹配" in rejected.json()["detail"]
 
 
 # ===== profile_insufficient：软跳过，不计失败、不触发熔断 =====
@@ -168,7 +232,10 @@ def test_load_config_ignores_the_runtime_adapter_snapshot():
         kind="apply",
         status="pending",
         total=0,
-        config={**_config(breaker_threshold=5).model_dump(), "adapter": {"key": "boss", "version": "1"}},
+        config={
+            **_config(breaker_threshold=5).model_dump(),
+            "adapter": {"key": "boss", "version": "1"},
+        },
     )
     loaded = task_config.load_config(task, ApplyConfigIn, ignore=("adapter",))
     assert loaded.breaker_threshold == 5
@@ -184,7 +251,9 @@ def step_events(monkeypatch):
     events: list[dict] = []
     original = diagnostics.record_event
     monkeypatch.setattr(
-        diagnostics, "record_event", lambda event, **details: events.append({"event": event, **details})
+        diagnostics,
+        "record_event",
+        lambda event, **details: events.append({"event": event, **details}),
     )
     yield events
     monkeypatch.setattr(diagnostics, "record_event", original)
@@ -234,7 +303,13 @@ def test_apply_step_events_never_carry_profile_values(db_session, step_events):
     _wait_db(db_session, lambda: _task_status(db_session, task.id), "completed", "任务状态")
 
     serialized = json.dumps(step_events, ensure_ascii=False, default=str)
-    for sentinel in (GREETING_SENTINEL, "SENTINEL_NAME", "SENTINEL_SUMMARY", "13800000000", "sentinel@example.com"):
+    for sentinel in (
+        GREETING_SENTINEL,
+        "SENTINEL_NAME",
+        "SENTINEL_SUMMARY",
+        "13800000000",
+        "sentinel@example.com",
+    ):
         assert sentinel not in serialized, f"诊断事件泄漏了资料值：{sentinel}"
     assert all(event["event"] != "greeting" for event in step_events)
 
