@@ -356,6 +356,19 @@
   gap: 8px;
 }
 
+.job-detail-riskbird {
+  display: grid;
+  gap: 4px;
+  margin-block-end: 8px;
+}
+
+.job-detail-riskbird-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
 .job-detail-triage-folders {
   display: flex;
   flex-wrap: wrap;

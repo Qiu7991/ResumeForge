@@ -42,6 +42,9 @@ import { getMatchAnalyzingIds, subscribeMatchAnalysis } from "../../utils/jobMat
 import RelatedKnowledgeBlock from "./RelatedKnowledgeBlock";
 import JobResearchHistory from "./JobResearchHistory";
 import { JobDetailNavigation, JobDetailQuickFolders } from "./JobDetailTriage";
+import RiskbirdCompanionControl from "./RiskbirdCompanionControl";
+import { showRiskbirdCompany } from "./riskbirdCompanion";
+import { useRiskbirdCompanion } from "./useRiskbirdCompanion";
 import type { JobTriageControls } from "./jobTriageContext";
 import SkillTags from "./SkillTags";
 // 二开（2026-11-10）：公司名换 CompanyName 组件（蓝底 chips + 悬停完整名）。
@@ -132,6 +135,7 @@ export default function JobDetailDrawer({
   const [trackLink, setTrackLink] = useState<{ jobId: number; record: Track | null } | null>(null);
   const [trackLoadFailed, setTrackLoadFailed] = useState(false);
   const trackFormOpen = job != null && trackFormJobId === job.id;
+  const companion = useRiskbirdCompanion(trackFormOpen ? null : job);
   const initialTrack = useMemo(
     () =>
       job
@@ -297,6 +301,7 @@ export default function JobDetailDrawer({
           }
         >
           {job && <JobDetailQuickFolders controls={triage} job={job} />}
+          {job && <RiskbirdCompanionControl {...companion} />}
           {pending && <Spin />}
           {job && (
             <>
@@ -361,7 +366,11 @@ export default function JobDetailDrawer({
 
               <Descriptions column={2} size="small" style={{ marginTop: 16, marginBottom: 16 }}>
                 <Descriptions.Item label={t("jobDetail.field.company")}>
-                  <CompanyName name={job.company} location={job.location} />
+                  <CompanyName
+                    name={job.company}
+                    location={job.location}
+                    onLookup={companion.isOpen ? showRiskbirdCompany : undefined}
+                  />
                 </Descriptions.Item>
                 <Descriptions.Item label={t("jobDetail.field.location")}>
                   {job.location || "-"}

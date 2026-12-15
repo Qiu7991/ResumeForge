@@ -10,6 +10,7 @@
  * 混进投递专用浏览器反而会污染那边的 profile。
  */
 import { Tooltip, Typography } from "antd";
+import type { MouseEvent } from "react";
 
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
@@ -28,9 +29,11 @@ interface Props {
   location?: string | null;
   /** 为真时公司名不可点（如批量操作进行中）。 */
   disabled?: boolean;
+  /** Return true when the primary link was handled. */
+  onLookup?: (url: string) => boolean;
 }
 
-export default function CompanyName({ name, location, disabled = false }: Props) {
+export default function CompanyName({ name, location, disabled = false, onLookup }: Props) {
   // 模块级 t()：必须订阅语言变化，否则切语言后提示语不重渲染。
   useLocale();
 
@@ -39,12 +42,26 @@ export default function CompanyName({ name, location, disabled = false }: Props)
 
   const lookupName = companyLookupName(raw);
   const url = disabled ? null : riskbirdUrl(raw);
+  const onClick =
+    url && onLookup
+      ? (event: MouseEvent<HTMLAnchorElement>) => {
+          if (
+            event.button !== 0 ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          if (onLookup(url)) event.preventDefault();
+        }
+      : undefined;
 
   // 工商全名：蓝色链接直达 /ent/，明确告诉用户这是登记主体而不是品牌。
   if (url !== null && isFullCompanyName(raw)) {
     return (
       <Tooltip title={t("company.lookupFullHint", { name: lookupName ?? raw })}>
-        <Typography.Link href={url} target="_blank" rel="noopener noreferrer">
+        <Typography.Link href={url} target="_blank" rel="noopener noreferrer" onClick={onClick}>
           {raw}
         </Typography.Link>
       </Tooltip>
@@ -83,6 +100,7 @@ export default function CompanyName({ name, location, disabled = false }: Props)
             href={url}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={onClick}
             style={{ textDecoration: "underline dashed", textUnderlineOffset: 3 }}
           >
             {raw}

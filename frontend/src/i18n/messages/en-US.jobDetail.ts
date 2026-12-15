@@ -60,6 +60,19 @@ const jobDetail = {
   "jobDetail.action.addTrack": "Add to job tracker",
   "jobDetail.action.viewTrack": "View job tracker",
   "jobDetail.error.loadTrack": "Could not load tracking records. Try again",
+  "jobDetail.riskbird.open": "Open Riskbird companion",
+  "jobDetail.riskbird.active": "Riskbird companion is open",
+  "jobDetail.riskbird.focus": "Bring Riskbird to front",
+  "jobDetail.riskbird.close": "Close Riskbird companion",
+  "jobDetail.riskbird.unavailable": "This job has no searchable company name",
+  "jobDetail.riskbird.browserOnly": "Open JobForge in your browser to use the Riskbird companion",
+  "jobDetail.riskbird.skipped":
+    "This job has no searchable company name. Riskbird stays on the previous company.",
+  "jobDetail.riskbird.blocked":
+    "The browser blocked the companion window. Allow pop-ups for this site in the address bar and try again.",
+  "jobDetail.riskbird.splitTip":
+    "Press {shortcut} to snap JobForge right and keep Riskbird visible on the left as you switch or categorize jobs.",
+  "jobDetail.riskbird.dismissTip": "Dismiss split-screen tip",
 } as const;
 
 export default jobDetail;

@@ -57,6 +57,18 @@ const jobDetail = {
   "jobDetail.action.addTrack": "加入求职进度",
   "jobDetail.action.viewTrack": "查看求职进度",
   "jobDetail.error.loadTrack": "求职进度未加载，请重试",
+  "jobDetail.riskbird.open": "打开风鸟伴随窗",
+  "jobDetail.riskbird.active": "风鸟伴随中",
+  "jobDetail.riskbird.focus": "置顶风鸟窗",
+  "jobDetail.riskbird.close": "关闭伴随窗",
+  "jobDetail.riskbird.unavailable": "当前岗位没有可查询的公司名",
+  "jobDetail.riskbird.browserOnly": "请在系统浏览器中打开求职通，再使用风鸟伴随窗",
+  "jobDetail.riskbird.skipped": "当前岗位没有可查询的公司名，伴随窗保留上一家公司",
+  "jobDetail.riskbird.blocked":
+    "浏览器拦截了伴随窗。请在地址栏允许此站点打开弹出式窗口，再试一次。",
+  "jobDetail.riskbird.splitTip":
+    "按 {shortcut} 将求职通靠右分屏，切换或归类岗位时可继续查看左侧风鸟窗。",
+  "jobDetail.riskbird.dismissTip": "关闭分屏提示",
 } as const;
 
 export default jobDetail;
