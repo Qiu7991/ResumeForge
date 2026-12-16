@@ -202,7 +202,9 @@ const applyQueue = {
     "Saving counts as confirming: this greeting is sent to the recruiter as written. Changing the Resume requires confirming again.",
   "applyQueue.toast.greetingGenerated": "Generated a greeting for this Job",
   "applyQueue.toast.greetingDefault": "Filled in the default greeting (no model configured)",
-  "applyQueue.toast.greetingFailed": "Could not generate the greeting",
+  "applyQueue.greeting.failedTag": "Greeting failed",
+  "applyQueue.toast.greetingFailed":
+    "Could not generate the greeting. Check model settings and retry.",
   "applyQueue.toast.greetingNoResume":
     "This Job has no tailored Resume yet: generate one in the Job board first",
   "applyQueue.toast.resumeChangedGreeting":

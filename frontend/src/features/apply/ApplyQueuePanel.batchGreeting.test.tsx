@@ -7,6 +7,15 @@ import { translate, type MessageKey } from "../../i18n";
 import type { ApplyQueueItem } from "../../types";
 import { ContextMenuHost } from "../context-menu/ContextMenuHost";
 import ApplyQueuePanel from "./ApplyQueuePanel";
+import {
+  clearGreetingFailure,
+  getGreetingBatchState,
+  startGreetingBatch,
+  stopGreetingBatch,
+} from "./greetingBatchRunner";
+
+const notify = vi.hoisted(() => vi.fn());
+vi.mock("../../utils/taskNotify", () => ({ notifyTaskDone: notify }));
 
 const apiMocks = vi.hoisted(() => ({
   listQueue: vi.fn(),
@@ -100,6 +109,37 @@ async function waitForIdle() {
 }
 
 describe("ApplyQueuePanel batch greeting overwrite", () => {
+  it("keeps the first failure alongside skipped items and clears stale reasons", async () => {
+    apiMocks.previewGreeting.mockImplementationOnce(async () => {
+      stopGreetingBatch();
+      throw new Error("Gateway offline");
+    });
+    startGreetingBatch([q({ id: 7 }), q({ id: 8 })]);
+    await waitFor(() => expect(getGreetingBatchState().running).toBe(false));
+    expect(getGreetingBatchState().failures).toEqual({ 7: "Gateway offline" });
+    const description = notify.mock.lastCall?.[0].description;
+    expect(description).toContain("Gateway offline");
+    expect(description).toContain(
+      translate("zh-CN", "applyQueue.greeting.batchSkipped", { count: 1 }),
+    );
+    clearGreetingFailure(7);
+    expect(getGreetingBatchState().failures).toEqual({});
+  });
+
+  it("shows the gateway failure without saving a default greeting", async () => {
+    apiMocks.previewGreeting.mockResolvedValueOnce({
+      source: "default",
+      greeting: "fallback",
+      error: "Gateway timeout",
+    });
+    await renderItems([q({ greeting: "" })]);
+    selectAll();
+    fireEvent.click(screen.getByRole("button", { name: generateLabel }));
+    const tag = await screen.findByText(translate("zh-CN", "applyQueue.greeting.failedTag"));
+    fireEvent.mouseOver(tag);
+    await waitFor(() => expect(screen.getByText("Gateway timeout")).toBeVisible());
+    expect(apiMocks.updateQueueItem).not.toHaveBeenCalled();
+  });
   it("generates only missing greetings from the primary button", async () => {
     apiMocks.previewGreeting.mockResolvedValue({
       greeting: "freshly generated greeting",

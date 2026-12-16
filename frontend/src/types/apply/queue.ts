@@ -312,4 +312,5 @@ export interface GreetingPreview {
   greeting: string;
   /** no_resume：队列条目还没有可用简历，后端拒绝凭空编招呼语。 */
   source: "generated" | "queue" | "default" | "no_resume";
+  error?: string;
 }

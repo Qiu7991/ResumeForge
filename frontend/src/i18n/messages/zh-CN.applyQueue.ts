@@ -206,7 +206,8 @@ const applyQueue = {
     "保存即视为确认：这段招呼语会按原样发给 HR。换简历后需要重新确认。",
   "applyQueue.toast.greetingGenerated": "已按岗位生成招呼语",
   "applyQueue.toast.greetingDefault": "已填入默认招呼语（未配置模型）",
-  "applyQueue.toast.greetingFailed": "生成招呼语失败",
+  "applyQueue.greeting.failedTag": "招呼语生成失败",
+  "applyQueue.toast.greetingFailed": "生成招呼语失败，请检查模型配置后重试。",
   "applyQueue.toast.greetingNoResume": "这个岗位还没有岗位版简历：请先在岗位广场生成简历",
   "applyQueue.toast.resumeChangedGreeting": "简历已更换，招呼语需要重新确认",
   /** 页头任务条上的说明：这条任务在服务端跑，切页也不中断。 */

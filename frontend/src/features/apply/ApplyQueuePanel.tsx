@@ -31,6 +31,7 @@ import { needsQueueGreeting } from "./queue/queueSort";
 import { copyText } from "../../utils/clipboard";
 // 二开（2026-11-10）：批量生成招呼语的 runner（勾选后一键生成，未确认落库）。
 import {
+  clearGreetingFailure,
   startGreetingBatch,
   stopGreetingBatch,
   useGreetingBatchState,
@@ -368,6 +369,7 @@ export default function ApplyQueuePanel({
         </EmptyState>
       ) : (
         <QueueTable
+          greetingFailures={greetingBatch.failures}
           items={filteredItems}
           busy={busy}
           selectedIds={selectedIds}
@@ -415,6 +417,7 @@ export default function ApplyQueuePanel({
           item={editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
+            clearGreetingFailure(editing.id);
             refresh();
             setEditing(null);
           }}

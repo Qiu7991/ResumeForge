@@ -18,6 +18,7 @@ from typing import Any
 
 from ...schemas.apply import GREETING_RECORD_MAX_CHARS
 from ..llm.base import BaseLLMProvider, LLMError
+from ..llm.payload import looks_like_rejected_parameter
 from .greeting_profile_context import (
     extract_explicit_jd_matched_tools,
     is_ai_coding_or_fde_job,
@@ -286,6 +287,46 @@ def _revision_messages(
     ]
 
 
+async def _chat_greeting(provider: BaseLLMProvider, messages: list[dict[str, str]]) -> str:
+    degraded = False
+    for attempt in range(2):
+        try:
+            if degraded:
+                raw = await provider.chat(messages, thinking=False)
+            else:
+                raw = await provider.chat(messages)
+        except LLMError as exc:
+            if degraded or not looks_like_rejected_parameter(exc):
+                raise
+            degraded = True
+            try:
+                raw = await provider.chat(messages, thinking=False)
+            except TypeError as error:
+                if "unexpected keyword argument 'thinking'" not in str(error):
+                    raise
+                raise exc from error
+        if raw and raw.strip():
+            return raw
+        if not attempt:
+            instruction = (
+                "当前任务不需要也不允许调用任何工具或函数。"
+                "禁止输出工具调用，请直接输出最终打招呼语纯文本。"
+            )
+            if messages and messages[-1].get("role") == "user":
+                last = messages[-1]
+                content = f"{last['content']}\n\n{instruction}"
+                messages = [*messages[:-1], {**last, "content": content}]
+            else:
+                messages = [*messages, {"role": "user", "content": instruction}]
+
+    reason = getattr(getattr(provider, "last_usage", None), "finish_reason", None)
+    if reason == "tool_calls":
+        raise LLMError("网关或模型误触发工具调用，未返回招呼语正文，请检查网关工具配置或切换模型。")
+    if reason == "length":
+        raise LLMError("输出或思考达到长度上限，招呼语正文为空，请调大输出上限或降低思考强度。")
+    raise LLMError("模型返回的招呼语正文为空，请重试或切换模型。")
+
+
 async def generate_greeting(
     provider: BaseLLMProvider,
     job_payload_data: dict[str, Any],
@@ -309,7 +350,7 @@ async def generate_greeting(
         previous_greeting=previous_greeting,
         profile_highlights=profile_highlights,
     )
-    raw = await provider.chat(messages, thinking=False)
+    raw = await _chat_greeting(provider, messages)
     first = parse_greeting(raw, with_salutation=greeting_with_salutation)
     first_issues = inspect_greeting(
         first,
@@ -334,7 +375,7 @@ async def generate_greeting(
     )
     revision_messages = _revision_messages(messages, first, first_issues)
     try:
-        revised_raw = await provider.chat(revision_messages, thinking=False)
+        revised_raw = await _chat_greeting(provider, revision_messages)
         second = parse_greeting(revised_raw, with_salutation=greeting_with_salutation)
     except LLMError as exc:
         logger.warning("招呼语定向修订失败，保留首稿：%s", exc)

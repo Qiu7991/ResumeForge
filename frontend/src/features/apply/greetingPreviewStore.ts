@@ -27,6 +27,7 @@ export interface GreetingPreviewTaskResult {
   jobId: number;
   greeting: string;
   source: GreetingPreview["source"] | string;
+  error?: string;
 }
 
 /** 未提交的输入（切页回来后恢复）。 */
@@ -139,6 +140,7 @@ export function applyGreetingPreviewResult(
     jobId,
     greeting: typeof data?.greeting === "string" ? data.greeting : "",
     source: typeof data?.source === "string" ? data.source : "generated",
+    error: typeof data?.error === "string" ? data.error : "",
   });
   emit();
 }

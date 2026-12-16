@@ -169,6 +169,10 @@ function QueueItemEditorForm({ item, onClose, onSaved }: EditorProps) {
       message.warning(t("applyQueue.toast.greetingNoResume"));
       return;
     }
+    if (result.source === "default" && result.error) {
+      message.warning(result.error);
+      return;
+    }
     if (!result.greeting) return;
     form.setFieldValue("greeting", result.greeting);
     persistDraft();

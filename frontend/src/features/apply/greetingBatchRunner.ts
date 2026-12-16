@@ -23,6 +23,7 @@ export interface GreetingBatchState {
   total: number;
   done: number;
   failed: number;
+  failures: Record<number, string>;
   currentTitle: string;
   /** 已请求停止：当前条目跑完就收尾。 */
   stopRequested: boolean;
@@ -33,6 +34,7 @@ const IDLE: GreetingBatchState = Object.freeze({
   total: 0,
   done: 0,
   failed: 0,
+  failures: {},
   currentTitle: "",
   stopRequested: false,
 });
@@ -61,15 +63,21 @@ export function useGreetingBatchState(): GreetingBatchState {
   return useSyncExternalStore(subscribeGreetingBatch, getGreetingBatchState);
 }
 
+export function clearGreetingFailure(id: number): void {
+  if (!state.failures[id]) return;
+  const failures = { ...state.failures };
+  delete failures[id];
+  emit({ failures });
+}
+
 export function stopGreetingBatch(): void {
   if (!state.running) return;
   stopped = true;
   emit({ stopRequested: true });
 }
 
-/** 生成并落库一条；返回是否真的拿到了模型生成结果。 */
-async function generateFor(item: ApplyQueueItem, overwrite: boolean): Promise<boolean> {
-  if (item.job_id === null) return false;
+async function generateFor(item: ApplyQueueItem, overwrite: boolean): Promise<void> {
+  if (item.job_id === null) throw new Error(t("applyQueue.toast.greetingFailed"));
   const previousGreeting = item.greeting.trim();
   const preview = await previewGreeting(
     overwrite && previousGreeting
@@ -78,9 +86,10 @@ async function generateFor(item: ApplyQueueItem, overwrite: boolean): Promise<bo
   );
   // 未配置模型 / 模型失败时后端会退回默认招呼语（source=default）。把它当成功保存，
   // 就变成了用户明确要避免的"默认话术群发"——这里必须当成失败。
-  if (preview.source !== "generated" || !preview.greeting.trim()) return false;
+  if (preview.source !== "generated" || !preview.greeting.trim()) {
+    throw new Error(preview.error?.trim() || t("applyQueue.toast.greetingFailed"));
+  }
   await updateQueueItem(item.id, { greeting: preview.greeting, confirm_greeting: false });
-  return true;
 }
 
 async function run(items: ApplyQueueItem[], overwrite: boolean): Promise<void> {
@@ -90,22 +99,26 @@ async function run(items: ApplyQueueItem[], overwrite: boolean): Promise<void> {
     total: items.length,
     done: 0,
     failed: 0,
+    failures: {},
     currentTitle: items[0]?.job_title ?? "",
     stopRequested: false,
   });
   let ok = 0;
   let failed = 0;
+  let firstError = "";
   for (const item of items) {
     if (stopped) break;
     emit({ currentTitle: item.job_title });
     try {
-      if (await generateFor(item, overwrite)) {
-        ok += 1;
-      } else {
-        failed += 1;
-      }
-    } catch {
+      await generateFor(item, overwrite);
+      clearGreetingFailure(item.id);
+      ok += 1;
+    } catch (err) {
       failed += 1;
+      const reason =
+        (err instanceof Error ? err.message.trim() : "") || t("applyQueue.toast.greetingFailed");
+      firstError ||= reason;
+      emit({ failures: { ...state.failures, [item.id]: reason } });
     }
     emit({ done: ok + failed, failed });
   }
@@ -115,7 +128,12 @@ async function run(items: ApplyQueueItem[], overwrite: boolean): Promise<void> {
     kind: failed > 0 ? "warning" : "success",
     title: t("applyQueue.greeting.batchDoneTitle", { ok, failed }),
     description:
-      skipped > 0 ? t("applyQueue.greeting.batchSkipped", { count: skipped }) : undefined,
+      [
+        firstError.length > 120 ? firstError.slice(0, 120) + "…" : firstError,
+        skipped > 0 ? t("applyQueue.greeting.batchSkipped", { count: skipped }) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || undefined,
   });
 }
 

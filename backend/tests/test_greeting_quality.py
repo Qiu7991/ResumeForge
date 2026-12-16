@@ -160,10 +160,12 @@ class _ScriptedProvider(BaseLLMProvider):
     def __init__(self, responses: list[str | LLMError]):
         super().__init__(LLMConfig(base_url="http://fake", model="fake-model"))
         self.responses = responses
+        self.flags: list[bool] = []
         self.calls: list[list[dict[str, str]]] = []
 
     async def chat(self, messages: list[dict], *, thinking: bool = True) -> str:
         self.calls.append(messages)
+        self.flags.append(thinking)
         response = self.responses[min(len(self.calls) - 1, len(self.responses) - 1)]
         if isinstance(response, LLMError):
             raise response
@@ -181,6 +183,39 @@ async def test_generate_greeting_uses_one_call_when_first_draft_is_clean() -> No
 
     assert result == _GOOD_GREETING
     assert len(provider.calls) == 1
+    assert provider.flags == [True]
+
+
+@pytest.mark.asyncio
+async def test_greeting_degrades_once_and_requests_plain_text() -> None:
+    provider = _ScriptedProvider([LLMError("参数错误（HTTP 400）"), " ", _GOOD_GREETING])
+    assert await generate_greeting(provider, {}, "") == _GOOD_GREETING
+    assert provider.flags == [True, False, False]
+    original, retry = provider.calls[-2:]
+    assert [message["role"] for message in retry] == ["system", "user"]
+    assert "禁止输出工具调用" not in original[-1]["content"]
+    assert retry[-1]["content"].startswith(original[-1]["content"])
+    assert "禁止输出工具调用" in retry[-1]["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reason", "hint"),
+    [("tool_calls", "工具调用"), ("length", "降低思考强度"), ("stop", "正文为空")],
+)
+async def test_empty_preview_reports_reason(reason: str, hint: str) -> None:
+    from app.schemas.apply import GreetingPreviewRequest
+    from app.services.apply.greeting_preview import GreetingPreviewPrep, run_greeting_preview
+    from app.services.llm.usage import build_usage
+
+    provider = _ScriptedProvider([" "])
+    provider.last_usage = build_usage("fake", elapsed_ms=0, finish_reason=reason)
+    result = await run_greeting_preview(
+        GreetingPreviewPrep(provider=provider), GreetingPreviewRequest(job_id=1)
+    )
+    assert result.source == "default"
+    assert hint in result.error
+    assert provider.flags == [True, True]
 
 
 @pytest.mark.asyncio
@@ -192,6 +227,7 @@ async def test_generate_greeting_revises_once_and_returns_the_better_draft() -> 
 
     assert result == _GOOD_GREETING
     assert len(provider.calls) == 2
+    assert provider.flags == [True, True]
     assert "必须处理的缺陷" in provider.calls[1][-1]["content"]
     assert "template_cliche" in provider.calls[1][-1]["content"]
 
@@ -224,6 +260,32 @@ async def test_generate_greeting_falls_back_to_first_when_revision_raises() -> N
 
     assert result == first
     assert len(provider.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_preview_handles_legacy_provider_without_exposing_internal_error() -> None:
+    from app.schemas.apply import GreetingPreviewRequest
+    from app.services.apply.greeting_preview import GreetingPreviewPrep, run_greeting_preview
+
+    class LegacyProvider:
+        async def chat(self, messages: list[dict]) -> str:
+            raise RuntimeError("private details")
+
+    result = await run_greeting_preview(
+        GreetingPreviewPrep(provider=LegacyProvider(), default_greeting="fallback"),
+        GreetingPreviewRequest(job_id=1),
+    )
+    assert result.greeting == "fallback"
+    assert "生成异常" in result.error
+    assert "private details" not in result.error
+
+
+@pytest.mark.asyncio
+async def test_greeting_does_not_repeat_rejected_parameter_fallback() -> None:
+    provider = _ScriptedProvider([LLMError("参数错误（HTTP 400）")])
+    with pytest.raises(LLMError, match="HTTP 400"):
+        await generate_greeting(provider, {}, "")
+    assert provider.flags == [True, False]
 
 
 def test_greeting_quality_exports_inspect_function() -> None:

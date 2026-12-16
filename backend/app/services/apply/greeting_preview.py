@@ -138,6 +138,7 @@ def prepare_greeting_preview(db: Session, payload: GreetingPreviewRequest) -> Gr
 async def run_greeting_preview(
     prep: GreetingPreviewPrep, payload: GreetingPreviewRequest
 ) -> GreetingPreviewOut:
+    error = "招呼语生成异常，请稍后重试或检查模型配置。"
     if prep.early is not None:
         return prep.early
     try:
@@ -155,7 +156,8 @@ async def run_greeting_preview(
         if greeting:
             return GreetingPreviewOut(greeting=greeting, source="generated")
     except LLMError as exc:
+        error = str(exc)
         logger.warning("招呼语生成失败，回退默认招呼语：%s", exc)
     except Exception:  # noqa: BLE001 - 模型异常不能阻断预览
-        logger.exception("招呼语生成发生内部错误，回退默认招呼语")
-    return GreetingPreviewOut(greeting=prep.default_greeting, source="default")
+        logger.warning("招呼语生成发生内部错误，回退默认招呼语")
+    return GreetingPreviewOut(greeting=prep.default_greeting, source="default", error=error)

@@ -140,6 +140,20 @@ describe("QueueItemEditor 招呼语预览的任务化（Q-10）", () => {
     expect(await screen.findByDisplayValue(GENERATED)).toBeInTheDocument();
   });
 
+  it("warns when the task falls back with no text", async () => {
+    renderEditor();
+    fireEvent.click(generateButton());
+    await waitFor(() => expect(taskMocks.attachAiTaskUi).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      applyGreetingPreviewResult(startedIds[0], {
+        greeting: "",
+        source: "default",
+        error: "Gateway timeout",
+      });
+    });
+    expect(await screen.findByText("Gateway timeout")).toBeInTheDocument();
+  });
+
   it("生成中给「停止」：点了取消服务端任务", async () => {
     renderEditor();
 

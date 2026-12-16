@@ -173,6 +173,7 @@ class GreetingPreviewRequest(BaseModel):
 
 
 class GreetingPreviewOut(BaseModel):
+    error: str = Field(default="", exclude_if=lambda value: not value)
     greeting: str = ""
     # 来源：generated（模型生成）/ queue（队列已有值）/ default（默认招呼语）。
     source: str = "default"

@@ -56,6 +56,7 @@ export function QueueTable({
   setEditing,
   rowMenuItems,
   onInspect,
+  greetingFailures,
   onCopyGreeting,
 }: {
   items: ApplyQueueItem[];
@@ -68,6 +69,7 @@ export function QueueTable({
   rowMenuItems: (record: ApplyQueueItem) => RowMenuItem[];
   /** #15C 行内「体检」：由面板打开岗位体检小卡片（抽屉），本组件只管回调。 */
   onInspect: (item: ApplyQueueItem) => void;
+  greetingFailures?: Record<number, string>;
   onCopyGreeting?: (item: ApplyQueueItem) => void;
 }) {
   // 本组件用模块级 t()：必须订阅语言变化，否则切语言后列头停在旧文案。
@@ -294,6 +296,11 @@ export function QueueTable({
                 >
                   {t("applyQueue.image.rowBadge", { count: imageCount })}
                 </Tag>
+              </Tooltip>
+            )}
+            {!item.greeting.trim() && greetingFailures?.[item.id] && (
+              <Tooltip title={greetingFailures[item.id]}>
+                <Tag color="warning">{t("applyQueue.greeting.failedTag")}</Tag>
               </Tooltip>
             )}
             {item.greeting.trim() && (
