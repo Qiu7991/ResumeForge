@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-/**
- * The overwrite toggle for batch greeting generation: by default only blank greetings are
- * filled; turning it on regenerates drafts and confirmed entries too.
- */
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -62,9 +58,10 @@ function q(patch: Partial<ApplyQueueItem>): ApplyQueueItem {
   return { ...BASE_ITEM, ...patch };
 }
 
-const overwriteLabel = translate("zh-CN", "applyQueue.action.batchGreetingOverwrite");
+const optionsLabel = translate("zh-CN", "applyQueue.action.batchGreetingOptions");
 const generateLabel = translate("zh-CN", "applyQueue.action.batchGreeting");
 const regenerateLabel = translate("zh-CN", "applyQueue.action.batchGreetingRegenerate");
+const stopLabel = translate("zh-CN", "applyQueue.greeting.batchStop");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -96,17 +93,14 @@ function selectAll() {
   );
 }
 
-async function enableOverwrite() {
-  selectAll();
-  fireEvent.click(await screen.findByRole("switch", { name: overwriteLabel }));
-}
-
-async function waitForIdle(label: string) {
-  await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeInTheDocument());
+async function waitForIdle() {
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: stopLabel })).not.toBeInTheDocument(),
+  );
 }
 
 describe("ApplyQueuePanel batch greeting overwrite", () => {
-  it("shows the overwrite switch only after selection, off by default", async () => {
+  it("generates only missing greetings from the primary button", async () => {
     apiMocks.previewGreeting.mockResolvedValue({
       greeting: "freshly generated greeting",
       source: "generated",
@@ -116,15 +110,14 @@ describe("ApplyQueuePanel batch greeting overwrite", () => {
       q({ id: 1, job_id: 11, job_title: "Job A", greeting: "" }),
       q({ id: 2, job_id: 12, job_title: "Job B", greeting: "existing draft" }),
     ]);
-    expect(screen.queryByRole("switch", { name: overwriteLabel })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: generateLabel })).not.toBeInTheDocument();
 
     selectAll();
-    const toggle = await screen.findByRole("switch", { name: overwriteLabel });
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-
-    fireEvent.click(screen.getByRole("button", { name: generateLabel }));
+    const generate = screen.getByRole("button", { name: generateLabel });
+    expect(generate).toHaveClass("ant-btn-primary");
+    fireEvent.click(generate);
     await waitFor(() => expect(apiMocks.updateQueueItem).toHaveBeenCalledTimes(1));
-    await waitForIdle(generateLabel);
+    await waitForIdle();
 
     expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(1);
     expect(apiMocks.previewGreeting).toHaveBeenCalledWith({ job_id: 11, item_id: 1 });
@@ -134,7 +127,7 @@ describe("ApplyQueuePanel batch greeting overwrite", () => {
     });
   });
 
-  it("switches the button label and passes old greetings for drafts, confirmed and blank items", async () => {
+  it("overwrites drafts and confirmed greetings only when the menu item is clicked", async () => {
     apiMocks.previewGreeting.mockImplementation((payload: { item_id?: number }) =>
       Promise.resolve({ greeting: `new ${payload.item_id}`, source: "generated" }),
     );
@@ -151,12 +144,13 @@ describe("ApplyQueuePanel batch greeting overwrite", () => {
       }),
     ]);
 
-    await enableOverwrite();
-    expect(screen.queryByRole("button", { name: generateLabel })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: regenerateLabel }));
+    selectAll();
+    fireEvent.click(screen.getByRole("button", { name: optionsLabel }));
+    expect(apiMocks.previewGreeting).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("menuitem", { name: regenerateLabel }));
 
     await waitFor(() => expect(apiMocks.updateQueueItem).toHaveBeenCalledTimes(3));
-    await waitForIdle(regenerateLabel);
+    await waitForIdle();
 
     expect(apiMocks.previewGreeting).toHaveBeenCalledWith({ job_id: 11, item_id: 1 });
     expect(apiMocks.previewGreeting).toHaveBeenCalledWith({
@@ -175,6 +169,44 @@ describe("ApplyQueuePanel batch greeting overwrite", () => {
         confirm_greeting: false,
       });
     }
+  });
+
+  it("keeps progress visible after clearing selection and stops after the current job", async () => {
+    const longTitle = "Long job title with details about the role and qualifications ".repeat(4);
+    let finishCurrent!: () => void;
+    apiMocks.previewGreeting.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCurrent = () => resolve({ greeting: "New draft", source: "generated" });
+        }),
+    );
+    apiMocks.updateQueueItem.mockResolvedValue(BASE_ITEM);
+    await renderItems([
+      q({ job_title: longTitle.trimEnd(), greeting: "" }),
+      q({ id: 2, job_id: 12, job_title: "Next Job", greeting: "" }),
+    ]);
+    selectAll();
+    fireEvent.click(screen.getByRole("button", { name: generateLabel }));
+
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveAttribute("title", expect.stringContaining(longTitle.trimEnd()));
+    expect(screen.getByText("0% (0/2)")).toBeVisible();
+    expect(screen.getByRole("button", { name: generateLabel })).toBeDisabled();
+    expect(screen.getByRole("button", { name: optionsLabel })).toBeDisabled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: translate("zh-CN", "applyQueue.filter.clearSelection") }),
+    );
+    expect(screen.getByRole("status")).toBe(banner);
+    const stop = screen.getByRole("button", { name: stopLabel });
+    fireEvent.click(stop);
+    expect(stop).toBeDisabled();
+    expect(banner).toHaveTextContent(/等待当前岗位收尾/);
+
+    finishCurrent();
+    await waitForIdle();
+    expect(apiMocks.previewGreeting).toHaveBeenCalledTimes(1);
+    expect(apiMocks.updateQueueItem).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -309,10 +341,15 @@ describe("ApplyQueuePanel batch greeting confirmation", () => {
     );
     await renderItems(items);
     selectAll();
+    expect(screen.getByRole("button", { name: batchLabel(5) })).toHaveClass("ant-btn-primary");
+    expect(screen.getByRole("button", { name: generateLabel })).not.toHaveClass("ant-btn-primary");
     fireEvent.click(await openConfirmation(5));
 
     await waitFor(() => expect(apiMocks.updateQueueItem).toHaveBeenCalledTimes(4));
     expect(screen.getByRole("button", { name: batchLabel(5) })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: copy("applyQueue.action.moreBatch") }),
+    ).toBeDisabled();
     pending.splice(0, 4).forEach((finish) => finish());
     await waitFor(() => expect(apiMocks.updateQueueItem).toHaveBeenCalledTimes(5));
     pending[0]();

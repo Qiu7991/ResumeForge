@@ -26,7 +26,7 @@ export function ApplyQueueStartBar({
 }: {
   /** 当前勾选的队列条目数。 */
   selectedCount: number;
-  /** 当前筛选结果里可投的条数（= 「全选队列」会勾上的数量）。 */
+  /** 当前筛选结果里可投的条数（= 「全选当前」会勾上的数量）。 */
   eligibleCount: number;
   busy: boolean;
   /** 有任务在跑或没有待投条目时为真。 */

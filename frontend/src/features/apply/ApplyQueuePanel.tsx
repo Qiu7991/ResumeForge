@@ -21,6 +21,7 @@ import { ApplyQueueGuide } from "./queue/ApplyQueueGuide";
 import { ApplyQueuePreflightDrawer } from "./queue/ApplyQueuePreflightDrawer";
 import { ApplyQueueStartBar } from "./queue/ApplyQueueStartBar";
 import { BatchGreetingTemplateModal } from "./queue/BatchGreetingTemplateModal";
+import { GreetingBatchBanner } from "./queue/GreetingBatchBanner";
 import { QueueFilterBar } from "./queue/QueueFilterBar";
 import { UNANALYZED_FILTER, type AdmissionFilterValue } from "./queue/filterOptions";
 import { QueueItemEditor } from "./queue/QueueItemEditor";
@@ -84,8 +85,6 @@ export default function ApplyQueuePanel({
   );
   // #14B 只看收藏。
   const [favoriteOnly, setFavoriteOnly] = useState(false);
-  // 批量生成招呼语时是否覆盖已有草稿（默认关闭，保护用户已确认的招呼语）。
-  const [overwriteGreetings, setOverwriteGreetings] = useState(false);
   // #14D 批量套用话术模板。
   const [templateOpen, setTemplateOpen] = useState(false);
   // #15C 岗位体检（行内「体检」→ 小卡片）；#15D 优化指派（勾选后批量看建议）。
@@ -150,7 +149,7 @@ export default function ApplyQueuePanel({
   );
   const filterActive =
     statusFilter !== undefined || greetingOnly || admissionFilter !== undefined || favoriteOnly;
-  // 「全选队列」= 勾选当前筛选结果里**全部可投**的条目（跨页生效），可选范围与表格
+  // 「全选当前」= 勾选当前筛选结果里**全部可投**的条目（跨页生效），可选范围与表格
   // 勾选框的非禁用条件（getCheckboxProps）保持一致。
   const selectableIds = useMemo(
     () =>
@@ -166,6 +165,7 @@ export default function ApplyQueuePanel({
     () => items.filter((item) => selectedIds.includes(item.id)),
     [items, selectedIds],
   );
+  const missingGreetings = selectedItems.filter((item) => !item.greeting.trim());
 
   const {
     busy,
@@ -281,16 +281,13 @@ export default function ApplyQueuePanel({
    * 批量生成招呼语（工作通二开）：默认只挑还没有招呼语的选中条目，生成结果为未确认草稿；
    * 开启覆盖后对全部选中条目重生成（含已有草稿与已确认条目）。
    */
-  const startSelectedGreetings = () => {
-    const selected = filteredItems.filter((item) => selectedIds.includes(item.id));
-    const targets = overwriteGreetings
-      ? selected
-      : selected.filter((item) => !item.greeting.trim());
+  const startSelectedGreetings = (overwrite: boolean) => {
+    const targets = overwrite ? selectedItems : missingGreetings;
     if (targets.length === 0) {
       message.info(t("applyQueue.action.batchGreetingEmpty"));
       return;
     }
-    if (!startGreetingBatch(targets, { overwrite: overwriteGreetings })) {
+    if (!startGreetingBatch(targets, { overwrite })) {
       message.info(t("applyQueue.action.batchGreetingBusy"));
     }
   };
@@ -340,12 +337,9 @@ export default function ApplyQueuePanel({
         onPreflight={openPreflight}
         preflightLoading={preflightLoading}
         onReload={() => void reload()}
-        // 二开（2026-11-10）：批量生成招呼语（进度与停止也在工具栏上）。
-        greetingBatch={greetingBatch}
-        overwriteGreetings={overwriteGreetings}
-        onOverwriteGreetingsChange={setOverwriteGreetings}
+        greetingRunning={greetingBatch.running}
+        missingGreetingCount={missingGreetings.length}
         onStartGreetings={startSelectedGreetings}
-        onStopGreetings={stopGreetingBatch}
         batchConfirming={batchConfirming}
         confirmableCount={confirmableCount}
         onConfirmGreetings={confirmSelectedGreetings}
@@ -353,6 +347,9 @@ export default function ApplyQueuePanel({
         onResumeFit={() => setResumeFitOpen(true)}
         guide={<ApplyQueueGuide />}
       />
+      {greetingBatch.running && (
+        <GreetingBatchBanner batch={greetingBatch} onStop={stopGreetingBatch} />
+      )}
 
       {items.length === 0 ? (
         // #14I 空态补主按钮：原来只有一句「先去岗位广场挑几个岗位」，没有可点的入口

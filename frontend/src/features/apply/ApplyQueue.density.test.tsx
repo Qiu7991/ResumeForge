@@ -153,76 +153,65 @@ describe("队列首屏密度（14H 第二版）", () => {
     expect(Number(padding![1])).toBeGreaterThanOrEqual(56);
   });
 
-  it("「批量套用模板」只在勾选后出现（没勾选时不该占工具栏宽度）", async () => {
+  it("opens the template modal from the selected toolbar menu", async () => {
     renderPanel();
 
     await screen.findByText(ITEM.job_title);
-    expect(
-      screen.queryByRole("button", { name: t("applyQueue.template.batch") }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t("applyQueue.action.moreBatch") })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: t("applyQueue.filter.selectAll") }));
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.action.moreBatch") }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: t("applyQueue.template.batch") }));
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: t("applyQueue.template.batch") }),
-      ).toBeInTheDocument(),
+    expect(await screen.findByRole("dialog")).toHaveAccessibleName(
+      t("applyQueue.template.batchTitle", { count: 1 }),
     );
   });
 });
 
-/**
- * F09：队列头部三组（筛选 / 计数与批量动作 / 工具），宽屏并成一行。
- *
- * jsdom 不排版，量不了"到底是不是一行"，所以这里钉两件**能钉住回归**的事：
- * 1. DOM 确实是三组，且每组装的东西没串位（分组是并排的前提）；
- * 2. 样式表里那条容器查询与默认两行的网格区域还在——有人删掉阈值或改回 flex，
- *    用例立刻红，而不是等 1440 截图才发现。
- * 真正的几何（1440 一行 / 1080 两行 / 1120 与 1099 的临界）由
- * `deliverables/run/shot-f04-10.mjs` 在真实 Chromium 里量。
- */
-describe("队列头部三组（F09）", () => {
-  it("筛选 / 批量 / 工具各成一组，且工具组在最右", async () => {
+describe("Queue toolbar layout", () => {
+  it("switches the same toolbar from filters and global tools to bulk actions", async () => {
     const { container } = renderPanel();
-
     await screen.findByText(ITEM.job_title);
-    const groups = [...container.querySelectorAll(".apply-queue-head > div")].map(
-      (el) => el.className,
-    );
-    expect(groups).toEqual(["apply-queue-filters", "apply-queue-batch", "apply-queue-tools"]);
 
-    const filters = container.querySelector(".apply-queue-filters");
-    const batch = container.querySelector(".apply-queue-batch");
-    const tools = container.querySelector(".apply-queue-tools");
-    // 两个筛选下拉在筛选组；计数与「全选队列」在批量组；说明入口在工具组。
+    const toolbar = container.querySelector(".apply-queue-head");
+    const filters = toolbar?.querySelector(".apply-queue-filters");
+    const tools = toolbar?.querySelector(".apply-queue-tools");
     expect(filters?.querySelectorAll(".ant-select")).toHaveLength(2);
-    expect(batch?.textContent).toContain(t("applyQueue.filter.count", { total: 1, selected: 0 }));
+    expect(filters).toHaveTextContent(t("applyQueue.filter.count", { total: 1 }));
     expect(
       tools?.querySelector(`[aria-label="${t("applyQueue.guide.triggerAria")}"]`),
     ).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.filter.selectAll") }));
+    expect(container.querySelector(".apply-queue-head")).toBe(toolbar);
+    expect(toolbar).toHaveClass("apply-queue-head-selected");
+    expect(filters).not.toBeInTheDocument();
+    expect(tools).not.toBeInTheDocument();
+    expect(toolbar).toHaveTextContent(t("applyQueue.filter.countSelected", { selected: 1 }));
+    expect(toolbar?.lastElementChild).toHaveClass("apply-queue-remove-selected");
+
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.filter.clearSelection") }));
+    expect(toolbar).not.toHaveClass("apply-queue-head-selected");
+    expect(toolbar?.querySelector(".apply-queue-filters")).toBeInTheDocument();
   });
 
-  it("样式表：容器查询挂在队列面板上，默认两行、≥1166 一行三组", () => {
+  it("lets tools wrap and long progress titles shrink independently", () => {
     const css = readFileSync(
       [process.cwd(), "src", "features", "apply", "applyInformationHierarchy.css"].join("/"),
       "utf8",
     );
 
-    const panel = /\.apply-page \.apply-queue-panel\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(panel, "队列面板必须声明容器查询的尺寸依据").toMatch(/container-type:\s*inline-size/);
-    expect(panel).toMatch(/container-name:\s*rf-queue/);
-
-    const head = /\.apply-page \.apply-queue-head\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    // 默认（窄容器）两行：筛选与工具同排，批量动作独占下一行。
-    expect(head.replace(/\s+/g, " ")).toContain('"filters tools" "batch batch"');
-
-    // 阈值 1166 是实测的一行最小内容宽：1120 正侧在选中态会挤成两行（78px），故取 1166；1440 面板恰好 1166，1080 为 974。
-    // 用 lastIndexOf：文件顶部的 F09 注释里也写着这行字，取最后一条才是真正的 at-rule。
-    const at = css.lastIndexOf("@container rf-queue (min-width: 1166px)");
-    expect(at, "缺少 ≥1166 的容器查询").toBeGreaterThan(-1);
-    const block = css.slice(at, css.indexOf("\n}", at));
-    expect(block).toContain('"filters batch tools"');
-    // 一行模式下组间靠左竖线断句，不再有 batch 的上边线。
-    expect(block).toMatch(/border-inline-start:\s*1px solid/);
+    expect(css).toMatch(/\.apply-queue-head,[^{}]*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;/);
+    expect(css).toMatch(/\.apply-queue-head button,[^{}]*\{[^}]*white-space:\s*nowrap;/);
+    expect(css).toMatch(/\.apply-queue-remove-selected\s*\{[^}]*margin-inline-start:\s*auto;/);
+    expect(css).not.toMatch(/grid-template-columns:\s*max-content minmax\(0, 1fr\) max-content/);
+    expect(css).not.toContain("@container rf-queue");
+    const status = /\.apply-queue-greeting-status\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(status).toMatch(/flex:\s*1;/);
+    expect(status).toMatch(/min-width:\s*0;/);
+    expect(status).toMatch(/overflow:\s*hidden;/);
+    expect(status).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(status).toMatch(/white-space:\s*nowrap;/);
   });
 });

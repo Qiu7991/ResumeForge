@@ -440,7 +440,6 @@ describe("ApplyQueuePanel 分页与刷新", () => {
  */
 describe("ApplyQueuePanel 批量生成招呼语", () => {
   function checkAllRows() {
-    // 第一列是行选择复选框（表头那个是全选，这里用「全选队列」按钮更直白）。
     fireEvent.click(
       screen.getByRole("button", { name: translate("zh-CN", "applyQueue.filter.selectAll") }),
     );
@@ -503,22 +502,25 @@ describe("ApplyQueuePanel 批量生成招呼语", () => {
 });
 
 describe("ApplyQueuePanel 岗位体检与优化指派（#15C / #15D）", () => {
-  it("「优化指派」只在勾选之后出现在工具栏", async () => {
+  it("从「更多批量」打开优化简历指派", async () => {
     apiMocks.listQueue.mockResolvedValue(queueList([{ ...BASE_ITEM }]));
 
     renderPanel();
 
-    // 没勾选时没有对象可优化，入口不该占工具栏宽度。
     await screen.findByText(BASE_ITEM.job_title);
     expect(
-      screen.queryByRole("button", { name: t("applyQueue.insights.fit.action") }),
+      screen.queryByRole("button", { name: t("applyQueue.action.moreBatch") }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: t("applyQueue.filter.selectAll") }));
 
-    expect(
-      await screen.findByRole("button", { name: t("applyQueue.insights.fit.action") }),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: t("applyQueue.action.moreBatch") }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: t("applyQueue.insights.fit.action") }),
+    );
+    expect(await screen.findByRole("dialog")).toHaveAccessibleName(
+      t("applyQueue.insights.fit.title"),
+    );
   });
 
   it("点行内「体检」只为这一条取数，并把结论显示在卡片里", async () => {

@@ -154,11 +154,12 @@ const applyQueue = {
   "applyQueue.filter.byStatus": "Filter by status",
   "applyQueue.filter.byAdmission": "Filter by admission",
   "applyQueue.filter.favoriteOnly": "Favorites only",
-  "applyQueue.filter.count": "{total} Jobs, {selected} selected",
-  "applyQueue.filter.countFiltered": "{total} Jobs, {shown} shown, {selected} selected",
+  "applyQueue.filter.count": "{total} Jobs",
+  "applyQueue.filter.countFiltered": "{shown} / {total} Jobs",
+  "applyQueue.filter.countSelected": "{selected} selected",
   "applyQueue.filter.selectAllHint":
     "Tick every applicable Job in the current list (works across pages); ticking nothing applies the whole queue in order",
-  "applyQueue.filter.selectAll": "Select all in queue",
+  "applyQueue.filter.selectAll": "Select all results",
   "applyQueue.filter.clearSelection": "Clear selection",
   "applyQueue.confirm.removeSelectedTitle": "Remove the selected Jobs from the queue?",
   "applyQueue.action.removeClosed": "Clear closed ({count})",
@@ -211,19 +212,17 @@ const applyQueue = {
   "applyQueue.toast.updated": "Queue item updated",
   "applyQueue.toast.savedConfirmed": "Saved and confirmed — ready to send",
   "applyQueue.toast.updateFailed": "Could not update the queue item",
-  "applyQueue.greeting.batchProgress": "Generating greetings: {current} ({done}/{total})",
+  "applyQueue.greeting.batchProgress": "Generating greetings: {current}",
+  "applyQueue.greeting.batchStopping": "Waiting for the current Job to finish: {current}",
   "applyQueue.greeting.batchStop": "Stop after the current Job",
   "applyQueue.greeting.batchDoneTitle": "Greetings generated: {ok} succeeded, {failed} failed",
   "applyQueue.greeting.batchSkipped": "{count} more were not processed (stopped)",
   "applyQueue.action.batchGreeting": "Generate greetings",
   "applyQueue.action.batchGreetingTooltip":
-    "Generates draft greetings for selected Jobs from each Job and Resume. You still confirm every draft before sending.",
-  "applyQueue.action.batchGreetingOverwrite": "Regenerate existing",
-  "applyQueue.action.batchGreetingOverwriteTooltip":
-    "When on, selected jobs that already have a greeting (including confirmed ones) will also be regenerated and reset to unconfirmed",
-  "applyQueue.action.batchGreetingRegenerate": "Regenerate greetings",
-  "applyQueue.action.batchGreetingRegenerateTooltip":
-    "Regenerate greetings for all selected jobs (overwrites existing greetings and resets them to unconfirmed)",
+    "Generates drafts for selected Jobs without greetings. Confirm the drafts before applying.",
+  "applyQueue.action.batchGreetingOptions": "Greeting generation options",
+  "applyQueue.action.batchGreetingRegenerate": "Regenerate and overwrite existing greetings",
+  "applyQueue.action.moreBatch": "More batch actions",
   "applyQueue.action.batchGreetingEmpty": "All selected Jobs already have greetings",
   "applyQueue.action.batchGreetingNone":
     "Selected Jobs have no usable Resume, so nothing could be generated",
@@ -302,7 +301,7 @@ const applyQueue = {
   "applyQueue.insights.inspect.history.failed": "{count} failed",
   "applyQueue.insights.inspect.history.noReply": "{count} no reply",
 
-  "applyQueue.insights.fit.action": "Optimize assignments",
+  "applyQueue.insights.fit.action": "Optimize Resume assignments",
   "applyQueue.insights.fit.title": "Optimize Resume assignment",
   "applyQueue.insights.fit.loading": "Calculating keyword coverage…",
   "applyQueue.insights.fit.error":

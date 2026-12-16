@@ -223,7 +223,7 @@ describe("ApplyQueuePanel 筛选、跨页全选与批量移出", () => {
     renderPanel();
 
     expect(await screen.findByText("待投岗位")).toBeInTheDocument();
-    expect(screen.getByText(/共 2 个岗位/)).toBeInTheDocument();
+    expect(screen.getByText("共 2 条")).toBeInTheDocument();
 
     // antd Select 交互按 CollectSiteFilters.test 的已验证模式：mouseDown(combobox, {button:0})
     // 打开下拉，option 用 .ant-select-item-option 作用域定位（不按 role 找，虚拟列表 name 不稳）。
@@ -237,7 +237,7 @@ describe("ApplyQueuePanel 筛选、跨页全选与批量移出", () => {
 
     expect(screen.getByText("待投岗位")).toBeInTheDocument();
     expect(screen.queryByText("已投岗位")).not.toBeInTheDocument();
-    expect(screen.getByText(/筛选出 1 个/)).toBeInTheDocument();
+    expect(screen.getByText("当前 1 / 2 条")).toBeInTheDocument();
   });
 
   it("按准入筛选支持「未分析」（admission 为空的条目）", async () => {
@@ -264,7 +264,7 @@ describe("ApplyQueuePanel 筛选、跨页全选与批量移出", () => {
     expect(screen.queryByText("可投岗位")).not.toBeInTheDocument();
   });
 
-  it("「全选队列」跨页选中全部可投条目，计数显示已选数量", async () => {
+  it("「全选当前」跨页选中全部可投条目，计数显示已选数量", async () => {
     // 11 条：若只选当前页会是 10——这条断言守住跨页语义。
     apiMocks.listQueue.mockResolvedValue(
       queueList(
@@ -276,8 +276,8 @@ describe("ApplyQueuePanel 筛选、跨页全选与批量移出", () => {
 
     renderPanel();
 
-    fireEvent.click(await screen.findByRole("button", { name: "全选队列" }));
-    expect(await screen.findByText(/已选 11 个/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "全选当前" }));
+    expect(await screen.findByText("已选 11 条")).toBeInTheDocument();
   });
 
   it("批量移出逐条调用移出接口，完成后清空选择并给出账目", async () => {
@@ -289,7 +289,7 @@ describe("ApplyQueuePanel 筛选、跨页全选与批量移出", () => {
     renderPanel();
 
     await screen.findByText("移出甲");
-    fireEvent.click(screen.getByRole("button", { name: "全选队列" }));
+    fireEvent.click(screen.getByRole("button", { name: "全选当前" }));
     fireEvent.click(screen.getByRole("button", { name: "移出所选" }));
 
     // 确认按钮在 Popconfirm 浮层里（两字按钮名会被插空格，用正则匹配）。
@@ -302,7 +302,7 @@ describe("ApplyQueuePanel 筛选、跨页全选与批量移出", () => {
 
     await waitFor(() => expect(apiMocks.removeQueueItem).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("已把 2 个岗位移出队列")).toBeInTheDocument();
-    expect(screen.getByText(/已选 0 个/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "清空选择" })).not.toBeInTheDocument();
   });
 
   it("「只看收藏」开关只留下收藏的条目（14B）", async () => {

@@ -159,11 +159,12 @@ const applyQueue = {
   "applyQueue.filter.byStatus": "按状态筛选",
   "applyQueue.filter.byAdmission": "按准入筛选",
   "applyQueue.filter.favoriteOnly": "只看收藏",
-  "applyQueue.filter.count": "共 {total} 个岗位，已选 {selected} 个",
-  "applyQueue.filter.countFiltered": "共 {total} 个岗位，筛选出 {shown} 个，已选 {selected} 个",
+  "applyQueue.filter.count": "共 {total} 条",
+  "applyQueue.filter.countFiltered": "当前 {shown} / {total} 条",
+  "applyQueue.filter.countSelected": "已选 {selected} 条",
   "applyQueue.filter.selectAllHint":
     "勾选当前列表里的全部可投岗位（跨页生效）；不勾选则整队列按顺序投递",
-  "applyQueue.filter.selectAll": "全选队列",
+  "applyQueue.filter.selectAll": "全选当前",
   "applyQueue.filter.clearSelection": "清空选择",
   "applyQueue.confirm.removeSelectedTitle": "把选中的岗位移出队列？",
   "applyQueue.action.removeClosed": "清理已关闭 ({count})",
@@ -214,20 +215,17 @@ const applyQueue = {
   "applyQueue.toast.savedConfirmed": "已保存并确认，可以投递",
   "applyQueue.toast.updateFailed": "更新失败",
   // ── 批量生成招呼语（2026-11-10）──────────────────────────────
-  "applyQueue.greeting.batchProgress": "正在生成招呼语：{current}（{done}/{total}）",
+  "applyQueue.greeting.batchProgress": "正在生成招呼语：{current}",
+  "applyQueue.greeting.batchStopping": "等待当前岗位收尾：{current}",
   "applyQueue.greeting.batchStop": "当前岗位完成后停止",
   "applyQueue.greeting.batchDoneTitle": "招呼语生成完成：成功 {ok} 个，失败 {failed} 个",
   "applyQueue.greeting.batchSkipped": "另有 {count} 个未处理（已停止）",
   /** 按钮：对勾选的、还没生成招呼语的岗位逐个生成。 */
   "applyQueue.action.batchGreeting": "批量生成招呼语",
-  "applyQueue.action.batchGreetingTooltip":
-    "对勾选的岗位逐个按「简历 + 岗位」生成招呼语（与编辑弹窗里那颗按钮同一套格式）。生成的是草稿，仍需你逐条确认后才会发出。",
-  "applyQueue.action.batchGreetingOverwrite": "覆盖重生成",
-  "applyQueue.action.batchGreetingOverwriteTooltip":
-    "开启后，对已勾选且已有招呼语的岗位也会重新生成（含已确认条目），生成后重置为待确认",
-  "applyQueue.action.batchGreetingRegenerate": "批量重生成招呼语",
-  "applyQueue.action.batchGreetingRegenerateTooltip":
-    "对所有已勾选岗位重新生成招呼语（会覆盖已有招呼语并重置为待确认，需逐条确认后再投递）",
+  "applyQueue.action.batchGreetingTooltip": "为选中且没有招呼语的岗位生成草稿，确认后才能投递。",
+  "applyQueue.action.batchGreetingOptions": "招呼语生成选项",
+  "applyQueue.action.batchGreetingRegenerate": "重新生成并覆盖已有",
+  "applyQueue.action.moreBatch": "更多批量",
   "applyQueue.action.batchGreetingEmpty": "勾选的岗位都已有招呼语，无需生成",
   "applyQueue.action.batchGreetingNone": "勾选的岗位没有可用的简历，无法生成",
 
@@ -305,7 +303,7 @@ const applyQueue = {
 
   // #15D 简历指派：命名一律「关键词覆盖」，不用「匹配度 / 参考分」（那是另一个口径，
   // 混用会让用户以为两者可比）。
-  "applyQueue.insights.fit.action": "优化指派",
+  "applyQueue.insights.fit.action": "优化简历指派",
   "applyQueue.insights.fit.title": "优化简历指派",
   "applyQueue.insights.fit.loading": "正在算关键词覆盖…",
   "applyQueue.insights.fit.error": "关键词覆盖算不出来；队列不受影响，可以继续。",

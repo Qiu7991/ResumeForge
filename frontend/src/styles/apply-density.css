@@ -31,22 +31,6 @@
   align-items: center;
 }
 
-/* 队列头部：F09 起由 Grid 排布三组（筛选 / 计数与批量动作 / 工具），
-   "一行 Space + nowrap" 的形态已不存在，这里只留密度档的下边距。
-   原先的 `.apply-queue-head-scroll` 已无对应 DOM（滚动容器换成 `.apply-queue-filters`，
-   见 applyInformationHierarchy.css），留着它只会让人以为还有一层滚动壳。 */
-.apply-queue-head {
-  margin-bottom: 4px;
-}
-
-/* 筛选组与工具组内的 Space 不换行：换行会把表头再往下推一行，宁可让筛选组横向滚，
-   也不要让图标组折成两排（高度直接翻倍）。 */
-.apply-queue-filters > .ant-space,
-.apply-queue-tools > .ant-space {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-
 /*
  * 吸底条右侧避让全局助手球（#14 P2，QA2 实测）。
  *
