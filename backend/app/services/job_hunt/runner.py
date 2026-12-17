@@ -17,6 +17,7 @@
 - ``on_progress`` 回调返回 False（调用方主动喊停）；
 - 抓取/解析抛异常（记录后停止——站点改版或风控，继续翻没有意义）。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -206,11 +207,16 @@ class JobHuntRunner:
                 return _finalize(report)
             report.pages_fetched += 1
             report.visited_pages.append(page)
+            previous_urls = (
+                seen.copy() if self._adapter.scroll_accumulates_cards and page > 1 else set()
+            )
             fresh: list[JobStub] = []
             for stub in page_stubs:
                 if not stub.url:
                     continue  # 没有链接的卡片无法去重也无法投递，直接丢弃
                 key = dedup_key(stub.url)
+                if key in previous_urls:
+                    continue
                 if key in seen:
                     report.duplicates += 1
                     if on_duplicate is not None:
@@ -284,11 +290,7 @@ def cdp_fetcher(
             selector = ""
 
     def _count_matches() -> int:
-        expr = (
-            f"document.querySelectorAll({json.dumps(selector)}).length"
-            if selector
-            else "0"
-        )
+        expr = f"document.querySelectorAll({json.dumps(selector)}).length" if selector else "0"
         value = client.evaluate(expr)
         return int(value) if isinstance(value, (int, float)) else 0
 
@@ -310,9 +312,7 @@ def cdp_fetcher(
                     on_timeout=lambda state: TimeoutError(
                         f"内容未渲染：{url}（等待 {selector} 超时，hits={state.get('hits')}）"
                     ),
-                    config=ReadyWait(
-                        timeout=content_wait_seconds, poll_interval=poll_interval
-                    ),
+                    config=ReadyWait(timeout=content_wait_seconds, poll_interval=poll_interval),
                 )
             except TimeoutError:
                 # 内容没等到也不直接失败：交给适配器判定（它可能能解析别的结构，

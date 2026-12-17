@@ -215,6 +215,14 @@ export interface JdExperience {
 }
 
 export interface CandidateJob {
+  recruiter_name?: string;
+  recruiter_title?: string;
+  recruiter_kind?: "decision_maker" | "recruiter" | "";
+  hr_active?: string;
+  seen_count?: number;
+  seen_days?: number;
+  first_seen_at?: string | null;
+  repeat_active_warning?: boolean;
   id: number;
   title: string;
   company: string;

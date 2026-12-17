@@ -20,6 +20,13 @@
  * `bulkEnqueue.*` 语言包里（2026-10-27 已迁移）。这里当参数接收，不重复存一份。
  */
 const collectResult = {
+  "collectResult.signal.direct": "业务/老板直招",
+  "collectResult.signal.warning": "疑似刷活跃挂岗",
+  "collectResult.signal.hr": "专职招聘",
+  "collectResult.signal.only": "只看业务/老板直招（{count}）",
+  "collectResult.signal.hide": "隐藏疑似刷活跃挂岗（{count}）",
+  "collectResult.signal.poster": "发帖人 {name} · {title} · 活跃状态 {active}",
+  "collectResult.signal.history": "首次采集 {date} · 共 {days} 天，采样 {count} 次",
   "collectResult.filter.keyword": "搜索岗位、公司或城市",
   "collectResult.emptySearch": "没有找到匹配的岗位",
   "collectResult.column.actions": "操作",
@@ -31,7 +38,7 @@ const collectResult = {
   "collectResult.action.deleted": "已淘汰 {count} 个候选岗位",
   "collectResult.action.deleteFailed": "淘汰岗位失败，请重试",
   "collectResult.action.batchLimit": "一次最多处理 {limit} 个岗位，请减少选中的岗位",
-  "collectResult.action.selectPriorities": "全选优先处理（{count}）",
+  "collectResult.action.selectPriorities": "全选达标（{count}）",
   "collectResult.action.scoreSelected": "为选中评分（{count}）",
   "collectResult.action.scoreUnscored": "补评未评分（{count}）",
   "collectResult.action.scoreFailed": "评分启动失败，请重试",
@@ -58,6 +65,13 @@ const collectResult = {
 
   "collectResult.view.current": "本轮结果（{count}）",
   "collectResult.view.pending": "全部待导入（{count}）",
+  "collectResult.view.eligiblePending": "待导入（{count}）",
+  "collectResult.view.lowScore": "低分已过滤（{count}）",
+  "collectResult.hintLowScore":
+    "这些岗位已评出低分，不占用待导入。保留它们可避免下次重复采集和评分。调低最低匹配分可立即召回。",
+  "collectResult.emptyLowScore": "没有低分已过滤的岗位",
+  "collectResult.emptyCurrentLowScore":
+    "本轮没有达到 {score} 分的岗位，其余 {count} 条低分已归入「低分已过滤」",
   "collectResult.view.imported": "已导入",
   "collectResult.sort.label": "待导入岗位排序",
   "collectResult.sort.latest": "最新采集",

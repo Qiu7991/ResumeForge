@@ -8,7 +8,13 @@ from dataclasses import dataclass, field
 from ...models.job import Job
 from ...models.material import CandidateJob
 from .. import trash
-from ..collect_duplicates import MAX_DUPLICATE_ITEMS, DuplicateItem, build_duplicate_item
+from ..collect_duplicates import (
+    MAX_DUPLICATE_ITEMS,
+    MAX_IN_RUN_DUPLICATE_ITEMS,
+    DuplicateItem,
+    build_duplicate_item,
+)
+from ..job.job_service import JobIdentityMatch
 from ..sites.base import SearchResult
 
 
@@ -45,6 +51,7 @@ class CollectReport:
     unmapped_conditions: list[str] = field(default_factory=list)
     duplicate_items: list[DuplicateItem] = field(default_factory=list)
     skipped_in_run: int = 0
+    in_run_duplicate_items: list[DuplicateItem] = field(default_factory=list)
 
     def skip_duplicate(
         self,
@@ -52,6 +59,7 @@ class CollectReport:
         existing: Job | CandidateJob | None = None,
         *,
         run_id: int | None = None,
+        match_type: JobIdentityMatch = "",
     ) -> None:
         if (
             isinstance(existing, CandidateJob)
@@ -62,7 +70,12 @@ class CollectReport:
         self.skipped += 1
         if existing is None:
             self.skipped_in_run += 1
-        elif isinstance(existing, Job) and trash.is_deleted(existing):
+            if len(self.in_run_duplicate_items) < MAX_IN_RUN_DUPLICATE_ITEMS:
+                self.in_run_duplicate_items.append(build_duplicate_item(result))
+            return
+        if isinstance(existing, Job) and trash.is_deleted(existing):
             self.skipped_trashed += 1
         if len(self.duplicate_items) < MAX_DUPLICATE_ITEMS:
-            self.duplicate_items.append(build_duplicate_item(result, existing))
+            self.duplicate_items.append(
+                build_duplicate_item(result, existing, match_type=match_type)
+            )

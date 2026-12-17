@@ -1,66 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { App as AntdApp } from "antd";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { expect, it } from "vitest";
 import { t } from "../../i18n";
 import { SAVED_DUPLICATE } from "../../test/collectDuplicatesFixture";
 import type { ApplyTaskDetail } from "../../types";
-import type { CollectTaskSnapshot, JobHuntStatus } from "../../types/jobHunt";
+import type { CollectTaskSnapshot } from "../../types/jobHunt";
 import { HUNT_STORAGE_KEYS } from "./huntFilterStorage";
-import NativeJobHuntView from "./NativeJobHuntView";
-
-const mocks = vi.hoisted(() => ({
-  task: null as CollectTaskSnapshot | null,
-  restore: vi.fn(),
-  start: vi.fn(),
-  control: vi.fn(),
-  listCandidateJobs: vi.fn(),
-  listCandidateJobsPage: vi.fn(),
-  importCandidateJobs: vi.fn(),
-  listJobFolders: vi.fn(),
-  getCandidateScoreTask: vi.fn(),
-  getCollectConfig: vi.fn(),
-  getCurrentTask: vi.fn(),
-  getCollectTaskDetail: vi.fn(),
-}));
-
-vi.mock("../../hooks/useCollectTask", () => ({
-  useCollectTask: () => ({
-    state: { task: mocks.task, error: "", starting: false },
-    restore: mocks.restore,
-    start: mocks.start,
-    control: mocks.control,
-  }),
-}));
-
-vi.mock("../../api/candidateJob", async (original) => ({
-  ...(await original<typeof import("../../api/candidateJob")>()),
-  listCandidateJobs: mocks.listCandidateJobs,
-  listCandidateJobsPage: mocks.listCandidateJobsPage,
-  importCandidateJobs: mocks.importCandidateJobs,
-  getCandidateScoreTask: mocks.getCandidateScoreTask,
-}));
-
-vi.mock("../../api/jobFolders", () => ({ listJobFolders: mocks.listJobFolders }));
-vi.mock("../../api/jobHunt", async (original) => ({
-  ...(await original<typeof import("../../api/jobHunt")>()),
-  getJobHuntCities: async () => ({ cities: [], source: "fallback", fetched_at: null }),
-}));
-
-vi.mock("../../api/apply", async (original) => ({
-  ...(await original<typeof import("../../api/apply")>()),
-  getCollectConfig: mocks.getCollectConfig,
-  getCurrentTask: mocks.getCurrentTask,
-  getCollectTaskDetail: mocks.getCollectTaskDetail,
-}));
-
-vi.mock("../../features/apply/BrowserStatusBar", () => ({ default: () => null }));
-
-const status: JobHuntStatus = {
-  backend: "native",
-  platforms: [{ key: "example", name: "Example Platform" }],
-};
+import { mocks, page } from "./NativeJobHuntView.testSetup";
 
 const snapshot: CollectTaskSnapshot = {
   task_id: "example-task",
@@ -102,26 +48,6 @@ const favorites: ApplyTaskDetail = {
 function selectFavorites() {
   fireEvent.click(screen.getByRole("radio", { name: t("applyCollect.source.interestSync") }));
 }
-
-function page() {
-  return (
-    <MemoryRouter>
-      <AntdApp>
-        <NativeJobHuntView status={status} />
-      </AntdApp>
-    </MemoryRouter>
-  );
-}
-
-beforeEach(() => {
-  vi.resetAllMocks();
-  window.localStorage.clear();
-  mocks.task = null;
-  mocks.listCandidateJobs.mockResolvedValue([]);
-  mocks.listJobFolders.mockResolvedValue({ items: [] });
-  mocks.getCandidateScoreTask.mockResolvedValue({ running: false });
-});
-afterEach(cleanup);
 
 it("shows one candidate surface and persists the collapsed filters", async () => {
   const renderResult = render(page());
@@ -194,7 +120,7 @@ it.each([null, 23])(
 
     const row = await screen.findByRole("row", { name: /Platform Engineer/ });
     expect(
-      screen.getByRole("radio", { name: t("collectResult.view.pending", { count: 1 }) }),
+      screen.getByRole("radio", { name: t("collectResult.view.eligiblePending", { count: 1 }) }),
     ).toBeChecked();
     expect(screen.getByText(t("jobFolders.uncategorized"))).toBeVisible();
     if (folderId) {
@@ -215,7 +141,9 @@ it.each([null, 23])(
       expect(mocks.importCandidateJobs).toHaveBeenCalledExactlyOnceWith([7], folderId),
     );
     expect(
-      await screen.findByRole("radio", { name: t("collectResult.view.pending", { count: 0 }) }),
+      await screen.findByRole("radio", {
+        name: t("collectResult.view.eligiblePending", { count: 0 }),
+      }),
     ).toBeChecked();
     expect(screen.getByText(t("collectResult.review.title", { count: 1 }))).toBeVisible();
   },
@@ -284,7 +212,9 @@ it("opens the completed favorites run once and imports new and previously staged
 
   render(page());
   selectFavorites();
-  await screen.findByRole("radio", { name: t("collectResult.view.pending", { count: 301 }) });
+  await screen.findByRole("radio", {
+    name: t("collectResult.view.eligiblePending", { count: 301 }),
+  });
   await waitFor(() => expect(mocks.getCollectTaskDetail).toHaveBeenCalledWith(19));
   finish({
     ...favorites,
@@ -311,7 +241,7 @@ it("opens the completed favorites run once and imports new and previously staged
   );
 
   const allPending = screen.getByRole("radio", {
-    name: t("collectResult.view.pending", { count: 301 }),
+    name: t("collectResult.view.eligiblePending", { count: 301 }),
   });
   fireEvent.click(allPending);
   const requestCount = mocks.listCandidateJobs.mock.calls.length;
@@ -344,7 +274,7 @@ it("opens the completed favorites run once and imports new and previously staged
   ).toBeChecked();
 });
 
-it("defaults to newest collection in favorites and can switch to match score", async () => {
+it("keeps the cutoff across sorts and persists the unlimited setting", async () => {
   const recent = { id: 7, title: "New unscored job", created_at: "2026-11-18T13:00:00" };
   const scored = {
     id: 8,
@@ -352,39 +282,33 @@ it("defaults to newest collection in favorites and can switch to match score", a
     created_at: "2026-11-18T12:00:00",
     score_total: 94,
   };
+  const low = { id: 9, title: "Low-scoring job", score_total: 55 };
   mocks.getCollectConfig.mockResolvedValue({});
   mocks.getCurrentTask.mockResolvedValue(null);
   mocks.listCandidateJobs.mockImplementation(async ({ sort }) =>
-    sort === "created_desc" ? [recent, scored] : [scored, recent],
+    sort === "created_desc" ? [recent, scored, low] : [scored, low, recent],
   );
-  render(page());
+  const view = render(page());
   selectFavorites();
   expect(
-    await screen.findByRole("radio", { name: t("collectResult.view.pending", { count: 2 }) }),
-  ).toBeChecked();
-  expect(
-    screen.getByRole("radio", { name: t("collectResult.view.current", { count: 0 }) }),
-  ).toBeDisabled();
-  expect(screen.getByRole("radio", { name: t("collectResult.sort.latest") })).toBeChecked();
-  await waitFor(() => {
-    const rows = screen.getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent(recent.title);
-    expect(rows[1]).toHaveTextContent(scored.title);
-  });
-  fireEvent.click(screen.getByRole("radio", { name: t("collectResult.sort.score") }));
-  await waitFor(() =>
-    expect(mocks.listCandidateJobs).toHaveBeenLastCalledWith({
-      status: "pending",
-      sort: "score_desc",
+    await screen.findByRole("radio", {
+      name: t("collectResult.view.eligiblePending", { count: 2 }),
     }),
-  );
-  expect(screen.getByRole("row", { name: /Earlier scored job/ })).toBeVisible();
-  expect(screen.queryByRole("row", { name: /New unscored job/ })).not.toBeInTheDocument();
-  fireEvent.click(
-    screen.getByRole("button", { name: new RegExp(t("aiJobs.hunt.below", { score: 70 })) }),
-  );
-  await waitFor(() => expect(screen.getByRole("row", { name: /New unscored job/ })).toBeVisible());
+  ).toBeChecked();
+  expect(screen.getByRole("radio", { name: t("collectResult.sort.latest") })).toBeChecked();
+  expect(screen.getAllByRole("row")[1]).toHaveTextContent(recent.title);
+  fireEvent.click(screen.getByRole("radio", { name: t("collectResult.sort.score") }));
+  await waitFor(() => expect(screen.getAllByRole("row")[1]).toHaveTextContent(scored.title));
+  expect(screen.getByText(recent.title)).toBeVisible();
+  expect(screen.queryByText(low.title)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: t("aiJobs.hunt.thresholdAny") }));
+  expect(screen.getByText(low.title)).toBeVisible();
+  expect(screen.getByRole("button", { name: t("collectResult.action.selectAll") })).toBeEnabled();
+  expect(window.localStorage.getItem("aiJobs.scoreThreshold")).toBe("0");
+  view.unmount();
+  render(page());
+  expect(screen.getByRole("spinbutton", { name: t("aiJobs.hunt.threshold") })).toHaveValue("0");
+  expect(await screen.findByText(low.title)).toBeVisible();
 });
 
 it("splits pasted keywords and remembers a newly added word for selection after removal", async () => {

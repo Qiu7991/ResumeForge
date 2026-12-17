@@ -19,6 +19,7 @@
 5. **不持久化**：进程重启后任务丢失是**预期**的——这类任务的生命周期就是几分钟，
    持久化反而要处理"重启后任务状态不明"的麻烦。
 """
+
 from __future__ import annotations
 
 import logging
@@ -30,7 +31,13 @@ from typing import Any
 
 from ...models.job import Job
 from ...models.material import CandidateJob
-from ..collect_duplicates import MAX_DUPLICATE_ITEMS, DuplicateItem, build_duplicate_item
+from ..collect_duplicates import (
+    MAX_DUPLICATE_ITEMS,
+    MAX_IN_RUN_DUPLICATE_ITEMS,
+    DuplicateItem,
+    build_duplicate_item,
+)
+from ..job.job_service import JobIdentityMatch
 from ..sites.base import SearchResult
 
 logger = logging.getLogger(__name__)
@@ -77,6 +84,8 @@ class CollectTask:
     duplicates: int = 0
     duplicate_items: list[DuplicateItem] = field(default_factory=list)
     duplicate_items_total: int = 0
+    in_run_duplicate_count: int = 0
+    in_run_duplicate_items: list[DuplicateItem] = field(default_factory=list)
     # 多关键词的进度：当前第几个 / 共几个、当前关键词。界面上要能看出"在跑第 2 个词"，
     # 否则一趟 4 个关键词 × 3 页要跑好几分钟，用户只看到一个总数在慢慢涨。
     keyword_index: int = 0
@@ -105,10 +114,24 @@ class CollectTask:
     def __post_init__(self) -> None:
         self._resume.set()
 
-    def record_duplicate(self, result: SearchResult, existing: Job | CandidateJob | None = None) -> None:
+    def record_duplicate(
+        self,
+        result: SearchResult,
+        existing: Job | CandidateJob | None = None,
+        *,
+        match_type: JobIdentityMatch = "",
+    ) -> None:
+        if existing is None:
+            self.in_run_duplicate_count += 1
+            if len(self.in_run_duplicate_items) < MAX_IN_RUN_DUPLICATE_ITEMS:
+                self.in_run_duplicate_items.append(build_duplicate_item(result))
+            return
+        self.duplicates += 1
         self.duplicate_items_total += 1
         if len(self.duplicate_items) < MAX_DUPLICATE_ITEMS:
-            self.duplicate_items.append(build_duplicate_item(result, existing))
+            self.duplicate_items.append(
+                build_duplicate_item(result, existing, match_type=match_type)
+            )
 
     def snapshot(self) -> dict[str, Any]:
         """给前端的只读快照（不含 Event 这类不可序列化对象）。"""
@@ -135,6 +158,8 @@ class CollectTask:
             "duplicates": self.duplicates,
             "duplicate_items": [item.copy() for item in self.duplicate_items],
             "duplicate_items_total": self.duplicate_items_total,
+            "in_run_duplicate_count": self.in_run_duplicate_count,
+            "in_run_duplicate_items": [item.copy() for item in self.in_run_duplicate_items],
             "unapplied_filters": list(self.unapplied_filters),
             "tag_filtered": self.tag_filtered,
             "salary_filtered": self.salary_filtered,

@@ -63,12 +63,16 @@ def with_queue_flags(db: Session, rows: list[CandidateJob]) -> list[CandidateJob
             .filter(Job.id.in_(linked_job_ids), live_only(Job))
             .all()
         }
+    from .job_hunt.candidate_signals import batch_candidate_signals
+
+    signals = batch_candidate_signals(db, rows)
     out: list[CandidateJobOut] = []
     for row in rows:
         item = CandidateJobOut.model_validate(row)
         out.append(
             item.model_copy(
                 update={
+                    **signals[row.id],
                     "jd_experience": candidate_jd_experience(row),
                     "in_apply_queue": bool(
                         row.imported_job_id and int(row.imported_job_id) in queued

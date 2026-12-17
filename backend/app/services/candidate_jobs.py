@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 
+from sqlalchemy import select, update
 from sqlalchemy.orm import Query, Session
 
 from ..models.material import (
@@ -17,7 +18,7 @@ from ..models.material import (
     CANDIDATE_JOB_STATUSES,
     CandidateJob,
 )
-from ..schemas.material import CandidateJobCreate, CandidateJobUpdate
+from ..schemas.material import CandidateJobCreate, CandidateJobUpdate, ForceStageCandidateRequest
 from .candidate_jobs_import import (
     RECOGNITION_SOURCE_COLLECT as RECOGNITION_SOURCE_COLLECT,
 )
@@ -27,7 +28,7 @@ from .candidate_jobs_import import (
 from .candidate_jobs_import import (
     import_candidates as import_candidates,
 )
-from .job.job_service import find_by_job_identity
+from .job.job_service import JobIdentityMatch, find_by_job_identity_detail
 from .trash import get_live, live_only, soft_delete
 
 logger = logging.getLogger(__name__)
@@ -272,6 +273,37 @@ def stage_candidate_job(
     return candidate
 
 
+def force_stage_candidate(
+    db: Session, payload: ForceStageCandidateRequest
+) -> tuple[CandidateJob, bool]:
+    candidate = None
+    if payload.source_url:
+        matching_id = (
+            select(CandidateJob.id)
+            .where(
+                CandidateJob.source_url == payload.source_url,
+                CandidateJob.status == CANDIDATE_JOB_PENDING,
+                live_only(CandidateJob),
+            )
+            .order_by(CandidateJob.id)
+            .limit(1)
+            .scalar_subquery()
+        )
+        # Start with a write so concurrent SQLite requests serialize lookup and insertion.
+        candidate = db.scalars(
+            update(CandidateJob)
+            .where(CandidateJob.id == matching_id)
+            .values(skip_similar_dedup=True)
+            .returning(CandidateJob)
+        ).first()
+    created = candidate is None
+    if candidate is None:
+        candidate = stage_candidate_job(db, **payload.model_dump())
+        candidate.skip_similar_dedup = True
+    db.commit()
+    return candidate, created
+
+
 def find_staged_candidate(
     db: Session, *, title: str = "", company: str = "", source_url: str = ""
 ) -> CandidateJob | None:
@@ -285,7 +317,13 @@ def find_staged_candidate(
     "这条我不要了"，若它继续算已存在，采集就会一直跳过这条岗位——用户既看不到它（列表里
     没有），也采不回来，只能靠想起来去回收站恢复。删掉就该能重新采。
     """
-    return find_by_job_identity(
+    return find_staged_candidate_detail(db, title=title, company=company, source_url=source_url)[0]
+
+
+def find_staged_candidate_detail(
+    db: Session, *, title: str = "", company: str = "", source_url: str = ""
+) -> tuple[CandidateJob | None, JobIdentityMatch]:
+    return find_by_job_identity_detail(
         db,
         CandidateJob,
         title=title,

@@ -4,6 +4,7 @@
 不连真实网站（E17）；浏览器路径只测「没有抓取器时拒绝运行」与 cdp_fetcher 的
 消息编排（假 CDP 客户端），不启动任何真实浏览器（红线 3）。
 """
+
 from __future__ import annotations
 
 import pytest
@@ -36,8 +37,10 @@ class FakeAdapter(JobSiteAdapter):
         page = int(html.split("page=")[1])
         if page in self._fail_pages:
             raise JobParseError("卡片结构不认识", site_key=self.key)
-        return [JobStub(title=t, company=f"公司{t}", url=f"https://fake.example/job/{t}.html")
-                for t in self._pages.get(page, [])]
+        return [
+            JobStub(title=t, company=f"公司{t}", url=f"https://fake.example/job/{t}.html")
+            for t in self._pages.get(page, [])
+        ]
 
     def parse_detail(self, html: str) -> JobDetail:  # pragma: no cover - runner 不用
         raise NotImplementedError
@@ -63,6 +66,20 @@ def test_pagination_and_dedup():
     assert report.pages_fetched == 4
     assert report.stopped_reason == "no_results"
     assert report.visited_pages == [1, 2, 3, 4]
+
+
+def test_boss_accumulated_cards_do_not_trigger_duplicate_callback():
+    from app.services.job_hunt.sites.boss import BossAdapter
+
+    adapter = FakeAdapter({1: ["A", "B"], 2: ["A", "B", "C", "C"], 3: ["A", "B", "C", "D"]})
+    adapter.scroll_accumulates_cards = BossAdapter.scroll_accumulates_cards
+    duplicates = []
+    report = JobHuntRunner(adapter, max_pages=3).run(
+        {}, fetch=fake_fetch, on_duplicate=duplicates.append
+    )
+    assert stubs_of(report) == ["A", "B", "C", "D"]
+    assert report.duplicates == 1
+    assert [stub.title for stub in duplicates] == ["C"]
 
 
 def test_max_pages_cap():
@@ -118,7 +135,8 @@ def test_progress_stop_requested():
 def test_progress_none_keeps_going():
     adapter = FakeAdapter({1: ["A"], 2: ["B"], 3: ["C"]})
     report = JobHuntRunner(adapter, max_pages=9).run(
-        {}, fetch=fake_fetch, on_progress=lambda *a: None)
+        {}, fetch=fake_fetch, on_progress=lambda *a: None
+    )
     # on_progress 返回 None 不喊停：三页全部采完（第 4 页空 → no_results）
     assert stubs_of(report) == ["A", "B", "C"]
     assert report.stopped_reason == "no_results"
@@ -132,8 +150,9 @@ def test_no_fetcher_rejected():
 
 def test_criteria_dict_normalization():
     adapter = FakeAdapter({1: ["A"]})
-    JobHuntRunner(adapter, max_pages=1).run({"keywords": "AI", "city": "广州", "page_size": 15,
-                                             "salary_min": 8}, fetch=fake_fetch)
+    JobHuntRunner(adapter, max_pages=1).run(
+        {"keywords": "AI", "city": "广州", "page_size": 15, "salary_min": 8}, fetch=fake_fetch
+    )
     # keywords 进 URL；extra 键（salary_min）不炸、由适配器自行决定用不用
     assert adapter.built_urls == ["search?kw=AI&page=1"]
     qc = criteria_from({"keywords": "AI", "salary_min": 8})
@@ -145,7 +164,10 @@ def test_criteria_dict_normalization():
 def test_stubs_without_url_dropped():
     class NoUrlAdapter(FakeAdapter):
         def parse_list(self, html: str) -> list[JobStub]:
-            return [JobStub(title="无链岗位", url=""), JobStub(title="A", url="https://fake.example/job/A.html")]
+            return [
+                JobStub(title="无链岗位", url=""),
+                JobStub(title="A", url="https://fake.example/job/A.html"),
+            ]
 
     report = JobHuntRunner(NoUrlAdapter({1: ["A"]})).run({}, fetch=fake_fetch)
     assert stubs_of(report) == ["A"]
@@ -245,16 +267,20 @@ class _SelectorRecorder:
         return None
 
     def waited_for(self) -> list[str]:
-        return [
-            e for e in self.expressions if "querySelectorAll" in e and "outerHTML" not in e
-        ]
+        return [e for e in self.expressions if "querySelectorAll" in e and "outerHTML" not in e]
 
 
-class _DetailAdapter:
+class _DetailAdapter(FakeAdapter):
     """只声明两个选择器的假适配器。"""
 
-    content_ready_selector = lambda self: "li.job-card-box"  # noqa: E731
-    detail_ready_selector = lambda self: ".job-sec-text"  # noqa: E731
+    def __init__(self):
+        super().__init__({})
+
+    def content_ready_selector(self) -> str:
+        return "li.job-card-box"
+
+    def detail_ready_selector(self) -> str:
+        return ".job-sec-text"
 
 
 def test_cdp_fetcher_list_mode_waits_for_list_selector():

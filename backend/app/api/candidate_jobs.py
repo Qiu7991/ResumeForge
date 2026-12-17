@@ -22,6 +22,8 @@ from ..schemas.material import (
     CandidateJobBulkImportOut,
     CandidateJobBulkImportRequest,
     CandidateJobOut,
+    ForceStageCandidateOut,
+    ForceStageCandidateRequest,
 )
 from ..services.actions import add_action_route
 from ..services.actions.catalog import registered_action
@@ -34,6 +36,7 @@ from ..services.candidate_csv import (
 from ..services.candidate_jobs import (
     bulk_delete_candidate_jobs,
     delete_candidate_job,
+    force_stage_candidate,
     import_candidates,
     list_candidate_job_ids,
     list_candidate_jobs_page,
@@ -104,6 +107,14 @@ def read_candidate_jobs_page(
 
 
 add_action_route(router, registered_action("create_candidate_job"), route_path="")
+
+
+@router.post("/force-stage", response_model=ForceStageCandidateOut)
+def force_stage_candidate_job(payload: ForceStageCandidateRequest, db: Session = Depends(get_db)):
+    candidate, created = force_stage_candidate(db, payload)
+    return ForceStageCandidateOut(
+        candidate=CandidateJobOut.model_validate(candidate), created=created
+    )
 
 
 @router.post("/import", response_model=CandidateJobBulkImportOut)

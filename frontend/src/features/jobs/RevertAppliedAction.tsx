@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 import { App, Button, Popover, Space, Typography } from "antd";
 import { type ReactElement, useState } from "react";
-import { revertAppliedJob, type RevertAppliedJobResult } from "../../api/jobs";
+import { revertAppliedJob, type JobAppliedStatusResult } from "../../api/jobs";
 import { RowActions, type RowActionItem } from "../../components/common/RowActions";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import { JOB_STATUS_APPLIED, JOB_STATUS_OPEN } from "../../types";
 import { normalizeJobStatus } from "./jobStatusText";
+import { MarkAppliedAction } from "./MarkAppliedAction";
+import { useMarkAppliedAction } from "./useMarkAppliedAction";
 
-type OnReverted = (result: RevertAppliedJobResult) => void;
+type OnChanged = (result: JobAppliedStatusResult) => void;
 type JobStatus = { id: number; status: string };
 
 interface ActionProps {
   job: JobStatus;
-  onReverted?: OnReverted;
+  onReverted?: OnChanged;
 }
 
 function isApplied(job: JobStatus) {
@@ -28,7 +30,7 @@ function RevertAppliedPopover({
   children,
 }: {
   job: JobStatus;
-  onReverted: OnReverted;
+  onReverted: OnChanged;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactElement;
@@ -94,7 +96,7 @@ function RevertAppliedPopover({
   );
 }
 
-export function RevertAppliedAction({ job, onReverted }: ActionProps) {
+function RevertAppliedAction({ job, onReverted }: ActionProps) {
   useLocale();
   const [open, setOpen] = useState(false);
   if (!isApplied(job) || !onReverted) return null;
@@ -105,17 +107,45 @@ export function RevertAppliedAction({ job, onReverted }: ActionProps) {
   );
 }
 
+export function JobAppliedAction({ job, onChanged }: { job: JobStatus; onChanged?: OnChanged }) {
+  if (!onChanged) return null;
+  return isApplied(job) ? (
+    <RevertAppliedAction job={job} onReverted={onChanged} />
+  ) : (
+    <MarkAppliedAction jobId={job.id} onMarked={onChanged} />
+  );
+}
+
 export function JobRowActions({
   job,
-  onReverted,
+  onChanged,
   primary,
   more,
   disabled,
-}: ActionProps & { primary: RowActionItem[]; more: RowActionItem[]; disabled: boolean }) {
+}: {
+  job: JobStatus;
+  onChanged?: OnChanged;
+  primary: RowActionItem[];
+  more: RowActionItem[];
+  disabled: boolean;
+}) {
   useLocale();
   const [activePopup, setActivePopup] = useState<"menu" | "correction" | null>(null);
-  if (!isApplied(job) || !onReverted) {
-    return <RowActions primary={primary} more={more} disabled={disabled} />;
+  const { mark, pending } = useMarkAppliedAction(onChanged);
+  if (!isApplied(job) || !onChanged) {
+    const markAction = {
+      key: "mark-applied",
+      label: t("jobTable.markApplied.action"),
+      disabled: pending.has(job.id),
+      onClick: () => mark(job.id),
+    };
+    return (
+      <RowActions
+        primary={primary}
+        more={onChanged ? [...more, markAction] : more}
+        disabled={disabled}
+      />
+    );
   }
   const correction = {
     key: "revert-applied",
@@ -125,7 +155,7 @@ export function JobRowActions({
   return (
     <RevertAppliedPopover
       job={job}
-      onReverted={onReverted}
+      onReverted={onChanged}
       open={activePopup === "correction" && !disabled}
       onOpenChange={(next) => {
         if (!next) setActivePopup((current) => (current === "correction" ? null : current));

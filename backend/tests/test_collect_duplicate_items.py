@@ -32,7 +32,9 @@ OLD_DATE_ISO = "2019-04-25T12:30:00+00:00"
 
 def _seed_known(db, urls):
     live = Job(title="Product Designer", source_url=urls[0], created_at=OLD_DATE)
-    candidate = CandidateJob(title="Developer", source_url=urls[1], created_at=OLD_DATE)
+    candidate = CandidateJob(
+        title="Developer", source_url=urls[1], created_at=OLD_DATE, score_total=23
+    )
     deleted = Job(
         title="Researcher", source_url=urls[2], created_at=OLD_DATE, deleted_at=datetime(2024, 1, 1)
     )
@@ -75,16 +77,22 @@ def test_collector_keeps_first_saved_dates_in_task_history(db_session, client, s
 
     assert report.collected == 0
     assert report.skipped == 4
-    assert _details(report.duplicate_items) == [*expected, ("in_run", None, None)]
+    assert _details(report.duplicate_items) == expected
+    assert _details(report.in_run_duplicate_items) == [("in_run", None, None)]
+    assert report.duplicate_items[1]["existing_score"] == 23
     if source == "interest":
         assert task.config["interest_previously_collected"] == 2
-    assert report.duplicate_items[0] == {
+    item = report.duplicate_items[0]
+    assert {key: item[key] for key in item if key not in {"source", "job_type"}} == {
         "title": cards[0]["jobName"],
         "company": cards[0]["brandName"],
         "city": cards[0]["unifyLocationDetail"],
         "salary": cards[0]["salaryDesc"],
         "source_url": urls[0],
         "reason": "existing_job",
+        "match_type": "url",
+        "existing_title": "Product Designer",
+        "existing_score": None,
         "existing_id": expected[0][1],
         "existing_created_at": OLD_DATE_ISO,
     }
@@ -93,7 +101,8 @@ def test_collector_keeps_first_saved_dates_in_task_history(db_session, client, s
     [summary] = client.get("/api/apply/tasks/page?kind=collect").json()["items"]
     for payload in (detail, summary):
         assert payload["config"]["duplicate_items"] == report.duplicate_items
-        assert payload["config"]["duplicate_items_total"] == 4
+        assert payload["config"]["duplicate_items_total"] == 3
+        assert payload["config"]["in_run_duplicate_count"] == 1
         assert payload["config"]["duplicate_items_truncated"] is False
 
 
@@ -103,8 +112,12 @@ def test_stopping_collector_preserves_list_duplicates(db_session):
     db_session.add(Job(title=card["jobName"], source_url=url, created_at=OLD_DATE))
     task = _task(db_session)
     task.config = {"source": "interest"}
-    browser = _ScriptedClient({1: _interest_payload(1, [card], has_more=True, total=2)})
-    browser.close = lambda: None
+
+    class Browser(_ScriptedClient):
+        def close(self):
+            pass
+
+    browser = Browser({1: _interest_payload(1, [card], has_more=True, total=2)})
 
     def checkpoint():
         if browser.requested_pages:
@@ -144,7 +157,9 @@ def test_stopping_collector_preserves_list_duplicates(db_session):
 
 def test_collector_classifies_candidate_staged_earlier_in_same_batch_as_in_run(db_session):
     results = [
-        SearchResult(title="Designer", company="Example Lab", url=f"https://example.com/jobs/{index}")
+        SearchResult(
+            title="Designer", company="Example Lab", url=f"https://example.com/jobs/{index}"
+        )
         for index in range(2)
     ]
     task = _task(db_session)
@@ -156,8 +171,9 @@ def test_collector_classifies_candidate_staged_earlier_in_same_batch_as_in_run(d
         _config(source="search"),
     )
     assert report.collected == 1
-    assert _details(report.duplicate_items) == [("in_run", None, None)]
-    assert report.duplicate_items[0]["source_url"] == results[1].url
+    assert report.duplicate_items == []
+    assert _details(report.in_run_duplicate_items) == [("in_run", None, None)]
+    assert report.in_run_duplicate_items[0]["source_url"] == results[1].url
 
 
 @pytest.mark.parametrize("stopped", [False, True])
@@ -187,7 +203,9 @@ def test_keyword_task_reports_persisted_and_page_duplicates(db_session, monkeypa
         return fake_fetch(url)
 
     monkeypatch.setattr(
-        job_hunt_tasks, "get_registry", lambda: SimpleNamespace(resolve=lambda _key: FakeAdapter(pages))
+        job_hunt_tasks,
+        "get_registry",
+        lambda: SimpleNamespace(resolve=lambda _key: FakeAdapter(pages)),
     )
     monkeypatch.setattr(job_hunt_tasks, "get_collect_manager", lambda: manager)
     monkeypatch.setattr(job_hunt_tasks, "acquire_client", lambda _db: object())
@@ -207,25 +225,68 @@ def test_keyword_task_reports_persisted_and_page_duplicates(db_session, monkeypa
     result = job_hunt_tasks.get_collect_task_result("test-run")
     in_run = [("in_run", None, None)] * (1 if stopped else 7)
     for payload in (state, result):
-        assert payload["duplicate_items_total"] == len(in_run) + len(expected)
-        assert _details(payload["duplicate_items"]) == [*in_run, *expected]
+        assert payload["duplicate_items_total"] == payload["duplicates"] == len(expected)
+        assert _details(payload["duplicate_items"]) == expected
+        assert payload["in_run_duplicate_count"] == len(in_run)
+        assert _details(payload["in_run_duplicate_items"]) == in_run
     assert result["duplicate_items"][-1]["source_url"] == urls[2]
 
 
-def test_both_pipelines_keep_first_200_details_and_count_every_duplicate():
+def test_both_pipelines_reserve_history_quota_even_when_in_run_fills_first():
     report = CollectReport()
     task = CollectTask(task_id="test-run", site_key="fake")
+    existing = CandidateJob(id=1, title="Saved job", score_total=23)
     for index in range(203):
-        result = SearchResult(title=f"Job {index}", url=f"https://example.com/{index}")
+        result = SearchResult(title=f"Repeated job {index}")
         report.skip_duplicate(result)
         task.record_duplicate(result)
+    for index in range(203):
+        result = SearchResult(title=f"Job {index}", url=f"https://example.com/{index}")
+        report.skip_duplicate(result, existing, match_type="similar_title")
+        task.record_duplicate(result, existing, match_type="similar_title")
 
     config = build_collection_counts(report, source="search")
     assert config["duplicate_items_truncated"] is True
     for payload in (config, task.snapshot(), task.full_result()):
         assert payload["duplicate_items_total"] == 203
+        assert payload["in_run_duplicate_count"] == 203
         assert [item["title"] for item in payload["duplicate_items"]] == [
             f"Job {index}" for index in range(200)
         ]
+        assert [item["title"] for item in payload["in_run_duplicate_items"]] == [
+            f"Repeated job {index}" for index in range(50)
+        ]
     task.snapshot()["duplicate_items"][0]["title"] = "Changed outside the task"
     assert task.duplicate_items[0]["title"] == "Job 0"
+
+
+@pytest.mark.parametrize(
+    ("title", "url", "match_type"),
+    [
+        ("New title", "https://example.com/old", "url"),
+        ("Platform Engineer", "https://example.com/new", "exact_title"),
+        ("Platform Engineer (Remote)", "https://example.com/new", "similar_title"),
+    ],
+)
+def test_keyword_history_explains_candidate_identity(db_session, title, url, match_type):
+    from app.services.job_hunt.base import JobStub
+    from app.services.job_hunt.collect_results import stage_results
+
+    db_session.add(
+        CandidateJob(
+            title="Platform Engineer",
+            company="Example",
+            source_url="https://example.com/old",
+            score_total=0,
+        )
+    )
+    db_session.commit()
+    task = CollectTask(task_id="test-run", site_key="fake")
+    stub = JobStub(title=title, company="Example", url=url)
+    assert stage_results(db_session, task, [stub], FakeAdapter({})) == []
+    [item] = task.duplicate_items
+    assert (item["match_type"], item["existing_title"], item["existing_score"]) == (
+        match_type,
+        "Platform Engineer",
+        0,
+    )

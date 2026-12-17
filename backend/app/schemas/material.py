@@ -7,6 +7,7 @@ from typing import Any, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .candidate_signals import CandidateSignals
 from .extraction import MAX_EXTRACTION_IMAGE_COUNT
 from .job_folder import JobFolderId
 from .profile import validate_photo_data_url
@@ -224,6 +225,15 @@ class MaterialSummary(BaseModel):
     updated_at: datetime
 
 
+def _validate_candidate_source_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = value.strip()
+    if text and not text.lower().startswith(("http://", "https://")):
+        raise ValueError("岗位链接必须以 http:// 或 https:// 开头")
+    return text
+
+
 class CandidateJobCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -246,13 +256,7 @@ class CandidateJobCreate(BaseModel):
     def images_must_be_safe(cls, value: list[str]) -> list[str]:
         return [validate_photo_data_url(item) for item in value]
 
-    @field_validator("source_url")
-    @classmethod
-    def source_url_must_be_http(cls, value: str) -> str:
-        text = value.strip()
-        if text and not text.lower().startswith(("http://", "https://")):
-            raise ValueError("岗位链接必须以 http:// 或 https:// 开头")
-        return text
+    _validate_url = field_validator("source_url")(_validate_candidate_source_url)
 
     @model_validator(mode="after")
     def require_content(self) -> "CandidateJobCreate":
@@ -261,6 +265,20 @@ class CandidateJobCreate(BaseModel):
         if not self.raw_text.strip() and not self.images and not self.title:
             raise ValueError("请粘贴招聘信息、上传截图或至少填写岗位名称")
         return self
+
+
+class ForceStageCandidateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=128)
+    company: str = Field(default="", max_length=128)
+    location: str = Field(default="", max_length=64)
+    salary: str = Field(default="", max_length=64)
+    source_url: str = Field(default="", max_length=512)
+    source: str = Field(default="", max_length=32)
+    job_type: str = Field(default="", max_length=32)
+
+    _validate_url = field_validator("source_url")(_validate_candidate_source_url)
 
 
 class CandidateJobUpdate(BaseModel):
@@ -284,15 +302,7 @@ class CandidateJobUpdate(BaseModel):
             return None
         return [validate_photo_data_url(item) for item in value]
 
-    @field_validator("source_url")
-    @classmethod
-    def source_url_must_be_http(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        text = value.strip()
-        if text and not text.lower().startswith(("http://", "https://")):
-            raise ValueError("岗位链接必须以 http:// 或 https:// 开头")
-        return text
+    _validate_url = field_validator("source_url")(_validate_candidate_source_url)
 
 
 @dataclass(frozen=True)
@@ -303,7 +313,7 @@ class JdExperience:
     raw_snippet: str = ""
 
 
-class CandidateJobOut(BaseModel):
+class CandidateJobOut(CandidateSignals):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -347,6 +357,11 @@ class CandidateJobOut(BaseModel):
     jd_experience: JdExperience = Field(default_factory=JdExperience)
     created_at: datetime
     updated_at: datetime
+
+
+class ForceStageCandidateOut(BaseModel):
+    candidate: CandidateJobOut
+    created: bool
 
 
 class CandidateJobDetailOut(CandidateJobOut):

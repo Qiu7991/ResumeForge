@@ -12,7 +12,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -73,6 +73,18 @@ class CandidateJob(Base):
     # 采集任务透传的岗位类型（校招/实习/社招）；空串 = 不限。**仅做入库标注**：
     # 不入去重判据、不参与站点筛选（与薪资/经验/学历"采集后本地筛选"口径一致）。
     job_type: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    skip_similar_dedup: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    recruiter_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    recruiter_title: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    hr_active: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
     # 采集多带出来的字段：粘贴文本拿不到城市与薪资，而采集能拿到（迁移 0015）。
     location: Mapped[str] = mapped_column(String(64), default="", server_default="")
     salary: Mapped[str] = mapped_column(String(64), default="", server_default="")

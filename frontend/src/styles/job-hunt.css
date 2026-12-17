@@ -175,14 +175,14 @@
 }
 
 .collect-result-score-filter {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  white-space: nowrap;
 }
 
 .collect-result-score-filter > :last-child {
-  width: 76px;
+  inline-size: 76px;
 }
 
 .apply-collect-table .collect-title-trigger,

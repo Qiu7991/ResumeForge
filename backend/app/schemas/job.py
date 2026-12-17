@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """岗位 Schema。"""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -208,6 +208,21 @@ class JobBatchFolderRequest(JobBatchRequest):
 
 class JobBatchStatusResult(BaseModel):
     updated: int
+
+
+class JobMarkAppliedRequest(BaseModel):
+    applied_on: date | None = None
+
+
+class JobMarkAppliedResult(BaseModel):
+    job_id: int
+    status: str
+    updated_at: datetime
+    marked: bool
+    updated_queue: bool
+    updated_apply_record: bool
+    track_id: int | None
+    created_track: bool
 
 
 class JobRevertAppliedRequest(BaseModel):

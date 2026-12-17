@@ -8,8 +8,9 @@
 import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatDateTime } from "../../utils/format";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { revertAppliedJob, type RevertAppliedJobResult } from "../../api/jobs";
+import { markAppliedJob, revertAppliedJob, type JobAppliedStatusResult } from "../../api/jobs";
 import { t } from "../../i18n";
 import { JOB_STATUS_APPLIED, JOB_STATUS_OPEN, type Job } from "../../types";
 import JobDetailDrawer from "./JobDetailDrawer";
@@ -18,6 +19,7 @@ const trackerMocks = vi.hoisted(() => ({ listTracksPage: vi.fn() }));
 vi.mock("../../api/tracker", () => trackerMocks);
 vi.mock("../../api/jobs", async (original) => ({
   ...(await original<typeof import("../../api/jobs")>()),
+  markAppliedJob: vi.fn(),
   revertAppliedJob: vi.fn(),
 }));
 vi.mock("../tracker/TrackFormModal", () => ({
@@ -69,9 +71,9 @@ const BASE_JOB: Job = {
   updated_at: "2026-08-21T09:30:00",
 };
 
-function renderDrawer(job: Job, onAppliedReverted?: (result: RevertAppliedJobResult) => void) {
+function renderDrawer(job: Job, onAppliedChanged?: (result: JobAppliedStatusResult) => void) {
   const noop = () => undefined;
-  return render(
+  const content = (job: Job) => (
     <AntdApp>
       {/* 抽屉内的跨模块动作直接 navigate（RF-11），渲染必须在 Router 上下文里。 */}
       <MemoryRouter>
@@ -87,11 +89,13 @@ function renderDrawer(job: Job, onAppliedReverted?: (result: RevertAppliedJobRes
           onAskAssistant={noop}
           onFavorite={noop}
           onOpenWebForm={noop}
-          onAppliedReverted={onAppliedReverted}
+          onAppliedChanged={onAppliedChanged}
         />
       </MemoryRouter>
-    </AntdApp>,
+    </AntdApp>
   );
+  const view = render(content(job));
+  return { updateJob: (updated: Job) => view.rerender(content(updated)) };
 }
 
 afterEach(() => {
@@ -100,7 +104,7 @@ afterEach(() => {
 });
 
 it("corrects and requeues the job from the drawer without another dialog", async () => {
-  const onAppliedReverted = vi.fn();
+  const onAppliedChanged = vi.fn();
   const result = {
     job_id: BASE_JOB.id,
     status: JOB_STATUS_OPEN,
@@ -111,15 +115,29 @@ it("corrects and requeues the job from the drawer without another dialog", async
     trashed_tracks: 1,
   };
   vi.mocked(revertAppliedJob).mockResolvedValueOnce(result);
-  renderDrawer({ ...BASE_JOB, status: JOB_STATUS_APPLIED }, onAppliedReverted);
+  renderDrawer({ ...BASE_JOB, status: JOB_STATUS_APPLIED }, onAppliedChanged);
 
   fireEvent.click(screen.getByRole("button", { name: t("jobTable.revert.action") }));
   fireEvent.click(await screen.findByRole("button", { name: t("jobTable.revert.requeue") }));
 
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(revertAppliedJob).toHaveBeenCalledWith(BASE_JOB.id, { requeue: true });
-  await waitFor(() => expect(onAppliedReverted).toHaveBeenCalledWith(result));
+  await waitFor(() => expect(onAppliedChanged).toHaveBeenCalledWith(result));
   expect(await screen.findByText(t("jobTable.revert.queued"))).toBeInTheDocument();
+});
+
+describe("JobDetailDrawer 收录时间", () => {
+  it("展示与岗位列表一致的收录时间", () => {
+    renderDrawer(BASE_JOB);
+    const label = t("jobDetail.recordedAt", { time: formatDateTime(BASE_JOB.created_at) });
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
+  it.each(["", "invalid"])("收录时间为空或无效时隐藏标签（%s）", (created_at) => {
+    renderDrawer({ ...BASE_JOB, created_at });
+    const prefix = t("jobDetail.recordedAt", { time: "" }).trim();
+    expect(screen.queryByText((text) => text.startsWith(prefix))).toBeNull();
+  });
 });
 
 describe("JobDetailDrawer 投递来源闸门", () => {
@@ -361,4 +379,38 @@ describe("JobDetailDrawer 来源字段", () => {
 
     expect(screen.getByText("粘贴文本识别")).toBeInTheDocument();
   });
+});
+
+it("marks the job from the drawer and loads its linked progress", async () => {
+  trackerMocks.listTracksPage.mockReset().mockResolvedValueOnce({ items: [], total: 0 });
+  const result = {
+    job_id: BASE_JOB.id,
+    status: JOB_STATUS_APPLIED,
+    updated_at: BASE_JOB.updated_at,
+    marked: true,
+    updated_queue: false,
+    updated_apply_record: false,
+    track_id: 7,
+    created_track: true,
+  };
+  vi.mocked(markAppliedJob).mockResolvedValueOnce(result);
+  const onAppliedChanged = vi.fn((change: JobAppliedStatusResult) => {
+    trackerMocks.listTracksPage.mockResolvedValue({ items: [{ id: result.track_id }], total: 1 });
+    view.updateJob({ ...BASE_JOB, status: change.status, updated_at: change.updated_at });
+  });
+  const view = renderDrawer(BASE_JOB, onAppliedChanged);
+  await screen.findByRole("button", {
+    name: (name) => name.includes(t("jobDetail.action.addTrack")),
+  });
+  fireEvent.click(screen.getByRole("button", { name: t("jobTable.markApplied.action") }));
+
+  expect(await screen.findByRole("button", { name: t("jobTable.revert.action") })).toBeVisible();
+  expect(
+    await screen.findByRole("button", {
+      name: (name) => name.includes(t("jobDetail.action.viewTrack")),
+    }),
+  ).toBeVisible();
+  expect(markAppliedJob).toHaveBeenCalledWith(BASE_JOB.id);
+  expect(onAppliedChanged).toHaveBeenCalledWith(result);
+  expect(trackerMocks.listTracksPage).toHaveBeenCalledTimes(2);
 });

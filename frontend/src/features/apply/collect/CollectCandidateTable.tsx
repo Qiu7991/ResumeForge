@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import CandidateSignals from "./CandidateSignals";
 import { LinkOutlined } from "@ant-design/icons";
 import { Button, Space, Table, Tag, Typography, type TableColumnsType } from "antd";
 import type { CandidateJobSort } from "../../../api/candidateJob";
@@ -71,6 +72,7 @@ export default function CollectCandidateTable({
                 t("collectResult.row.unknownCompany")
               )}
             </Typography.Text>
+            <CandidateSignals row={row} />
             <JdExperienceBadge experience={row.jd_experience} limit={experienceLimit} />
           </Space>
         </Space>

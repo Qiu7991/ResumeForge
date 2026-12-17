@@ -5,6 +5,7 @@
  * 录入方式（`recognition_source || "手动"`）是后端返回的协议值，保持中文。
  */
 const jobDetail = {
+  "jobDetail.recordedAt": "Saved: {time}",
   "jobDetail.title": "Job details",
   "jobDetail.action.generate": "Generate a Resume with AI",
   "jobDetail.action.write": "Write a Resume manually",

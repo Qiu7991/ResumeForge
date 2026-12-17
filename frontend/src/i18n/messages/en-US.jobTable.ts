@@ -58,6 +58,9 @@ const jobTable = {
   "jobGraph.reset": "Fit to window",
   "jobGraph.canvas": "Resume relationships canvas",
   "jobTable.action.edit": "Edit",
+  "jobTable.markApplied.action": "Mark as applied",
+  "jobTable.markApplied.done": "Marked as applied",
+  "jobTable.markApplied.error": "Could not mark as applied. Try again.",
   "jobTable.revert.action": "Correct to not applied",
   "jobTable.revert.hint":
     "This also corrects the delivery record and moves any unadvanced automatic tracking record to Trash.",

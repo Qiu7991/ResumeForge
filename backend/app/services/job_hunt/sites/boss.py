@@ -21,6 +21,7 @@
 采集用的（带 CDP 点击与滚动、返回 SearchResult），接口不是 ``JobSiteAdapter``。
 这里只做「HTML 文本 → JobStub」的纯解析，不碰浏览器。
 """
+
 from __future__ import annotations
 
 import logging
@@ -32,6 +33,7 @@ from urllib.parse import quote
 from ...sites.boss_text import normalize_text
 from ..base import HuntCriteria, JobDetail, JobParseError, JobSiteAdapter, JobStub
 from . import boss_font
+from .boss_recruiter import parse_recruiter
 
 logger = logging.getLogger(__name__)
 
@@ -42,13 +44,9 @@ _BASE = "https://www.zhipin.com"
 # ``<li ...>...</li>`` 做正则（会被第一个内层 </li> 提前截断）。
 # 改为按「卡片起点」切段：每张卡取到下一张卡起点为止。
 _CARD_START_RE = re.compile(r'<li[^>]*class="job-card-box"[^>]*>')
-_TITLE_LINK_RE = re.compile(
-    r'<a[^>]*class="job-name"[^>]*href="([^"]+)"[^>]*>([^<]+)</a>'
-)
+_TITLE_LINK_RE = re.compile(r'<a[^>]*class="job-name"[^>]*href="([^"]+)"[^>]*>([^<]+)</a>')
 # 少数版本把 href 放在 class 之前。
-_TITLE_LINK_RE_ALT = re.compile(
-    r'<a[^>]*href="([^"]+)"[^>]*class="job-name"[^>]*>([^<]+)</a>'
-)
+_TITLE_LINK_RE_ALT = re.compile(r'<a[^>]*href="([^"]+)"[^>]*class="job-name"[^>]*>([^<]+)</a>')
 _SALARY_RE = re.compile(r'<span[^>]*class="job-salary"[^>]*>(.*?)</span>', re.S)
 _COMPANY_RE = re.compile(r'<span[^>]*class="boss-name"[^>]*>([^<]{1,60})</span>')
 _LOCATION_RE = re.compile(r'<span[^>]*class="company-location"[^>]*>(.*?)</span>', re.S)
@@ -106,8 +104,12 @@ _D_SECTION_OPEN_RE = re.compile(r'<div[^>]*class="job-sec-text"[^>]*>', re.S)
 _DIV_TAG_RE = re.compile(r"<div\b[^>]*>|</div\s*>", re.I)
 # 经验/学历标签的判定。用正则而不是枚举：站点会加「仅限在校生」这类变体，
 # 枚举一旦漏了就静默不识别。这两条只用于**本地二次筛选兜底**，认错也不会影响主路径。
-_EXPERIENCE_TAG_RE = re.compile(r"^(经验不限|在校生|应届生|\d+[\-~]\d+年|\d+年以内|\d+年以上|\d+年)$")
-_EDUCATION_TAG_RE = re.compile(r"^(学历不限|初中及以下|中专/中技|中专|中技|高中|大专|本科|硕士|博士|MBA/EMBA)$")
+_EXPERIENCE_TAG_RE = re.compile(
+    r"^(经验不限|在校生|应届生|\d+[\-~]\d+年|\d+年以内|\d+年以上|\d+年)$"
+)
+_EDUCATION_TAG_RE = re.compile(
+    r"^(学历不限|初中及以下|中专/中技|中专|中技|高中|大专|本科|硕士|博士|MBA/EMBA)$"
+)
 _BR_RE = re.compile(r"<br\s*/?>", re.I)
 _TAG_STRIP_RE = re.compile(r"<[^>]+>")
 
@@ -255,6 +257,7 @@ def _abs(url: str) -> str:
 
 class BossAdapter(JobSiteAdapter):
     key = "boss"
+    scroll_accumulates_cards = True
     name = "BOSS直聘"
 
     def build_search_url(self, criteria: HuntCriteria, page: int = 1) -> str:
@@ -383,9 +386,7 @@ class BossAdapter(JobSiteAdapter):
             )
 
         title = _clean(title_m.group(1)) if title_m else ""
-        description = (
-            _clean(_extract_div_inner(html, section_m.end())) if section_m else ""
-        )
+        description = _clean(_extract_div_inner(html, section_m.end())) if section_m else ""
 
         salary_m = _D_SALARY_RE.search(html)
         salary_text = _clean_salary(salary_m.group(1)) if salary_m else ""
@@ -412,6 +413,7 @@ class BossAdapter(JobSiteAdapter):
             salary_raw=salary_text,
             url="",
             description=description,
+            **parse_recruiter(html),
             requirements="",
             salary_decoded=salary_text_out,
             salary_decoded_ok=decoded_ok,
@@ -480,7 +482,9 @@ class BossAdapter(JobSiteAdapter):
 
 def _detail_location(html: str) -> str:
     """详情页地区：``.location``/``.job-area`` 一类的短文本。"""
-    m = re.search(r'class="[^"]*(?:location|job-area|text-city)[^"]*"[^>]*>\s*([^<]{1,40}?)\s*<', html)
+    m = re.search(
+        r'class="[^"]*(?:location|job-area|text-city)[^"]*"[^>]*>\s*([^<]{1,40}?)\s*<', html
+    )
     return _clean(m.group(1)) if m else ""
 
 

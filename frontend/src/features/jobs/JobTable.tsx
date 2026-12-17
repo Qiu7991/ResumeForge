@@ -18,7 +18,7 @@ import JobTitleCell from "./JobTitleCell";
 import { JobTableRowContext } from "./jobTableRowContext";
 import { JOB_STATUS_META, type JobList, type Page } from "../../types";
 import { formatDateTime } from "../../utils/format";
-import type { RevertAppliedJobResult } from "../../api/jobs";
+import type { JobAppliedStatusResult } from "../../api/jobs";
 import type { RowActionItem } from "../../components/common/RowActions";
 import { JobRowActions } from "./RevertAppliedAction";
 import { useToast } from "../../hooks/useToast";
@@ -74,7 +74,7 @@ interface Props {
   /** Q9：行菜单「修改备注」。不传就不渲染这一项（嵌入/测试场景不凭空多动作）。 */
   onEditNote?: (job: JobList) => void;
   onDelete: (job: JobList) => void;
-  onAppliedReverted?: (result: RevertAppliedJobResult) => void;
+  onAppliedChanged?: (result: JobAppliedStatusResult) => void;
   /** 右键菜单「批量选择」的动作：进入选择模式（工具栏按钮已收进这里，R8）。 */
   onEnterSelecting: () => void;
   /** 多选态的整行右键菜单：只给批量动作（逐个执行，不是合成一份结果）。 */
@@ -121,7 +121,7 @@ const JobTableContent = memo(function JobTableContent({
   onEdit,
   onEditNote,
   onDelete,
-  onAppliedReverted,
+  onAppliedChanged,
   onEnterSelecting,
   bulkActions,
   onPageChange,
@@ -312,7 +312,7 @@ const JobTableContent = memo(function JobTableContent({
         // 否则「详情 / 生成简历」会在选择模式下被误点（条目 01）。
         <JobRowActions
           job={job}
-          onReverted={onAppliedReverted}
+          onChanged={onAppliedChanged}
           primary={primaryActions(job)}
           more={secondaryActions(job, true)}
           disabled={batchAction !== null || selectionMode}

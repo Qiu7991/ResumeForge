@@ -6,6 +6,7 @@
 最长的一段，整段搬来这里；``query`` / ``unmapped`` / ``tally`` 由 ``Collector.run`` 持有并
 传入——结尾的 summary 组装还要用它们，两段共享同一份状态。
 """
+
 from __future__ import annotations
 
 import logging
@@ -16,13 +17,14 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.orm import Session
 
 from ...schemas.apply import CollectConfigIn
-from ..sites.base import CollectQuery, SearchResult, SiteAdapter
-from .blocklist import drop_if_blocked, load_blocklist
-from .collect_filters import FilterTally, evaluate_filters
 
 # 去重判据与「采样留痕」都在 collector_history（15A/15B，上游 2.1.0）：
 # 重采不再"跳过即无痕"。
-from .collector_history import duplicate_match_of, known_job_of, record_sighting
+from ..collect_duplicates import known_job_detail, known_record_detail
+from ..sites.base import CollectQuery, SearchResult, SiteAdapter
+from .blocklist import drop_if_blocked, load_blocklist
+from .collect_filters import FilterTally, evaluate_filters
+from .collector_history import record_sighting
 
 if TYPE_CHECKING:
     from .collector import Collector, CollectReport
@@ -81,9 +83,7 @@ def collect_search(
             # 同时让每个用户配置的关键词都真正执行；只填城市时用一个空关键词跑一次。
             page_query = replace(query, keywords=[keyword], page=page)
             # 页级步骤先落库再读取：界面上的"正在读取第 N 页"与浏览器动作同帧可见。
-            task.current_step = (
-                f"正在读取搜索结果：第 {page} 页（已就绪 {len(pending)} 个）"
-            )
+            task.current_step = f"正在读取搜索结果：第 {page} 页（已就绪 {len(pending)} 个）"
             session.commit()
             page_result = adapter.collect_search(client, page_query, page)
             report.pages += 1
@@ -110,11 +110,11 @@ def collect_search(
                 # 15A/15B：**每一条**结果都记一次采样（已知岗位也记，新岗位 job_id 为空）。
                 # 没有这一步，重采就只是一次 `continue`——"这条岗位挂了半年""JD 改过"
                 # 永远没有证据。岗位只查一次，两处复用（见 collector_history 的纪律②）。
-                known_job = known_job_of(session, result)
-                record_sighting(session, result, known_job=known_job, run_id=run_id)
-                existing = duplicate_match_of(session, result, job=known_job)
+                job_match = known_job_detail(session, result)
+                record_sighting(session, result, known_job=job_match[0], run_id=run_id)
+                existing, match_type = known_record_detail(session, result, job_match=job_match)
                 if existing is not None:
-                    report.skip_duplicate(result, existing, run_id=run_id)
+                    report.skip_duplicate(result, existing, run_id=run_id, match_type=match_type)
                     continue
                 page_new += 1
                 # 条件筛选放在抓详情**之前**：按列表字段就能判定的不符合项，没必要再为它
@@ -146,9 +146,7 @@ def collect_search(
                 saturated_pages += 1
                 if saturated_pages >= 2:
                     report.pagination_stopped_at = page
-                    logger.info(
-                        "第 %s 页起结果与之前完全重复，提前停止翻页", page
-                    )
+                    logger.info("第 %s 页起结果与之前完全重复，提前停止翻页", page)
                     break
             else:
                 saturated_pages = 0
@@ -171,7 +169,12 @@ def collect_search(
                 # 这是站点漂移的早期信号——列表字段还在、正文却读不出来了。
                 report.detail_missing += 1
             staged = collector._stage_or_skip_duplicate(
-                session, adapter, result, detail, getattr(task, "id", None), report,
+                session,
+                adapter,
+                result,
+                detail,
+                getattr(task, "id", None),
+                report,
                 job_type=config.job_type,
             )
             if staged:

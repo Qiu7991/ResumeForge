@@ -5,6 +5,7 @@
 三条采集路径里 interest 是最晚加入的，整段搬来这里；编排（分支选择、summary 组装、
 进度收口、去重/暂存/限速这些共享步骤）仍留在 ``Collector``，经第一个参数传进来。
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -14,12 +15,13 @@ from sqlalchemy.orm import Session
 
 from ...models.apply import FAILURE_UNKNOWN
 from ...schemas.apply import CollectConfigIn
-from ..sites.base import SearchResult, SiteAdapter, SiteFailure
-from .blocklist import drop_if_blocked, load_blocklist
 
 # 去重判据与「采样留痕」都在 collector_history（15A/15B，上游 2.1.0）：interest 路径
 # 与搜索路径同一套——`Collector._already_known` 已被上游删掉，这里改用模块级函数。
-from .collector_history import duplicate_match_of, known_job_of, record_sighting
+from ..collect_duplicates import known_job_detail, known_record_detail
+from ..sites.base import SearchResult, SiteAdapter, SiteFailure
+from .blocklist import drop_if_blocked, load_blocklist
+from .collector_history import record_sighting
 
 if TYPE_CHECKING:
     from .collector import Collector, CollectReport
@@ -109,11 +111,11 @@ def collect_interest(
             # 这一条占掉一个"收藏位置"——不管它后面是被跳过还是被采走。
             report.interest_scanned += 1
             # 15A/15B：**每一条**结果都记一次采样；去重判据与搜索路径同一份实现。
-            known_job = known_job_of(session, item)
-            record_sighting(session, item, known_job=known_job, run_id=run_id)
-            existing = duplicate_match_of(session, item, job=known_job)
+            job_match = known_job_detail(session, item)
+            record_sighting(session, item, known_job=job_match[0], run_id=run_id)
+            existing, match_type = known_record_detail(session, item, job_match=job_match)
             if existing is not None:
-                report.skip_duplicate(item, existing, run_id=run_id)
+                report.skip_duplicate(item, existing, run_id=run_id, match_type=match_type)
                 continue
             # 14E：屏蔽清单对 interest 路径同样生效（用户拉黑的公司不该换个入口又回来）。
             if drop_if_blocked(report, blocklist, item.company, item.title):
@@ -135,7 +137,12 @@ def collect_interest(
         if not str(detail.get("description") or "").strip():
             report.detail_missing += 1
         staged = collector._stage_or_skip_duplicate(
-            session, adapter, item, detail, getattr(task, "id", None), report,
+            session,
+            adapter,
+            item,
+            detail,
+            getattr(task, "id", None),
+            report,
             job_type=config.job_type,
         )
         if staged:

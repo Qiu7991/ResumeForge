@@ -9,6 +9,7 @@ HTML 抠出岗位卡片、从详情页抠出 JD。
 解析失败抛 ``JobParseError``，携带可展示的中文诊断；缺字段返回空串而不是 None，让上层
 不用到处判空。
 """
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -60,6 +61,9 @@ class JobStub:
 class JobDetail(JobStub):
     """详情页抠出的完整岗位（列表字段 + JD 正文 + 解码后的薪资）。"""
 
+    recruiter_name: str = ""
+    recruiter_title: str = ""
+    hr_active: str = ""
     description: str = ""
     # 岗位要求（部分站点的 JD 分「职责 / 要求」两段；不分就与 description 相同）。
     requirements: str = ""
@@ -86,6 +90,7 @@ class JobSiteAdapter(ABC):
     # 站点标识（'boss' | 'zhilian' | 'job51' | 'liepin'）与显示名，子类必填。
     key: str = ""
     name: str = ""
+    scroll_accumulates_cards: bool = False
 
     @abstractmethod
     def build_search_url(self, criteria: HuntCriteria, page: int = 1) -> str:

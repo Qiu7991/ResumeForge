@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from sqlalchemy.orm import Session
 
 from ...models.job import Job
@@ -43,6 +45,9 @@ MAX_JOB_NOTE_CHARS = 2000
 _SIMILAR_SCAN_LIMIT = 500
 
 
+JobIdentityMatch = Literal["url", "exact_title", "similar_title", ""]
+
+
 def find_by_job_identity(
     db: Session,
     model: type,
@@ -52,6 +57,21 @@ def find_by_job_identity(
     source_url: str = "",
     skip_deleted: bool = False,
 ):
+    return find_by_job_identity_detail(
+        db, model, title=title, company=company, source_url=source_url, skip_deleted=skip_deleted
+    )[0]
+
+
+def find_by_job_identity_detail(
+    db: Session,
+    model: type,
+    *,
+    title: str = "",
+    company: str = "",
+    source_url: str = "",
+    skip_deleted: bool = False,
+    skip_similar: bool = False,
+) -> tuple[Any | None, JobIdentityMatch]:
     """按"同一投递链接，或同一公司下的同名岗位"在 ``model`` 表里找已存在的记录。
 
     **判据只实现这一份**：岗位广场的去重、暂存区的去重、以及"勾选导入"时的重复判定
@@ -83,11 +103,11 @@ def find_by_job_identity(
     if url:
         existing = _query().filter(model.source_url == url).first()
         if existing is not None:
-            return existing
+            return existing, "url"
     if name and employer:
         existing = _query().filter(model.company == employer, model.title == name).first()
         if existing is not None:
-            return existing
+            return existing, "exact_title"
         # 精确匹配没命中时，再看**同公司下标题相似**的那些（2026-11-10）。
         #
         # 为什么需要：HR 把同一个职位重新发布时，BOSS 会生成新的 encryptJobId（链接变了），
@@ -96,8 +116,11 @@ def find_by_job_identity(
         #
         # **只比对同公司**：公司名归一化后必须完全相等，不做模糊——跨公司误判的代价
         # （把真正想投的岗位当成重复悄悄跳过）比多一条重复大得多。
-        return _find_similar_title(_query(), model, employer, name)
-    return None
+        if not skip_similar:
+            similar = _find_similar_title(_query(), model, employer, name)
+            if similar is not None:
+                return similar, "similar_title"
+    return None, ""
 
 
 def _find_similar_title(query, model: type, employer: str, name: str):
@@ -131,10 +154,17 @@ def _find_similar_title(query, model: type, employer: str, name: str):
 
 
 def find_job_by_identity(
-    db: Session, *, title: str = "", company: str = "", source_url: str = ""
+    db: Session,
+    *,
+    title: str = "",
+    company: str = "",
+    source_url: str = "",
+    skip_similar: bool = False,
 ) -> Job | None:
     """岗位广场里是否已有这个岗位。"""
-    return find_by_job_identity(db, Job, title=title, company=company, source_url=source_url)
+    return find_by_job_identity_detail(
+        db, Job, title=title, company=company, source_url=source_url, skip_similar=skip_similar
+    )[0]
 
 
 def create_job_record(

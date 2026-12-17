@@ -414,7 +414,7 @@ export default function CollectProgressPanel({
       ) : null}
       {task?.finished &&
         (task.status === "completed" || task.status === "stopped") &&
-        Boolean(task.duplicate_items?.length) && (
+        Boolean(task.duplicate_items?.length || task.in_run_duplicate_count) && (
           <div style={{ marginTop: 8 }}>
             <DuplicateItemsCollapse
               {...task}

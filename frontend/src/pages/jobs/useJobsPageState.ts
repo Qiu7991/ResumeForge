@@ -4,7 +4,7 @@ import { App } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
-import { getJob, listJobs, type RevertAppliedJobResult } from "../../api/jobs";
+import { getJob, listJobs, type JobAppliedStatusResult } from "../../api/jobs";
 import { listJobFolders } from "../../api/jobFolders";
 import { useApi } from "../../hooks/useApi";
 import {
@@ -137,8 +137,8 @@ export function useJobsPageState() {
   const reload = useCallback(async () => {
     await Promise.all([reloadJobs(), reloadFolders()]);
   }, [reloadJobs, reloadFolders]);
-  const syncRevertedJob = useCallback(
-    ({ job_id, status, updated_at }: RevertAppliedJobResult) => {
+  const syncAppliedJob = useCallback(
+    ({ job_id, status, updated_at }: JobAppliedStatusResult) => {
       setDetailJob((job) => (job?.id === job_id ? { ...job, status, updated_at } : job));
       void reload();
     },
@@ -347,7 +347,7 @@ export function useJobsPageState() {
     jobs,
     loading,
     reload,
-    syncRevertedJob,
+    syncAppliedJob,
     error,
   };
 }

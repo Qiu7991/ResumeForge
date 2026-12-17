@@ -16,10 +16,13 @@ from .collector_report import CollectReport
 
 
 def build_collection_counts(report: CollectReport, *, source: str) -> dict[str, Any]:
+    historical_duplicates = report.skipped - report.skipped_in_run
     summary: dict[str, Any] = {
         "duplicate_items": list(report.duplicate_items),
-        "duplicate_items_total": report.skipped,
-        "duplicate_items_truncated": report.skipped > len(report.duplicate_items),
+        "duplicate_items_total": historical_duplicates,
+        "duplicate_items_truncated": historical_duplicates > len(report.duplicate_items),
+        "in_run_duplicate_count": report.skipped_in_run,
+        "in_run_duplicate_items": list(report.in_run_duplicate_items),
     }
     if report.skipped_trashed:
         summary["skipped_trashed"] = report.skipped_trashed
@@ -27,7 +30,9 @@ def build_collection_counts(report: CollectReport, *, source: str) -> dict[str, 
         summary["interest_invalid"] = report.interest_invalid
     if source == "interest":
         summary["interest_scanned"] = report.interest_scanned
-        summary["interest_previously_collected"] = report.skipped - report.skipped_trashed - report.skipped_in_run
+        summary["interest_previously_collected"] = (
+            report.skipped - report.skipped_trashed - report.skipped_in_run
+        )
     return summary
 
 

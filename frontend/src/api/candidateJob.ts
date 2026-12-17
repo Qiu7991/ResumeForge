@@ -39,6 +39,25 @@ export function listCandidateJobs(
   );
 }
 
+interface ForceStageCandidatePayload {
+  title: string;
+  company: string;
+  location: string;
+  salary: string;
+  source_url: string;
+  source: string;
+  job_type: string;
+}
+
+export function forceStageCandidateJob(
+  payload: ForceStageCandidatePayload,
+): Promise<{ candidate: CandidateJob; created: boolean }> {
+  return request("/candidate-jobs/force-stage", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function createCandidateJob(payload: CandidateJobPayload): Promise<CandidateJob> {
   return request("/candidate-jobs", { method: "POST", body: JSON.stringify(payload) });
 }

@@ -171,9 +171,7 @@ describe("CollectResultPanel", () => {
     expect(
       within(filters).getByRole("radio", { name: t("collectResult.sort.latest") }),
     ).toBeInTheDocument();
-    expect(
-      within(filters).getByRole("spinbutton", { name: t("aiJobs.hunt.threshold") }),
-    ).toBeVisible();
+    expect(screen.getByRole("spinbutton", { name: t("aiJobs.hunt.threshold") })).toBeVisible();
 
     const batch = container.querySelector<HTMLElement>(".collect-result-batch-actions")!;
     const selectedActions = within(batch.firstElementChild as HTMLElement);
@@ -368,61 +366,65 @@ describe("CollectResultPanel", () => {
   });
 });
 
-describe("分数分水岭（scoreThreshold）", () => {
-  const above = (value: number) => t("aiJobs.hunt.above", { score: value });
-  const below = (value: number) => t("aiJobs.hunt.below", { score: value });
-  // 岗位名取自 fixture 变量，不在断言里写死中文：棘轮的 tests 口径统计
-  // `ByText("中文")` 的行数，新写一行就往上顶一格，只能降不能升。
-  const HIGH = "高分岗位";
-  const LOW = "低分岗位";
-  const UNSCORED = "未评分岗位";
-
-  it("按分数线切成两段：够格的展开在上，其余折叠在下", async () => {
+describe("match score filtering", () => {
+  it("keeps unscored jobs visible, including after switching to newest", async () => {
     apiMocks.listCandidateJobs.mockResolvedValue([
-      candidate({ id: 1, title: HIGH, score_total: 88 }),
-      candidate({ id: 2, title: LOW, score_total: 42 }),
+      candidate({ id: 1, title: "Qualifying job", score_total: 70 }),
+      candidate({ id: 2, title: "Low-scoring job", score_total: 42 }),
+      candidate({ id: 3, title: "Unscored job", score_total: null }),
     ]);
-
     renderPanel({ scoreThreshold: 70 });
 
-    expect(await screen.findByText(above(70))).toBeInTheDocument();
-    // 高分那条在展开的那一段里直接可见。
-    expect(await screen.findByText(HIGH)).toBeInTheDocument();
-    // 低分那条被折进 Collapse：标题上有计数，但行内容默认不渲染。
-    expect(screen.getByText(below(70))).toBeInTheDocument();
-    expect(screen.queryByText(LOW)).not.toBeInTheDocument();
+    expect(await screen.findByText("Qualifying job")).toBeVisible();
+    expect(screen.getByText("Unscored job")).toBeVisible();
+    expect(screen.queryByText("Low-scoring job")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: t("collectResult.view.eligiblePending", { count: 2 }) }),
+    ).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: t("collectResult.sort.latest") }));
+    await waitFor(() =>
+      expect(apiMocks.listCandidateJobs).toHaveBeenLastCalledWith({
+        status: "pending",
+        sort: "created_desc",
+      }),
+    );
+    expect(await screen.findByText("Unscored job")).toBeVisible();
+    expect(screen.queryByText("Low-scoring job")).not.toBeInTheDocument();
 
-    // 展开后才看得到。
-    fireEvent.click(screen.getByText(below(70)));
-    expect(await screen.findByText(LOW)).toBeInTheDocument();
+    const lowScore = screen.getByRole("radio", {
+      name: t("collectResult.view.lowScore", { count: 1 }),
+    });
+    fireEvent.click(lowScore);
+    expect(screen.getByText(t("collectResult.hintLowScore"))).toBeVisible();
+    expect(screen.getByText("Low-scoring job")).toBeVisible();
+    expect(screen.queryByText("Unscored job")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
   });
 
-  it("未评分的归到下面，不能顶掉真正的高分岗位", async () => {
-    // 没有分数就没有依据说它够格 —— 放进"优先处理"会让一条还没评的岗位排在
-    // 85 分的上面，正好和"分数高的优先"这个目的相反。
+  it("falls back to the three-view list if the threshold is removed", async () => {
     apiMocks.listCandidateJobs.mockResolvedValue([
-      candidate({ id: 1, title: UNSCORED, score_total: null }),
-      candidate({ id: 2, title: HIGH, score_total: 85 }),
+      candidate({ id: 1, title: "Qualifying job", score_total: 88 }),
+      candidate({ id: 2, title: "Low-scoring job", score_total: 42 }),
     ]);
 
-    renderPanel({ scoreThreshold: 70 });
-
-    expect(await screen.findByText(HIGH)).toBeInTheDocument();
-    expect(screen.queryByText(UNSCORED)).not.toBeInTheDocument();
-    expect(screen.getByText(below(70))).toBeInTheDocument();
-  });
-
-  it("不传分数线时保持单表（投递台的采集面板仍走老行为）", async () => {
-    apiMocks.listCandidateJobs.mockResolvedValue([
-      candidate({ id: 1, title: HIGH, score_total: 88 }),
-      candidate({ id: 2, title: LOW, score_total: 42 }),
-    ]);
-
-    renderPanel();
-
-    // 两条都在同一张表里，没有分成两段。
-    expect(await screen.findByText(HIGH)).toBeInTheDocument();
-    expect(await screen.findByText(LOW)).toBeInTheDocument();
-    expect(screen.queryByText(above(70))).not.toBeInTheDocument();
+    const view = renderPanel({ scoreThreshold: 70 });
+    fireEvent.click(
+      await screen.findByRole("radio", { name: t("collectResult.view.lowScore", { count: 1 }) }),
+    );
+    view.rerender(
+      <MemoryRouter>
+        <AntdApp>
+          <CollectResultPanel taskId={7} />
+        </AntdApp>
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("radio", { name: t("collectResult.view.pending", { count: 2 }) }),
+    ).toBeChecked();
+    expect(screen.getByText("Qualifying job")).toBeVisible();
+    expect(screen.getByText("Low-scoring job")).toBeVisible();
+    expect(
+      screen.queryByRole("spinbutton", { name: t("aiJobs.hunt.threshold") }),
+    ).not.toBeInTheDocument();
   });
 });

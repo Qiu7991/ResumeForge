@@ -23,6 +23,7 @@ from ...schemas.apply import CollectConfigIn
 from ...schemas.job import RECOGNITION_SOURCE_COLLECT
 from .. import trash
 from ..candidate_jobs import stage_candidate_job
+from ..collect_duplicates import known_job_detail, known_record_detail
 from ..job.job_service import refresh_job_keywords
 from ..job_hunt.company_name import (
     is_anonymous_company,
@@ -32,7 +33,6 @@ from ..job_hunt.company_name import (
 from ..job_hunt.company_sync import sync_company_name_by_url
 from ..sites.base import CollectQuery, FilterResolution, SearchResult, SiteAdapter, SiteFailure
 from .collect_filters import FilterTally, job_type_from_code
-from .collector_history import duplicate_match_of, known_job_of
 from .collector_interest import collect_interest
 from .collector_report import CollectReport
 from .collector_search import collect_search
@@ -190,14 +190,23 @@ class Collector:
         return report
 
     def _stage_or_skip_duplicate(
-        self, session: Session, adapter: SiteAdapter, result: SearchResult,
-        detail: dict[str, Any], task_id: int | None, report: CollectReport, *, job_type: str = "",
+        self,
+        session: Session,
+        adapter: SiteAdapter,
+        result: SearchResult,
+        detail: dict[str, Any],
+        task_id: int | None,
+        report: CollectReport,
+        *,
+        job_type: str = "",
     ) -> bool:
         title, company = _detail_identity(result, detail)
         enriched = replace(result, company=company, title=title)
-        existing = duplicate_match_of(session, enriched, job=known_job_of(session, enriched))
+        existing, match_type = known_record_detail(
+            session, enriched, job_match=known_job_detail(session, enriched)
+        )
         if existing is not None:
-            report.skip_duplicate(enriched, existing, run_id=task_id)
+            report.skip_duplicate(enriched, existing, run_id=task_id, match_type=match_type)
             return False
         self._stage_candidate(session, adapter, result, detail, task_id, job_type=job_type)
         return True
@@ -225,7 +234,7 @@ class Collector:
         title, company = _detail_identity(result, detail)
         if is_full_company_name(company):
             sync_company_name_by_url(session, source_url=result.url, company=company)
-        stage_candidate_job(
+        candidate = stage_candidate_job(
             session,
             title=title,
             company=company,
@@ -241,6 +250,16 @@ class Collector:
             task_id=task_id,
             job_type=resolved_job_type,
         )
+
+        extra = dict(result.extra or {})
+        detail_extra = detail.get("extra")
+        if isinstance(detail_extra, dict):
+            extra.update({key: value for key, value in detail_extra.items() if value})
+        candidate.recruiter_name = str(extra.get("hr_name") or "").strip()[:64]
+        candidate.recruiter_title = str(extra.get("hr_title") or "").strip()[:64]
+        candidate.hr_active = str(
+            extra.get("hr_active_time") or extra.get("hr_active") or ""
+        ).strip()[:64]
 
     def _backfill(
         self,
@@ -333,7 +352,9 @@ class Collector:
             if candidate is None:
                 report.backfill_skipped += 1
                 continue
-            has_desc = bool((candidate.description or "").strip() or (candidate.raw_text or "").strip())
+            has_desc = bool(
+                (candidate.description or "").strip() or (candidate.raw_text or "").strip()
+            )
             needs_company = (
                 include_short_company
                 and not is_full_company_name(candidate.company or "")

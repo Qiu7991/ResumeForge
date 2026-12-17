@@ -130,6 +130,7 @@ const applyQueue = {
   "applyQueue.score.fromCollect": "Collection score",
   "applyQueue.action.copyGreeting": "Copy greeting",
   "applyQueue.action.openSource": "Open original posting",
+  "applyQueue.action.markManuallyApplied": "Mark as manually applied",
   "applyQueue.action.requeue": "Mark as unsent and return to queue",
   "applyQueue.action.requeueRetry": "Return to queue for retry",
   "applyQueue.confirm.requeueTitle": "Return to queue",

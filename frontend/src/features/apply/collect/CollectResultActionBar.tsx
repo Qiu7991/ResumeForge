@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { SendOutlined, UploadOutlined } from "@ant-design/icons";
-import { Button, Input, InputNumber, Popconfirm, Segmented, Space, Tooltip } from "antd";
+import { Button, Input, Popconfirm, Segmented, Space, Tooltip } from "antd";
 import { useId, type ReactNode } from "react";
 import type { CandidateJobSort } from "../../../api/candidateJob";
 import { listJobFolders } from "../../../api/jobFolders";
@@ -14,7 +14,7 @@ import BackfillCandidateCompanyButton from "../BackfillCandidateCompanyButton";
 
 interface Props {
   candidates: CandidateJob[];
-  aboveIds?: number[];
+  prioritizeScored: boolean;
   selectedIds: number[];
   onSelect: (ids: number[]) => void;
   disabled: boolean;
@@ -30,14 +30,12 @@ interface Props {
   onKeywordChange: (value: string) => void;
   sort?: CandidateJobSort;
   onSort: (sort: CandidateJobSort) => void;
-  scoreThreshold?: number;
-  onScoreThresholdChange?: (next: number) => void;
   experienceControls?: ReactNode;
 }
 
 export default function CollectResultActionBar({
   candidates,
-  aboveIds,
+  prioritizeScored,
   selectedIds,
   onSelect,
   disabled,
@@ -53,8 +51,6 @@ export default function CollectResultActionBar({
   onKeywordChange,
   sort,
   onSort,
-  scoreThreshold,
-  onScoreThresholdChange,
   experienceControls,
 }: Props) {
   useLocale();
@@ -64,9 +60,11 @@ export default function CollectResultActionBar({
   const busy = disabled || importing || deleting;
   const unscored = candidates.filter((row) => row.score_total == null).map((row) => row.id);
   const unscoredIds = new Set(unscored);
-  const selectAll = aboveIds ?? candidates.map((row) => row.id);
-  const selectAllLabel = aboveIds
-    ? t("collectResult.action.selectPriorities", { count: aboveIds.length })
+  const selectAll = candidates
+    .filter((row) => !prioritizeScored || !unscoredIds.has(row.id))
+    .map((row) => row.id);
+  const selectAllLabel = prioritizeScored
+    ? t("collectResult.action.selectPriorities", { count: selectAll.length })
     : t("collectResult.action.selectAll");
   const importLabel = count
     ? t("collectResult.import.labelWithCount", { count })
@@ -103,22 +101,6 @@ export default function CollectResultActionBar({
               { label: t("collectResult.sort.score"), value: "score_desc" },
             ]}
           />
-        )}
-        {scoreThreshold !== undefined && onScoreThresholdChange && (
-          <label className="collect-result-score-filter collect-result-filter-label">
-            {t("aiJobs.hunt.threshold")}
-            <InputNumber
-              aria-label={t("aiJobs.hunt.threshold")}
-              size="small"
-              min={0}
-              max={100}
-              step={5}
-              value={scoreThreshold}
-              onChange={(value) => {
-                if (value !== null) onScoreThresholdChange(Math.min(100, Math.max(0, value)));
-              }}
-            />
-          </label>
         )}
         {experienceControls}
       </div>

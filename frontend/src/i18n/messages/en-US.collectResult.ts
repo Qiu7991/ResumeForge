@@ -8,6 +8,13 @@
  * follows them and i18n has no rich-text interpolation.
  */
 const collectResult = {
+  "collectResult.signal.direct": "Direct hiring",
+  "collectResult.signal.warning": "Potential stale listing",
+  "collectResult.signal.hr": "Recruiter",
+  "collectResult.signal.only": "Direct hiring only ({count})",
+  "collectResult.signal.hide": "Hide potentially stale listings ({count})",
+  "collectResult.signal.poster": "Posted by {name} · {title} · Activity {active}",
+  "collectResult.signal.history": "First seen {date} · {days} days · {count} sightings",
   "collectResult.filter.keyword": "Search jobs, companies, or cities",
   "collectResult.emptySearch": "No jobs match your search",
   "collectResult.column.actions": "Actions",
@@ -20,7 +27,7 @@ const collectResult = {
   "collectResult.action.deleteFailed": "Could not discard jobs. Try again.",
   "collectResult.action.batchLimit":
     "You can process up to {limit} jobs at once. Select fewer jobs.",
-  "collectResult.action.selectPriorities": "Select all priorities ({count})",
+  "collectResult.action.selectPriorities": "Select all qualifying ({count})",
   "collectResult.action.scoreSelected": "Score selected ({count})",
   "collectResult.action.scoreUnscored": "Score unscored jobs ({count})",
   "collectResult.action.scoreFailed": "Could not start scoring. Try again.",
@@ -49,6 +56,13 @@ const collectResult = {
 
   "collectResult.view.current": "This run ({count})",
   "collectResult.view.pending": "All pending ({count})",
+  "collectResult.view.eligiblePending": "Pending import ({count})",
+  "collectResult.view.lowScore": "Filtered by score ({count})",
+  "collectResult.hintLowScore":
+    "These scored jobs are below the minimum and are kept out of pending import. Keeping them here prevents duplicate collection and scoring. Lower the minimum to bring them back immediately.",
+  "collectResult.emptyLowScore": "No jobs filtered by score",
+  "collectResult.emptyCurrentLowScore":
+    "No jobs from this run reached {score}. The {count} low-scoring jobs are under Filtered by score.",
   "collectResult.view.imported": "Imported",
   "collectResult.sort.label": "Sort jobs pending import",
   "collectResult.sort.latest": "Newest collected",

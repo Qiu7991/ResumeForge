@@ -4,9 +4,18 @@ import type { CandidateJobSort } from "../../../api/candidateJob";
 import type { CandidateJob } from "../../../types";
 import type { DuplicateItem } from "../../../types/collectDuplicates";
 
-export type CollectResultView = "current" | "pending" | "imported";
+export type CollectResultView = "current" | "pending" | "low_score" | "imported";
 export type CollectResultScope = "interest" | "search";
 export type RunLabel = "new" | "existing";
+
+export function isLowScoreCandidate(row: CandidateJob, scoreThreshold?: number): boolean {
+  return (
+    scoreThreshold !== undefined &&
+    scoreThreshold > 0 &&
+    row.score_total != null &&
+    row.score_total < scoreThreshold
+  );
+}
 
 interface Options {
   taskId: number | null;
@@ -43,7 +52,10 @@ export function useCollectResultState({
   if (hasRun && completedRunKey != null && !openedRuns.has(completedRunKey)) {
     setOpenedRuns(new Set([...openedRuns, completedRunKey]));
     setView("current");
-  } else if (!hasRun && view === "current") {
+  } else if (
+    (!hasRun && view === "current") ||
+    (scoreThreshold === undefined && view === "low_score")
+  ) {
     setView("pending");
   }
 
@@ -55,19 +67,38 @@ export function useCollectResultState({
       ),
     );
     const labels = new Map<number, RunLabel>();
+    const matched: CandidateJob[] = [];
     const added: CandidateJob[] = [];
     const existing: CandidateJob[] = [];
     for (const row of rows) {
       if ((taskId !== null && row.collect_task_id === taskId) || runIds.has(row.id)) {
+        matched.push(row);
         added.push(row);
         labels.set(row.id, "new");
       } else if (duplicateIds.has(row.id)) {
+        matched.push(row);
         existing.push(row);
         labels.set(row.id, "existing");
       }
     }
-    return { rows: [...added, ...existing], labels };
+    return {
+      rows: scoreThreshold !== undefined ? matched : [...added, ...existing],
+      labels,
+    };
   };
 
-  return { view, setView, sort, setSort, hasRun, getRunRows };
+  const [directOnly, setDirectOnly] = useState(false);
+  const [hideWarning, setHideWarning] = useState(false);
+  return {
+    directOnly,
+    setDirectOnly,
+    hideWarning,
+    setHideWarning,
+    view,
+    setView,
+    sort,
+    setSort,
+    hasRun,
+    getRunRows,
+  };
 }

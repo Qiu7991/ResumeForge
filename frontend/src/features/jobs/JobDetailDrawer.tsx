@@ -42,7 +42,7 @@ import { getMatchAnalyzingIds, subscribeMatchAnalysis } from "../../utils/jobMat
 import RelatedKnowledgeBlock from "./RelatedKnowledgeBlock";
 import JobResearchHistory from "./JobResearchHistory";
 import { JobDetailNavigation, JobDetailQuickFolders } from "./JobDetailTriage";
-import RiskbirdCompanionControl from "./RiskbirdCompanionControl";
+import JobDetailTopBar from "./JobDetailTopBar";
 import { showRiskbirdCompany } from "./riskbirdCompanion";
 import { useRiskbirdCompanion } from "./useRiskbirdCompanion";
 import type { JobTriageControls } from "./jobTriageContext";
@@ -51,8 +51,8 @@ import SkillTags from "./SkillTags";
 import CompanyName from "../../components/common/CompanyName";
 import { t, type MessageKey } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
-import type { RevertAppliedJobResult } from "../../api/jobs";
-import { RevertAppliedAction } from "./RevertAppliedAction";
+import type { JobAppliedStatusResult } from "../../api/jobs";
+import { JobAppliedAction } from "./RevertAppliedAction";
 import {
   jobRecognitionSourceLabelKey,
   jobStatusLabelKey,
@@ -83,7 +83,7 @@ interface Props {
   onAskAssistant: (job: Job) => void;
   onFavorite: (job: Job) => void;
   onOpenWebForm: (job: Job) => void;
-  onAppliedReverted?: (result: RevertAppliedJobResult) => void;
+  onAppliedChanged?: (result: JobAppliedStatusResult) => void;
   queueLoading?: boolean;
   webFormLoading?: boolean;
 }
@@ -124,7 +124,7 @@ export default function JobDetailDrawer({
   onAskAssistant,
   onFavorite,
   onOpenWebForm,
-  onAppliedReverted,
+  onAppliedChanged,
   queueLoading = false,
   webFormLoading = false,
 }: Props) {
@@ -294,14 +294,14 @@ export default function JobDetailDrawer({
                       {t("jobDetail.action.goApply")}
                     </Button>
                   )}
-                  <RevertAppliedAction key={job.id} job={job} onReverted={onAppliedReverted} />
+                  <JobAppliedAction key={job.id} job={job} onChanged={onAppliedChanged} />
                 </div>
               </div>
             )
           }
         >
           {job && <JobDetailQuickFolders controls={triage} job={job} />}
-          {job && <RiskbirdCompanionControl {...companion} />}
+          {job && <JobDetailTopBar createdAt={job.created_at} companion={companion} />}
           {pending && <Spin />}
           {job && (
             <>

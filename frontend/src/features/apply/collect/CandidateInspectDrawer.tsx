@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import CandidateSignals from "./CandidateSignals";
 import { Alert, Button, Card, Drawer, Progress, Space, Table, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { useNavigate } from "react-router-dom";
@@ -281,6 +282,7 @@ export default function CandidateInspectDrawer({
               </Link>
             )}
           </Space>
+          <CandidateSignals row={detail} expanded />
           <InspectScore detail={detail} />
           <Card size="small" title={t("collectResult.inspect.jd")}>
             {jd.length === 0 ? (

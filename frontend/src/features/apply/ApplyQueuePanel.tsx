@@ -15,6 +15,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { listQueue } from "../../api/apply";
 import { useApi } from "../../hooks/useApi";
 import type { ApplyQueueItem, ApplyQueueList, ApplyTask, QueueStatus } from "../../types";
+import { useMarkAppliedAction } from "../jobs/useMarkAppliedAction";
+import { manualAppliedMenuItem } from "./manualAppliedMenuItem";
 import { type RowMenuItem } from "../../components/common/rowActionMenu";
 import { ApplyQueueDetailDrawer } from "./queue/ApplyQueueDetailDrawer";
 import { ApplyQueueGuide } from "./queue/ApplyQueueGuide";
@@ -213,6 +215,7 @@ export default function ApplyQueuePanel({
     }
   };
 
+  const manualApplication = useMarkAppliedAction(refresh);
   const rowMenuItems = (record: ApplyQueueItem): RowMenuItem[] => [
     {
       key: "detail",
@@ -255,6 +258,7 @@ export default function ApplyQueuePanel({
           },
         ]
       : []),
+    ...manualAppliedMenuItem(record, manualApplication),
     {
       // I-22：从队列直接去调研这家公司（只预填，不自动提交，避免一进来就计费）。
       key: "research",

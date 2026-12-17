@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Alert, App, Collapse, Space, Tag, Typography } from "antd";
+import { Alert, App, Space, Typography } from "antd";
 import { useState } from "react";
 import { getExperiencePreference, saveExperiencePreference } from "../../api/jobHunt";
 import EmptyState from "../../components/common/EmptyState";
@@ -18,8 +18,13 @@ import CollectExperienceControls from "./collect/CollectExperienceControls";
 import CollectImportFeedback from "./collect/CollectImportFeedback";
 import CollectResultActionBar from "./collect/CollectResultActionBar";
 import CollectResultHeader from "./collect/CollectResultHeader";
+import ScoreThresholdBar from "./collect/ScoreThresholdBar";
 import { useCollectCandidateActions } from "./collect/useCollectCandidateActions";
-import { useCollectResultState, type CollectResultScope } from "./collect/useCollectResultState";
+import {
+  isLowScoreCandidate,
+  useCollectResultState,
+  type CollectResultScope,
+} from "./collect/useCollectResultState";
 import { usePendingCollectCandidates } from "./collect/usePendingCollectCandidates";
 
 interface Props {
@@ -73,7 +78,18 @@ export default function CollectResultPanel({
     refreshOnRequest: false,
   });
   const experienceLimit = experiencePreference.data?.max_acceptable_years;
-  const { view, setView, sort, setSort, hasRun, getRunRows } = useCollectResultState({
+  const {
+    directOnly,
+    setDirectOnly,
+    hideWarning,
+    setHideWarning,
+    view,
+    setView,
+    sort,
+    setSort,
+    hasRun,
+    getRunRows,
+  } = useCollectResultState({
     taskId,
     runKey,
     completedRunKey,
@@ -125,12 +141,17 @@ export default function CollectResultPanel({
     }
   }
 
-  const pendingCount = data?.length ?? 0;
-
+  const thresholdEnabled = scoreThreshold !== undefined;
   const current = view === "current";
+  const lowScore = view === "low_score";
   const run = getRunRows(data ?? []);
+  const isLow = (row: CandidateJob) => isLowScoreCandidate(row, scoreThreshold);
+  const pending = (data ?? []).filter((row) => !isLow(row));
+  const lowScoreRows = (data ?? []).filter(isLow);
+  const currentRows = run.rows.filter((row) => !isLow(row));
+  const lowScoreRunCount = run.rows.length - currentRows.length;
   const query = keyword.trim().toLowerCase();
-  const candidates = (current ? run.rows : (data ?? [])).filter(
+  const matching = (current ? currentRows : lowScore ? lowScoreRows : pending).filter(
     (row) =>
       matchesExperienceFilter(experienceFilter, row.jd_experience, experienceLimit) &&
       (!query ||
@@ -138,14 +159,35 @@ export default function CollectResultPanel({
           value?.toLowerCase().includes(query),
         )),
   );
+  const candidates = matching.filter(
+    (row) =>
+      (!directOnly || row.recruiter_kind === "decision_maker") &&
+      (!hideWarning || !row.repeat_active_warning),
+  );
+  const prioritizeScored =
+    !lowScore &&
+    scoreThreshold !== undefined &&
+    scoreThreshold > 0 &&
+    candidates.some((row) => row.score_total != null) &&
+    candidates.some((row) => row.score_total == null);
   const visibleIds = new Set(candidates.map((row) => row.id));
   const selection = selectedIds.filter((id) => visibleIds.has(id));
-  const splitByScore = !current && sort !== "created_desc" && scoreThreshold !== undefined;
-  const above = !splitByScore
-    ? []
-    : candidates.filter((row) => row.score_total != null && row.score_total >= scoreThreshold);
-  const aboveIds = new Set(above.map((row) => row.id));
-  const below = candidates.filter((row) => !aboveIds.has(row.id));
+  if (thresholdEnabled && selection.length !== selectedIds.length) setSelectedIds(selection);
+
+  const emptyDescription =
+    current && currentRows.length === 0 && lowScoreRunCount > 0 && scoreThreshold !== undefined
+      ? t("collectResult.emptyCurrentLowScore", { score: scoreThreshold, count: lowScoreRunCount })
+      : t(
+          experienceFilter !== "all"
+            ? "aiJobs.experience.noMatches"
+            : query || directOnly || hideWarning
+              ? "collectResult.emptySearch"
+              : current
+                ? "collectResult.emptyCurrentTask"
+                : lowScore
+                  ? "collectResult.emptyLowScore"
+                  : "collectResult.empty",
+        );
   const busy = disabled || importing || deleting;
 
   const updateExperience = async (limit: MaxAcceptableYears) => {
@@ -167,7 +209,7 @@ export default function CollectResultPanel({
       selectedIds={selection}
       onSelect={setSelectedIds}
       sort={sort}
-      onSort={current || busy ? undefined : setSort}
+      onSort={busy || (current && !thresholdEnabled) ? undefined : setSort}
       runLabels={current ? run.labels : undefined}
       hideQueueColumn={hideQueueColumn}
       onInspect={setInspectId}
@@ -180,13 +222,25 @@ export default function CollectResultPanel({
     <div className="apply-collect-result">
       <Space orientation="vertical" size={8} style={{ width: "100%" }}>
         <CollectResultHeader
+          signals={{
+            directOnly,
+            setDirectOnly,
+            hideWarning,
+            setHideWarning,
+            directCount: matching.filter((row) => row.recruiter_kind === "decision_maker").length,
+            warningCount: matching.filter((row) => row.repeat_active_warning).length,
+          }}
           view={view}
           onViewChange={setView}
           hideTitle={hideTitle}
           hasRun={hasRun}
-          currentRunCount={run.rows.length}
-          pendingCount={pendingCount}
+          currentRunCount={currentRows.length}
+          pendingCount={pending.length}
+          lowScoreCount={thresholdEnabled ? lowScoreRows.length : undefined}
         />
+        {view !== "imported" && scoreThreshold !== undefined && (
+          <ScoreThresholdBar threshold={scoreThreshold} onChange={onScoreThresholdChange} />
+        )}
         {view === "imported" ? (
           <CollectImportedPanel
             taskId={taskId}
@@ -203,10 +257,10 @@ export default function CollectResultPanel({
               onCloseReview={() => setReview(null)}
               onCloseProblems={() => setLastResult(null)}
             />
-            {(view === "pending" || candidates.length > 0) && (
+            {(thresholdEnabled || view === "pending" || candidates.length > 0) && (
               <CollectResultActionBar
                 candidates={candidates}
-                aboveIds={splitByScore ? Array.from(aboveIds) : undefined}
+                prioritizeScored={prioritizeScored}
                 selectedIds={selection}
                 onSelect={setSelectedIds}
                 disabled={disabled}
@@ -227,10 +281,8 @@ export default function CollectResultPanel({
                   setKeyword(value);
                   setSelectedIds([]);
                 }}
-                sort={current ? undefined : sort}
+                sort={current && !thresholdEnabled ? undefined : sort}
                 onSort={setSort}
-                scoreThreshold={current ? undefined : scoreThreshold}
-                onScoreThresholdChange={onScoreThresholdChange}
                 experienceControls={
                   scoreThreshold !== undefined && (
                     <CollectExperienceControls
@@ -254,52 +306,9 @@ export default function CollectResultPanel({
             {loading && candidates.length === 0 ? (
               <PageSkeleton rows={4} card={false} />
             ) : candidates.length === 0 ? (
-              <EmptyState
-                description={t(
-                  experienceFilter !== "all"
-                    ? "aiJobs.experience.noMatches"
-                    : query
-                      ? "collectResult.emptySearch"
-                      : current
-                        ? "collectResult.emptyCurrentTask"
-                        : "collectResult.empty",
-                )}
-              />
-            ) : !splitByScore ? (
-              renderTable(candidates)
+              <EmptyState description={emptyDescription} />
             ) : (
-              <>
-                <Typography.Text strong>
-                  {t("aiJobs.hunt.above", { score: scoreThreshold })}
-                  <Typography.Text type="secondary" style={{ marginInlineStart: 8 }}>
-                    {above.length}
-                  </Typography.Text>
-                </Typography.Text>
-                {above.length > 0 ? (
-                  renderTable(above)
-                ) : (
-                  <EmptyState
-                    description={t("aiJobs.hunt.emptyAbove", { score: scoreThreshold })}
-                  />
-                )}
-                {below.length > 0 && (
-                  <Collapse
-                    size="small"
-                    items={[
-                      {
-                        key: "below",
-                        label: (
-                          <Space size={8}>
-                            {t("aiJobs.hunt.below", { score: scoreThreshold })}
-                            <Tag>{below.length}</Tag>
-                          </Space>
-                        ),
-                        children: renderTable(below),
-                      },
-                    ]}
-                  />
-                )}
-              </>
+              renderTable(candidates)
             )}
             <Typography.Text type="secondary">
               {t(showDirectQueue ? "collectResult.footnote" : "collectResult.review.hint")}

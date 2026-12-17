@@ -77,10 +77,31 @@ export function updateJob(id: number, payload: Partial<JobPayload>): Promise<Job
   return request(`/jobs/${id}`, { method: "PUT", body: JSON.stringify(payload) });
 }
 
-export interface RevertAppliedJobResult {
+export interface JobAppliedStatusResult {
   job_id: number;
   status: string;
   updated_at: string;
+}
+
+export interface MarkAppliedJobResult extends JobAppliedStatusResult {
+  marked: boolean;
+  updated_queue: boolean;
+  updated_apply_record: boolean;
+  track_id: number | null;
+  created_track: boolean;
+}
+
+export function markAppliedJob(
+  id: number,
+  payload?: { applied_on?: string },
+): Promise<MarkAppliedJobResult> {
+  return request(`/jobs/${id}/mark-applied`, {
+    method: "POST",
+    body: payload && JSON.stringify(payload),
+  });
+}
+
+export interface RevertAppliedJobResult extends JobAppliedStatusResult {
   corrected: boolean;
   requeued: boolean;
   corrected_apply_record: boolean;

@@ -145,7 +145,7 @@ const userGuide = {
     "Collected Jobs **do not go straight to the Job board**: you tick the ones to keep and click “Import selected jobs” (their source is marked “Job collection”); anything unticked stays in Candidate Jobs. In Smart Job Hunt, set the experience limit (1 year by default) and filter for jobs that fit.",
   "userGuide.workflow.step1.point10.lead": "Collection history",
   "userGuide.workflow.step1.point10.text":
-    "Expand “Duplicates skipped” for skip reasons and first saved dates. Review past runs in “Sync history” or “Collection history”.",
+    "Expand “Historical duplicates skipped” to filter by skip reason, review the match, score and first saved date, or force add a job for import or restore it from Trash. Review past runs in “Sync history” or “Collection history”.",
   "userGuide.workflow.step1.point11.lead": "It says when nothing was found",
   "userGuide.workflow.step1.point11.text":
     "A genuine empty search (keywords too narrow) is reported as such; bad parameters, a changed page structure, a logged-out browser or a CAPTCHA fail explicitly with diagnostics — “nothing scraped” is never dressed up as “0 found”.",

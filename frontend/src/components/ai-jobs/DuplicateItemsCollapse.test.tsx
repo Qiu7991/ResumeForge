@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   importCandidateJobs: vi.fn(),
   bulkDeleteCandidateJobs: vi.fn(),
   listJobFolders: vi.fn(),
+  forceStageCandidateJob: vi.fn(),
+  restoreTrashItem: vi.fn(),
 }));
 
 vi.mock("../../api/candidateJob", async (original) => ({
@@ -23,12 +25,14 @@ vi.mock("../../api/candidateJob", async (original) => ({
 }));
 vi.mock("../../api/jobFolders", () => ({ listJobFolders: api.listJobFolders }));
 
+vi.mock("../../api/trash", () => ({ restoreTrashItem: api.restoreTrashItem }));
+
 function Location() {
   const location = useLocation();
   return <output>{location.pathname + location.search}</output>;
 }
 
-function renderDuplicates(props: DuplicateItemsSummary) {
+function renderDuplicates(props: DuplicateItemsSummary & { onPendingChanged?: () => void }) {
   return render(
     <MemoryRouter>
       <AntdApp>
@@ -70,7 +74,9 @@ it("starts collapsed and shows destinations, first saved dates, and safe source 
       },
     ],
   });
-  const toggle = screen.getByRole("button", { name: t("aiJobs.duplicates.title", { count: 4 }) });
+  const toggle = screen.getByRole("button", {
+    name: (name) => name.includes(t("aiJobs.duplicates.title", { count: 3 })),
+  });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   fireEvent.click(toggle);
@@ -90,9 +96,13 @@ it("starts collapsed and shows destinations, first saved dates, and safe source 
   expect(source).toHaveAttribute("href", SAVED_DUPLICATE.source_url);
   expect(source).toHaveAttribute("target", "_blank");
   expect(source).toHaveAttribute("rel", "noopener noreferrer");
-  for (const reason of ["existingCandidate", "trashedJob", "inRun"] as const) {
+  for (const reason of ["existingCandidate", "trashedJob"] as const) {
     expect(screen.getByText(t(`aiJobs.duplicates.${reason}`))).toBeVisible();
   }
+  expect(screen.queryByText("Analyst")).not.toBeInTheDocument();
+  fireEvent.click(filterButton("inRun", 1));
+  expect(screen.getByText("Analyst")).toBeVisible();
+  expect(screen.queryByRole("link", { name: t("aiJobs.duplicates.openSource") })).toBeNull();
 });
 
 it("uses the full count in the heading and shows the truncated count after expanding", async () => {
@@ -148,7 +158,11 @@ it("shows details, imports to a selected folder, and discards only still-pending
     return { deleted: 1 };
   });
   renderDuplicates({ duplicate_items: [importable, discardable, trashed, inRun, unavailable] });
-  fireEvent.click(screen.getByRole("button", { name: t("aiJobs.duplicates.title", { count: 5 }) }));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: (name) => name.includes(t("aiJobs.duplicates.title", { count: 4 })),
+    }),
+  );
   const row = within(await screen.findByRole("row", { name: /Designer/ }));
   const details = await row.findByRole("button", { name: t("collectResult.action.inspect") });
   fireEvent.click(details);
@@ -158,7 +172,7 @@ it("shows details, imports to a selected folder, and discards only still-pending
   fireEvent.click(drawer.getByRole("button", { name: /close/i }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-  for (const title of [trashed.title, inRun.title, unavailable.title]) {
+  for (const title of [trashed.title, unavailable.title]) {
     const readOnly = within(screen.getByRole("row", { name: new RegExp(title) }));
     expect(readOnly.getByRole("checkbox")).toBeDisabled();
     expect(
@@ -189,4 +203,86 @@ it("shows details, imports to a selected folder, and discards only still-pending
   await waitFor(() => expect(api.bulkDeleteCandidateJobs).toHaveBeenCalledExactlyOnceWith([32]));
   expect(discardRow.getByRole("checkbox")).toBeDisabled();
   expect(screen.queryByRole("combobox", { name: t("jobFolders.target") })).not.toBeInTheDocument();
+});
+
+function filterButton(
+  label: "inRun" | "existingCandidate" | "suspected" | "trashedJob" | "allHistory",
+  count: number,
+) {
+  return screen.getByRole("button", {
+    name: t("aiJobs.duplicates.filterCount", { label: t(`aiJobs.duplicates.${label}`), count }),
+  });
+}
+
+it("filters history, shows evidence and scores, and recovers a skipped job", async () => {
+  const onPendingChanged = vi.fn();
+  const similar: DuplicateItem = {
+    ...SAVED_DUPLICATE,
+    title: "New research role",
+    reason: "existing_candidate",
+    existing_title: "Old research role",
+    existing_score: 0,
+    match_type: "similar_title",
+    source: "Example site",
+    job_type: "Internship",
+  };
+  const deleted: DuplicateItem = {
+    ...SAVED_DUPLICATE,
+    title: "Deleted role",
+    existing_id: 45,
+    reason: "trashed_job",
+    match_type: "exact_title",
+  };
+  api.forceStageCandidateJob.mockResolvedValue({ created: true });
+  api.restoreTrashItem.mockResolvedValue(undefined);
+  renderDuplicates({
+    duplicate_items: [similar, deleted],
+    duplicate_items_total: 2,
+    in_run_duplicate_count: 52,
+    in_run_duplicate_items: [{ ...SAVED_DUPLICATE, title: "Repeated role", reason: "in_run" }],
+    onPendingChanged,
+  });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: (name) => name.includes(t("aiJobs.duplicates.title", { count: 2 })),
+    }),
+  );
+  expect(screen.queryByText("Repeated role")).not.toBeInTheDocument();
+  expect(screen.getByText(t("aiJobs.duplicates.inRunCount", { count: 52 }))).toBeVisible();
+
+  fireEvent.click(filterButton("suspected", 1));
+  expect(filterButton("suspected", 1)).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByText(deleted.title)).not.toBeInTheDocument();
+  const row = within(screen.getByRole("row", { name: /New research role/ }));
+  await waitFor(() => expect(row.getByText(t("aiJobs.duplicates.matchSimilar"))).toBeVisible());
+  expect(
+    row.getByText(t("aiJobs.duplicates.oldTitle", { title: similar.existing_title! })),
+  ).toBeVisible();
+  expect(row.getByText(t("aiJobs.duplicates.oldScore", { score: 0 }))).toBeVisible();
+
+  fireEvent.click(filterButton("existingCandidate", 1));
+  fireEvent.click(screen.getByRole("button", { name: t("aiJobs.duplicates.forceStage") }));
+  expect(await row.findByText(t("aiJobs.duplicates.staged"))).toBeVisible();
+  expect(onPendingChanged).toHaveBeenCalledTimes(1);
+  expect(api.forceStageCandidateJob).toHaveBeenCalledExactlyOnceWith({
+    title: similar.title,
+    company: similar.company,
+    location: similar.city,
+    salary: similar.salary,
+    source_url: similar.source_url,
+    source: similar.source,
+    job_type: similar.job_type,
+  });
+  expect(row.queryByRole("button", { name: t("aiJobs.duplicates.forceStage") })).toBeNull();
+
+  fireEvent.click(filterButton("trashedJob", 1));
+  const trashRow = within(screen.getByRole("row", { name: /Deleted role/ }));
+  expect(trashRow.getByText(t("aiJobs.duplicates.matchExact"))).toBeVisible();
+  fireEvent.click(trashRow.getByRole("button", { name: t("aiJobs.duplicates.restore") }));
+  expect(await trashRow.findByText(t("aiJobs.duplicates.restored"))).toBeVisible();
+  expect(api.restoreTrashItem).toHaveBeenCalledExactlyOnceWith("job", 45);
+
+  fireEvent.click(filterButton("inRun", 52));
+  expect(screen.getByText("Repeated role")).toBeVisible();
+  expect(screen.queryByText(deleted.title)).not.toBeInTheDocument();
 });

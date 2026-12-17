@@ -24,7 +24,9 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ...models.job_seen import JobSeen
 from ...models.material import CandidateJob
+from ..apply.collector_history import description_snapshot
 from .base import JobParseError
 from .company_name import is_anonymous_company, is_full_company_name, should_replace_company
 from .company_sync import sync_company_name_by_url
@@ -131,6 +133,23 @@ def backfill_candidate_jd(
         try:
             html = fetch(url)
             detail = adapter.parse_detail(html)
+            for field_name in ("recruiter_name", "recruiter_title", "hr_active"):
+                value = (getattr(detail, field_name, "") or "").strip()
+                if value:
+                    setattr(candidate, field_name, value[:64])
+            sample = (
+                db.query(JobSeen)
+                .filter(JobSeen.source_url == url)
+                .order_by(JobSeen.seen_at.desc(), JobSeen.id.desc())
+                .first()
+            )
+            if sample:
+                if detail.hr_active:
+                    sample.hr_active_time = detail.hr_active.strip()[:64]
+                if detail.description.strip():
+                    sample.description_hash, sample.description_text = description_snapshot(
+                        detail.description
+                    )
             if company_only:
                 if should_replace_company(candidate.company or "", detail.company):
                     candidate.company = detail.company[:128]

@@ -246,9 +246,10 @@ def record_applied(
     resume_id: int | None = None,
     resume_title: str = "",
     attempt_key: str | None = None,
+    external_resume_id: int | None = None,
     source: str = SOURCE_APPLY,
     user_confirmed: bool = False,
-) -> None:
+) -> tuple[ApplicationTrack | None, bool]:
     """投递成功后落一条「已投递」。
 
     刻意**不**覆盖已有记录的更靠后状态：用户可能已经手动把这家推到「面试」了，
@@ -271,7 +272,7 @@ def record_applied(
     """
     if not company.strip() or not title.strip():
         # 快照字段为空时无从合并，宁可不记也不要造一条"(空) · (空)"。
-        return
+        return None, False
     payload = TrackRecordIn(
         company=company,
         title=title,
@@ -282,13 +283,16 @@ def record_applied(
     if existing is None:
         record = ApplicationTrack(source=source, resume_title=resume_title)
         _apply_payload(
-            record, TrackCreate(**payload.model_dump(), job_id=job_id, resume_id=resume_id)
+            record,
+            TrackCreate(
+                **payload.model_dump(),
+                job_id=job_id,
+                resume_id=resume_id,
+                external_resume_id=external_resume_id,
+            ),
         )
         db.add(record)
         db.flush()
-        # 投递台自动写入也留痕（RF-18）：confirmed=False——这是程序自动记的，
-        # 用户没有逐条确认过。乱序通知不会把这条记录拉回去（resolve_status 管合并），
-        # 但"曾被记为已投递"是真实发生过的动作。
         record_status_change(
             db,
             record,
@@ -310,7 +314,9 @@ def record_applied(
                     job_title=title,
                     idempotency_key=attempt_key,
                 )
-        return
+        if external_resume_id is not None:
+            _freeze_linked_resume(db, record, source="apply")
+        return record, True
     if trash.is_deleted(existing):
         existing.deleted_at = None
         existing.applied_at = payload.applied_at
@@ -331,15 +337,15 @@ def record_applied(
     if existing.job_id is None and job_id is not None:
         existing.job_id = job_id
     linked_now = False
-    if existing.resume_id is None and resume_id is not None:
-        existing.resume_id = resume_id
-        existing.resume_title = resume_title or existing.resume_title
-        linked_now = True
-    # 状态交给 resolve_status：已经在面试的不会被这一次投递拉回「已投递」。
-    # 快照条件（PR-09）：补投（关联从无到有）是真实动作；带了 attempt_key 的调用
-    # （投递台条目）每条都是一次真实投递——同一键重放由 freeze_delivery 去重，
-    # 不同键的真实第二次投递不被 company+title 合并吞掉。都没带（旧的重复通知
-    # 路径）保持旧行为：不重复冻结。
+    if existing.resume_id is None and existing.external_resume_id is None:
+        if resume_id is not None:
+            existing.resume_id = resume_id
+            existing.resume_title = resume_title or existing.resume_title
+            linked_now = True
+        elif external_resume_id is not None:
+            existing.external_resume_id = external_resume_id
+            _freeze_linked_resume(db, existing, source="apply")
+    # 补关联或收到带幂等键的投递时冻结快照，保留同岗位的不同投递凭证。
     if resume_id is not None and (linked_now or attempt_key is not None):
         resume = db.get(ResumeRecord, resume_id)
         if resume is not None:
@@ -352,6 +358,8 @@ def record_applied(
                 job_title=title,
                 idempotency_key=attempt_key,
             )
+
+    return existing, False
 
 
 def set_track_quick_fields(

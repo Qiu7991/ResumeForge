@@ -90,7 +90,7 @@ export default function JobsPage() {
     jobs,
     loading,
     reload,
-    syncRevertedJob,
+    syncAppliedJob,
     error,
   } = useJobsPageState();
   useJobsImportBridge(reload);
@@ -373,7 +373,7 @@ export default function JobsPage() {
         <ErrorState description={error} onRetry={() => void reload()} />
       ) : (
         <JobTable
-          onAppliedReverted={syncRevertedJob}
+          onAppliedChanged={syncAppliedJob}
           {...tableActions}
           jobs={jobs}
           loading={loading}
@@ -408,7 +408,7 @@ export default function JobsPage() {
 
       <JobDetailDrawer
         job={detailJob}
-        onAppliedReverted={syncRevertedJob}
+        onAppliedChanged={syncAppliedJob}
         pending={detailPending}
         triage={triage.controls}
         onClose={triage.closeDetail}

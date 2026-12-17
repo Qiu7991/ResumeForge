@@ -10,6 +10,8 @@ from ..database import get_db
 from ..models.job import Job
 from ..runtime.blocking import run_sync
 from ..schemas.job import (
+    JobMarkAppliedRequest,
+    JobMarkAppliedResult,
     JobMultiTextParseResult,
     JobRevertAppliedRequest,
     JobRevertAppliedResult,
@@ -155,6 +157,16 @@ add_action_route(router, pilot_actions()["get_job"])
 
 
 add_action_route(router, job_actions()["update_job"])
+
+
+@router.post("/{job_id}/mark-applied", response_model=JobMarkAppliedResult)
+def mark_applied_job(
+    job_id: int, payload: JobMarkAppliedRequest | None = None, db: Session = Depends(get_db)
+) -> JobMarkAppliedResult:
+    try:
+        return apply_service.mark_job_applied(db, job_id, applied_on=payload and payload.applied_on)
+    except apply_service.ApplyServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.post("/{job_id}/revert-applied", response_model=JobRevertAppliedResult)

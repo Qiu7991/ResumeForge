@@ -106,6 +106,7 @@ def import_candidates(
             title=candidate.title,
             company=candidate.company,
             source_url=candidate.source_url,
+            skip_similar=candidate.skip_similar_dedup,
         )
         if existing is not None and is_deleted(existing):
             # 岗位广场的**回收站**里已经有一条同名岗位。

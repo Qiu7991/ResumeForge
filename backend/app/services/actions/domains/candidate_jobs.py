@@ -153,7 +153,11 @@ def _run_get_candidate_job(db: Session, payload: GetCandidateJobInput) -> Action
     candidate = candidate_or_none(db, payload.candidate_id)
     if candidate is None:
         raise ActionError("not_found", "备选岗位不存在或已被删除")
-    detail = CandidateJobDetailOut.model_validate(candidate)
+    from ...job_hunt.candidate_signals import batch_candidate_signals
+
+    detail = CandidateJobDetailOut.model_validate(candidate).model_copy(
+        update=batch_candidate_signals(db, [candidate])[candidate.id]
+    )
     detail.jd_experience = candidate_jd_experience(candidate)
     return ActionOutcome(
         summary=f"读取了备选岗位「{candidate.title or candidate.company or candidate.id}」",

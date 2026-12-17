@@ -356,10 +356,22 @@
   gap: 8px;
 }
 
+.job-detail-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+
+.job-detail-recorded-at {
+  font-weight: 600;
+}
+
 .job-detail-riskbird {
   display: grid;
   gap: 4px;
-  margin-block-end: 8px;
+  min-width: 0;
 }
 
 .job-detail-riskbird-tip {

@@ -135,6 +135,7 @@ const applyQueue = {
   "applyQueue.score.fromCollect": "采集分",
   "applyQueue.action.copyGreeting": "复制招呼语",
   "applyQueue.action.openSource": "打开原站",
+  "applyQueue.action.markManuallyApplied": "标为已手动投递",
   "applyQueue.action.requeue": "标为未发出，退回待投递",
   "applyQueue.action.requeueRetry": "重新放回待投递",
   "applyQueue.confirm.requeueTitle": "退回待投递",
