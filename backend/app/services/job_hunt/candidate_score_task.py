@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""备选岗位的批量语义评分任务（后台、串行、可取消）。
+"""备选岗位的批量语义评分任务（后台、限并发、可取消）。
 
 为什么要有它：用户要「采集后自动评分，我再决定导入」。采集一轮 15-18 条，每条
 LLM 调用 3-5 秒，合计约一分钟——挂在 HTTP 请求上必然超时，所以必须后台跑，前端轮询。
@@ -11,8 +11,7 @@ LLM 调用 3-5 秒，合计约一分钟——挂在 HTTP 请求上必然超时�
 
 1. **单线程 + 全局单任务**：同一时刻只允许一个评分任务，两个并发会抢 LLM 配额，
    进度也会互相覆盖。
-2. **串行逐条**：不并发。判定理由是速率与可观测性——并发只是把一分钟压到二十秒，
-   却让"卡在第几条"变得不可解释。
+2. **限流保护**：遇 HTTP 429 降为单路，中止连续限流的批次。
 3. **快照存 ``app_setting`` 单键**：与 ``job_match_background_task`` 同样的做法。
    任务生命周期就几分钟，建表不值得；进程重启后任务丢失是**预期**行为，启动自检
    会把遗留的活跃任务标成失败。
@@ -30,6 +29,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from datetime import datetime
+from queue import SimpleQueue
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -40,6 +40,7 @@ from ...models.material import CandidateJob
 from ...models.profile import utcnow
 from ...models.setting import AppSetting
 from ...schemas.material import JdExperience
+from .candidate_score_throttle import ScoreThrottle
 from .candidate_scoring import candidate_has_jd, candidate_jd, candidate_jd_experience
 from .scoring import SemanticScore
 from .scoring_service import ScoringUnavailable, score_texts
@@ -111,7 +112,13 @@ def get_candidate_score_task(db: Session) -> CandidateScoreTask | None:
 class CandidateScoreRunner:
     """单线程 runner；任务快照负责跨请求保存进度。"""
 
-    def __init__(self, *, session_factory: Callable[[], Any] = SessionLocal) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: Callable[[], Any] = SessionLocal,
+        wait: Callable[[threading.Event, int], object] = threading.Event.wait,
+    ) -> None:
+        self._wait = wait
         self._session_factory = session_factory
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -187,17 +194,16 @@ class CandidateScoreRunner:
         **主线程**碰 ``session``——工作线程只负责「拿到文本 → 调模型 → 回传结果」，
         写库统一回到主线程做。这样既并发又不共享 Session。
 
-        结果收集用 ``as_completed``：谁先回来就先落库，进度是真实的（不是"开头
-        几条很快、最后卡在一条上"）。
+        按完成队列依次落库，限流或取消时停止补派，已在飞的结果仍然保存。
         """
-        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from concurrent.futures import Future, ThreadPoolExecutor
 
         stop = self._stop
         session = self._session_factory()
         completed = 0
         failed = 0
         errors: list[str] = []
-        cancelled = False
+        throttle = ScoreThrottle(_SCORE_CONCURRENCY)
 
         def score_in_thread(
             candidate_id: int,
@@ -258,17 +264,48 @@ class CandidateScoreRunner:
 
             fatal_error = ""
             with ThreadPoolExecutor(max_workers=_SCORE_CONCURRENCY) as pool:
-                futures = [pool.submit(score_in_thread, *item) for item in plan]
+                done: SimpleQueue[Future[tuple[int, SemanticScore | None, str, str]]] = (
+                    SimpleQueue()
+                )
+                sent = active = 0
                 self._update(
                     session,
                     task_id,
-                    message=f"正在评分（{len(futures)} 条）…",
-                    requested=len(futures),
+                    message=f"正在评分（{len(plan)} 条）…",
+                    requested=len(plan),
                 )
-                for future in as_completed(futures):
-                    if stop.is_set():
-                        cancelled = True
-                    candidate_id, score, model, detail = future.result()
+                while True:
+                    while (
+                        sent < len(plan)
+                        and active < throttle.limit
+                        and not throttle.tripped
+                        and not stop.is_set()
+                    ):
+                        if throttle.cooldown:
+                            seconds = throttle.cooldown
+                            self._update(
+                                session,
+                                task_id,
+                                message=f"触发模型限流（429），已降为单路并冷却 {seconds}s 后继续（已评 {completed}/{len(plan)}）…",
+                            )
+                            self._wait(stop, seconds)
+                            throttle.cooldown = 0
+                            if stop.is_set():
+                                break
+                            self._update(
+                                session,
+                                task_id,
+                                message=f"继续评分（已评 {completed}/{len(plan)}）…",
+                            )
+                            continue
+                        pool.submit(score_in_thread, *plan[sent]).add_done_callback(done.put)
+                        sent += 1
+                        active += 1
+                    if not active:
+                        break
+                    candidate_id, score, model, detail = done.get().result()
+                    active -= 1
+                    throttle.record(detail)
 
                     if score is not None:
                         row = session.get(CandidateJob, candidate_id)
@@ -299,21 +336,25 @@ class CandidateScoreRunner:
                         completed=completed,
                         failed=failed,
                         errors=errors,
-                        message=f"已评 {completed}/{len(futures)}",
+                        message=f"已评 {completed}/{len(plan)}",
                     )
 
+            status = "failed" if fatal_error and completed == 0 else "completed"
+            message = f"评分完成：{completed} 条成功，{failed} 条失败"
+            if stop.is_set():
+                status, fatal_error = "cancelled", ""
+                message = f"已取消（完成 {completed} 条）"
+            elif throttle.tripped and sent < len(plan):
+                remaining = len(plan) - sent
+                status = "failed"
+                fatal_error = f"模型接口连续限流（HTTP 429），已自动暂停剩余 {remaining} 条评分，请稍后重试或在设置中切换模型"
+                message = f"评分暂停：{completed} 条成功，{failed} 条失败，剩余 {remaining} 条未评"
             self._finish(
                 session,
                 task_id,
-                status="failed"
-                if (fatal_error and completed == 0)
-                else ("cancelled" if cancelled else "completed"),
+                status=status,
                 error=fatal_error,
-                message=(
-                    f"评分完成：{completed} 条成功，{failed} 条失败"
-                    if not cancelled
-                    else f"已取消（完成 {completed} 条）"
-                ),
+                message=message,
                 completed=completed,
                 failed=failed,
                 errors=errors,

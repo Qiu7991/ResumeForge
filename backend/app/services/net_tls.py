@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ssl
 import threading
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -28,25 +29,41 @@ def is_socks_import_error(exc: BaseException) -> bool:
     return isinstance(exc, ImportError) and _np._SOCKS_IMPORT_MARKER in str(exc).lower()
 
 
-def _closest_tls_exception(exc: BaseException) -> ssl.SSLError | None:
-    """沿异常链找最内层的 ``ssl.SSLError``（httpx 会把它包在 ``ConnectError`` 里）。"""
+def _exception_chain(exc: BaseException) -> Iterator[BaseException]:
     seen: set[int] = set()
     current: BaseException | None = exc
-    found: ssl.SSLError | None = None
     while current is not None and id(current) not in seen:
         seen.add(id(current))
+        yield current
+        current = current.__cause__ or current.__context__
+
+
+def _closest_tls_exception(exc: BaseException) -> ssl.SSLError | None:
+    found = None
+    for current in _exception_chain(exc):
         if isinstance(current, ssl.SSLError):
             found = current
-        current = current.__cause__ or current.__context__
     return found
 
 
 def _is_tls_failure(exc: BaseException) -> bool:
     """是否是 TLS 证书校验失败。"""
-    if _closest_tls_exception(exc) is not None:
-        return True
-    text = str(exc).lower()
-    return "certificate verify failed" in text or "certificate_verify_failed" in text
+    markers = (
+        "certificate verify failed",
+        "self-signed",
+        "self signed",
+        "certificate has expired",
+        "hostname mismatch",
+        "unable to get local issuer certificate",
+        "unknown ca",
+    )
+    for current in _exception_chain(exc):
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return True
+        text = str(current).lower().replace("_", " ")
+        if any(marker in text for marker in markers):
+            return True
+    return False
 
 
 #: TLS 失败的四种人话。**只在有把握时细分**：认不出就 ``other``，不猜。
@@ -139,10 +156,10 @@ def classify_network_error(exc: BaseException, proxy: ProxyInfo | None = None) -
         raise exc
     if _is_tls_failure(exc):
         return _np.NET_PATH_TLS
-    if isinstance(exc, TimeoutError):
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
         return _np.NET_PATH_TIMEOUT
-    if isinstance(exc, httpx.TimeoutException):
-        return _np.NET_PATH_TIMEOUT
+    if _closest_tls_exception(exc) is not None:
+        return _np.NET_PATH_CONNECT
     if proxy is not None and not proxy.is_direct:
         # 有代理参与时，"连不上"最常见的原因就是代理没开/端口错（比目标站不可达常见
         # 一个数量级）。文案会说清"经代理 X 失败"，用户能立刻分辨该改哪一头。

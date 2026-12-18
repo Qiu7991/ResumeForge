@@ -48,6 +48,83 @@ def _stub_scoring(monkeypatch, behaviours: dict[str, object]) -> list[str]:
     return called
 
 
+def _batch(db, monkeypatch, outcomes, wait=None):
+    rows = [_candidate(db, title=str(i), jd="开发") for i in range(len(outcomes))]
+    called = _stub_scoring(
+        monkeypatch, {str(i): RuntimeError(error) for i, error in enumerate(outcomes) if error}
+    )
+    task_mod._write_task(db, task_mod.CandidateScoreTask(task_id="batch"))
+    runner = CandidateScoreRunner() if wait is None else CandidateScoreRunner(wait=wait)
+    runner._run("batch", [row.id for row in rows], None)
+    db.expire_all()
+    task = task_mod.get_candidate_score_task(db)
+    assert task is not None
+    return rows, called, task
+
+
+def test_break_after_five_limits(db_session, monkeypatch):
+    monkeypatch.setattr(task_mod, "_SCORE_CONCURRENCY", 1)
+    waits = []
+    rows, called, task = _batch(
+        db_session, monkeypatch, [""] * 3 + ["HTTP 429"] * 8, lambda stop, s: waits.append(s)
+    )
+    assert len(called) == 8 and waits == [5, 10, 15, 20]
+    assert task.status == "failed" and task.completed == 3
+    assert task.failed == len(task.errors) == 5
+    assert "剩余 3 条" in task.error and "剩余 3 条未评" in task.message
+    assert all(row.score_total == 70 for row in rows[:3])
+    assert all(not row.score_error for row in rows[8:])
+
+
+def test_recover_after_two_successes(db_session, monkeypatch):
+    waits = []
+    _, called, task = _batch(
+        db_session, monkeypatch, ["HTTP 429"] * 3 + [""] * 6, lambda stop, s: waits.append(s)
+    )
+    assert waits == [15] and len(called) == 9 and task.status == "completed"
+    throttle = task_mod.ScoreThrottle(3)
+    for detail, expected in [("HTTP 429", 1), ("", 1), ("", 3)]:
+        throttle.record(detail)
+        assert throttle.limit == expected
+
+
+def test_mixed_failures_preserve_limit_count():
+    detail = "评分失败：请求过于频繁或额度不足，请稍后重试（HTTP 429）（已自动重试 2 次）"
+    throttle = task_mod.ScoreThrottle(3)
+    for error in [detail, detail, "连接断开", detail, detail]:
+        throttle.record(error)
+        assert not throttle.tripped
+    assert throttle.cooldown == 20
+    throttle.record(detail)
+    assert throttle.tripped
+
+
+def test_inflight_success_clears_cooldown():
+    throttle = task_mod.ScoreThrottle(3)
+    throttle.record("HTTP 429")
+    throttle.record("")
+    assert throttle.cooldown == 0 and throttle.limit == 1
+    throttle.record("")
+    assert throttle.cooldown == 0 and throttle.limit == 3
+
+
+def test_no_pause_when_all_candidates_attempted(db_session, monkeypatch):
+    _, called, task = _batch(db_session, monkeypatch, ["HTTP 429"] * 5, lambda stop, s: None)
+    assert len(called) == task.failed == 5 and task.status == "failed"
+    assert "暂停" not in task.error + task.message
+    assert "剩余 0 条" not in task.error + task.message
+
+
+def test_cancel_cooldown(db_session, monkeypatch):
+    _, called, task = _batch(db_session, monkeypatch, ["HTTP 429"] * 8, lambda stop, s: stop.set())
+    assert len(called) == 3 and task.status == "cancelled"
+
+
+def test_other_errors_do_not_throttle(db_session, monkeypatch):
+    _, called, task = _batch(db_session, monkeypatch, ["timeout", "parse error"] * 4 + [""])
+    assert len(called) == 9 and task.status == "completed"
+
+
 def test_missing_jd_does_not_abort_the_batch(db_session, monkeypatch):
     """回归：第一条缺 JD 时必须跳过它继续评后面的，不能整批作废。
 

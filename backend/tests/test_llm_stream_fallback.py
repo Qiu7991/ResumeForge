@@ -11,10 +11,12 @@
 """
 
 import json
+import ssl
 
 import httpx
 import pytest
 from app.schemas.setting import LLMConfig
+from app.services import net_proxy
 from app.services.llm.base import LLMError
 from app.services.llm.openai_compat import OpenAICompatProvider
 
@@ -88,6 +90,24 @@ async def test_disconnect_falls_back_to_stream_and_returns_text():
     assert usage.prompt_tokens == 5 and usage.completion_tokens == 7
 
 
+@pytest.mark.parametrize("proxied", [False, True])
+async def test_tls_eof_falls_back(monkeypatch, proxied):
+    proxy = (
+        net_proxy.ProxyInfo(url="http://127.0.0.1:7890", source=net_proxy.SOURCE_SYSTEM)
+        if proxied
+        else net_proxy.ProxyInfo()
+    )
+    monkeypatch.setattr(net_proxy, "resolve_proxy", lambda **kwargs: proxy)
+    before = net_proxy.last_tls_failure()
+    exc = httpx.ReadError("closed")
+    exc.__cause__ = ssl.SSLEOFError("unexpected EOF")
+    transport, state = _disconnect_then_stream(exc)
+    provider = OpenAICompatProvider(_config(), transport=transport)
+    assert await provider.chat([{"role": "user", "content": "hi"}]) == "好的，收到"
+    assert state == {"nonstream": 1, "stream": 1}
+    assert net_proxy.last_tls_failure() == before
+
+
 async def test_connect_error_also_falls_back():
     """ConnectError 与 ReadError 同属 httpx.RequestError 家族，降级同样生效。"""
     transport, state = _disconnect_then_stream(httpx.ConnectError("connection refused"))
@@ -101,13 +121,16 @@ async def test_stream_fallback_failure_keeps_original_error_message():
     """降级路径同样断连时：错误文案维持既有语义，用量记为 error。"""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadError("connection closed")
+        raise httpx.ReadError("connection closed") from ssl.SSLEOFError("EOF")
 
+    before = net_proxy.last_tls_failure()
     provider = OpenAICompatProvider(_config(), transport=httpx.MockTransport(handler))
     with pytest.raises(LLMError) as exc_info:
         await provider.chat([{"role": "user", "content": "hi"}])
 
     assert "无法连接模型服务" in str(exc_info.value)
+    assert "证书" not in str(exc_info.value)
+    assert net_proxy.last_tls_failure() == before
     usage = provider.last_usage
     assert usage is not None and usage.finish_reason == "error"
 
