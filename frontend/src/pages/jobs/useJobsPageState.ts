@@ -283,6 +283,7 @@ export function useJobsPageState() {
   /** 只合并行内可写字段（收藏与备注；列表项是瘦身版 JobList，整对象替换会丢 has_description）。 */
   const patchJob = useCallback(
     (jobId: number, patch: JobFavoritePatch) => {
+      setDetailJob((current) => (current?.id === jobId ? { ...current, ...patch } : current));
       setData((previous) => {
         if (!previous) return { items: [], total: 0 };
         return {

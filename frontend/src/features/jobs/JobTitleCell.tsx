@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+import { PushpinOutlined } from "@ant-design/icons";
 import { Button, Tag, Tooltip } from "antd";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { t } from "../../i18n";
 import { useLocale } from "../../i18n/i18nContext";
 import type { JobList } from "../../types";
@@ -24,10 +25,21 @@ export default function JobTitleCell({
   const reviewed = useContext(ReviewedJobsContext)?.has(job.id);
   const source = jobSourceKind(job) === "collected" ? "collected" : "manual";
 
+  const count = job.note_images?.length ?? 0;
+  const [preview, setPreview] = useState(false);
   return (
     <Tooltip
-      title={t("jobTable.tooltip.importedAt", { time: formatDateTime(job.created_at) })}
       open={menuOpen ? false : undefined}
+      title={
+        preview ? (
+          <>
+            <span className="job-note-copy">{job.note}</span>
+            {count > 0 && t("jobDetail.note.images", { count })}
+          </>
+        ) : (
+          t("jobTable.tooltip.importedAt", { time: formatDateTime(job.created_at) })
+        )
+      }
     >
       <div style={{ minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -47,6 +59,14 @@ export default function JobTitleCell({
             {t(JOB_SOURCE_LABEL_KEYS[source])}
           </Tag>
           {reviewed && <span className="job-reviewed-label">{t("jobsPage.triage.reviewed")}</span>}
+          {(job.note?.trim() || count > 0) && (
+            <PushpinOutlined
+              onMouseEnter={() => setPreview(true)}
+              onMouseLeave={() => setPreview(false)}
+              className="job-note-pin"
+              aria-label={t("jobDetail.section.note")}
+            />
+          )}
         </div>
         <div style={{ marginTop: 4, minWidth: 0 }}>
           <SkillTags tags={job.keywords} max={4} nowrap />

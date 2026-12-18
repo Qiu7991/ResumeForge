@@ -438,3 +438,34 @@
 .job-note-file-input {
   display: none;
 }
+
+.job-note-card {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  margin-block: 8px;
+  text-align: start;
+  font: inherit;
+  color: var(--rf-text-description);
+  background: var(--rf-surface-alt);
+  border: 1px dashed var(--rf-border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.job-note-card.has-note {
+  color: inherit;
+  border-style: solid;
+  border-inline-start: 4px solid var(--rf-favorite);
+}
+
+.job-note-copy {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.job-note-pin {
+  color: var(--rf-favorite);
+  flex-shrink: 0;
+}

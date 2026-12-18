@@ -405,8 +405,8 @@ export default function JobsPage() {
           onSaved={trackForm.onSaved}
         />
       )}
-
       <JobDetailDrawer
+        patchJob={patchJob}
         job={detailJob}
         onAppliedChanged={syncAppliedJob}
         pending={detailPending}

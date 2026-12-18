@@ -12,7 +12,6 @@ import {
   MessageOutlined,
   PictureOutlined,
   PlayCircleOutlined,
-  PushpinOutlined,
   RobotOutlined,
   SearchOutlined,
   SendOutlined,
@@ -43,6 +42,7 @@ import RelatedKnowledgeBlock from "./RelatedKnowledgeBlock";
 import JobResearchHistory from "./JobResearchHistory";
 import { JobDetailNavigation, JobDetailQuickFolders } from "./JobDetailTriage";
 import JobDetailTopBar from "./JobDetailTopBar";
+import JobDetailNoteCard from "./JobDetailNoteCard";
 import { showRiskbirdCompany } from "./riskbirdCompanion";
 import { useRiskbirdCompanion } from "./useRiskbirdCompanion";
 import type { JobTriageControls } from "./jobTriageContext";
@@ -74,6 +74,7 @@ interface Props {
   pending?: boolean;
   triage?: JobTriageControls;
   onClose: () => void;
+  patchJob?: (id: number, patch: { note: string }) => void;
   onGenerate: (job: Job) => void;
   onWrite: (job: Job) => void;
   onViewResumes: (job: Job) => void;
@@ -93,7 +94,7 @@ interface TextSectionProps {
   icon: ReactNode;
   content: string;
   emptyText: string;
-  variant: "description" | "requirements" | "additional" | "note";
+  variant: "description" | "requirements" | "additional";
 }
 
 function TextSection({ title, icon, content, emptyText, variant }: TextSectionProps) {
@@ -115,6 +116,7 @@ export default function JobDetailDrawer({
   pending = false,
   triage,
   onClose,
+  patchJob,
   onGenerate,
   onWrite,
   onViewResumes,
@@ -302,6 +304,7 @@ export default function JobDetailDrawer({
         >
           {job && <JobDetailQuickFolders controls={triage} job={job} />}
           {job && <JobDetailTopBar createdAt={job.created_at} companion={companion} />}
+          {job && <JobDetailNoteCard job={job} patchJob={patchJob} />}
           {pending && <Spin />}
           {job && (
             <>
@@ -445,13 +448,6 @@ export default function JobDetailDrawer({
                   content={job.additional_info}
                   emptyText={t("jobDetail.empty.extra")}
                   variant="additional"
-                />
-                <TextSection
-                  title={t("jobDetail.section.note")}
-                  icon={<PushpinOutlined />}
-                  content={job.note}
-                  emptyText={t("jobDetail.empty.note")}
-                  variant="note"
                 />
                 {(job.note_images?.length ?? 0) > 0 && (
                   <section className="job-detail-text-section job-detail-text-section--note">
