@@ -18,6 +18,7 @@ from ...models.apply import (
     FAILURE_GREETING_MISSING,
     FAILURE_JOB_CLOSED,
     FAILURE_SELECTOR_INVALID,
+    FAILURE_SITE_UNSUPPORTED,
     FAILURE_UNCONFIRMED,
 )
 from ..browser.cdp_client import CdpClient, CdpError
@@ -25,7 +26,7 @@ from ..browser.interaction import trusted_click
 from ..browser.page_ready import wait_for_page_state
 from .base import ApplyOutcome, SiteFailure
 from .boss_apply_blocker import requirement_mismatch_failure
-from .boss_apply_confirmation import verify_closed_dialog, wait_before_chat_send
+from .boss_apply_confirmation import verify_closed_dialog, wait_before_chat_send, wait_for_submit
 from .boss_apply_image import BossGreetingImageMixin
 from .boss_apply_scripts import (
     _apply_entry_script as _apply_entry_script,
@@ -117,6 +118,7 @@ class BossApplyMixin(BossGreetingImageMixin):
         probe_override=None,
         timeout_category: str = FAILURE_SELECTOR_INVALID,
         timeout_seconds: float | None = None,
+        timeout_detail=None,
     ) -> dict[str, Any]:
         first = True
 
@@ -145,7 +147,7 @@ class BossApplyMixin(BossGreetingImageMixin):
         def _timeout(state: dict[str, Any]) -> SiteFailure:
             return SiteFailure(
                 timeout_category,
-                selector_diagnostic(state, expected),
+                timeout_detail(state) if timeout_detail else selector_diagnostic(state, expected),
                 url=state.get("url") or "",
                 title=state.get("title") or "",
             )
@@ -170,6 +172,13 @@ class BossApplyMixin(BossGreetingImageMixin):
             present = int(state.get("matched", 0) or 0) > 0
         if present:
             return
+        if state.get("online_apply"):
+            raise SiteFailure(
+                FAILURE_SITE_UNSUPPORTED,
+                "该岗位为 BOSS 校招网申岗（入口为「立即网申」），不支持自动发招呼语；请手动前往网申页面投递",
+                url=state.get("url") or "",
+                title=state.get("title") or "",
+            )
         if state.get("closed"):
             # 页面还在、JD 还在，但招聘方已关闭这个职位——没有沟通入口不是我们的故障。
             # 单独分类并软跳过，避免它被记成「选择器失效」还触发熔断。
@@ -257,11 +266,16 @@ class BossApplyMixin(BossGreetingImageMixin):
             # 已关闭的页面永远等不到入口：把 closed 也当成"可以收工"，
             # 交给 _ensure_apply_entry 报出具体原因，而不是白等满 15 秒。
             ready=lambda item: (
-                (bool(item.get("found")) and same_target_page(str(item.get("url") or ""), url))
+                (
+                    bool(item.get("found") or item.get("online_apply"))
+                    and same_target_page(str(item.get("url") or ""), url)
+                )
                 or bool(item.get("closed"))
             ),
             expected="“立即沟通 / 继续沟通”入口",
         )
+        if state.get("online_apply") and same_target_page(str(state.get("url") or ""), url):
+            self._ensure_apply_entry(state)
         # 入口出现 ≠ 能点：必须等页面脚本装载完，否则点击会打在一个还没绑事件的按钮上。
         self._wait_document_complete(client)
         # 等待期间页面可能重渲染，重新确认入口仍在（坐标也会在 fill_and_submit 里重取）。
@@ -282,6 +296,7 @@ class BossApplyMixin(BossGreetingImageMixin):
             _entry_rect_script(),
             ready=lambda item: (
                 bool(item.get("closed"))
+                or bool(item.get("online_apply"))
                 or (bool(item.get("found")) and float(item.get("width", 0) or 0) > 0)
             ),
             expected="可点击的“立即沟通 / 继续沟通”入口",
@@ -316,7 +331,11 @@ class BossApplyMixin(BossGreetingImageMixin):
 
         def _ready(state: dict[str, Any]) -> bool:
             return bool(
-                state.get("input_found") and (not require_chat_page or state.get("on_chat"))
+                (state.get("input_found") and (not require_chat_page or state.get("on_chat")))
+                or (
+                    state.get("on_chat")
+                    and (state.get("change_job_dialog") or state.get("job_limit") == 1)
+                )
             )
 
         def _probe() -> dict[str, Any]:
@@ -444,35 +463,14 @@ class BossApplyMixin(BossGreetingImageMixin):
         self._trusted_click(client, float(send["x"]), float(send["y"]))
 
         submit_script = _submit_state_script(greeting, mode=mode, before_count=before_count)
-        result = self._probe_submit_state(client, submit_script)
-        expected_draft = "".join(greeting.split())
-
-        def can_retry(state: dict[str, Any]) -> bool:
-            draft = "".join(str(state.get("input_remaining") or "").split())
-            return (
-                not state.get("success")
-                and not state.get("send_error")
-                and not detect_blocker(state)
-                and int(state.get("my_message_count") or 0) <= before_count
-                and draft == expected_draft
-            )
-
-        if allow_draft_retry and mode == "chat_page" and can_retry(result):
-            time.sleep(min(self._ready_wait.poll_interval, 0.4))
-            result = self._probe_submit_state(client, submit_script)
-            if can_retry(result):
-                send = _as_payload(client.evaluate(_send_rect_script()))
-                if isinstance(send, dict) and send.get("found") and not send.get("disabled"):
-                    self._trusted_click(client, float(send["x"]), float(send["y"]))
-        return self._wait_state(
+        return wait_for_submit(
+            self,
             client,
-            result,
             submit_script,
-            ready=lambda item: bool(
-                item.get("success") or item.get("send_error") or item.get("dialog_closed")
-            ),
-            expected="发送结果确认（匹配本次招呼语的本人消息）",
-            timeout_category=FAILURE_UNCONFIRMED,
+            before_count,
+            greeting,
+            mode,
+            allow_draft_retry=allow_draft_retry,
         )
 
     @staticmethod

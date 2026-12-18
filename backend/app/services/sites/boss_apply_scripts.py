@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 
+from .boss_apply_chat_readiness import CHANGE_JOB, CHAT_FIELDS
 from .boss_chat_guard import chat_scope_js
 from .boss_page import _SELECTORS, _blocker_js
 
@@ -29,6 +30,7 @@ _ENTRY_FINDER_JS = """
     if (!inMainJob(item) || !visible(item) || item.matches(':disabled, .disabled, [aria-disabled=true]')) {
       return false;
     }
+    if (item.matches('.btn-online-apply') || item.hostname === 'xiaoyuan.zhipin.com') return false;
     const rect = item.getBoundingClientRect();
     return rect.width > 5 && rect.height > 5 && labels.some((word) => label(item).includes(word));
   };
@@ -37,6 +39,13 @@ _ENTRY_FINDER_JS = """
     ...header.querySelectorAll(ENTRY),
     ...header.querySelectorAll("button, a, [role='button']")
   ]).find(isApplyEntry) ?? [...document.querySelectorAll(ENTRY)].find(isApplyEntry);
+  const onlineScopes = headers.length ? headers :
+    [document.querySelector('main, #main, .job-box, .job-detail') || document.body];
+  const online_apply = !node && onlineScopes.some(root => root && [...root.querySelectorAll(
+    '.btn-online-apply, a, button, [role=button], .btn'
+  )].some(el => inMainJob(el) && !el.closest('header, #header, nav, .header, footer') &&
+    visible(el) && (el.matches('.btn-online-apply') || el.hostname === 'xiaoyuan.zhipin.com' ||
+      /立即网申|去网申|前往网申/.test(label(el)))));
   const closedStatus = /职位已关闭|职位已下线|停止招聘|岗位已关闭/;
   const closedLabel = /^(?:该)?(?:职位已关闭|职位已下线|停止招聘|岗位已关闭)/;
   const hasClosedText = (item, signal) => inMainJob(item) && visible(item) &&
@@ -64,7 +73,7 @@ def _entry_script(marker: str, *, click: bool) -> str:
     ok: !!node, found: !!node, matched: node ? 1 : 0,
     label: node ? label(node) : '', url: location.href,
     title: document.title || '',
-    closed: closed,
+    closed, online_apply,
     captcha: shown(CAPTCHA),
     login_required: shown(LOGIN)
   }});
@@ -97,7 +106,7 @@ def _entry_rect_script() -> str:
     x: rect ? rect.x + rect.width / 2 : 0,
     y: rect ? rect.y + rect.height / 2 : 0,
     width: rect ? rect.width : 0, height: rect ? rect.height : 0,
-    url: location.href, title: document.title || '', closed,
+    url: location.href, title: document.title || '', closed, online_apply,
     detail_company: detailText('.sider-company .company-info a', '.company-info .name', '.company-info a'),
     detail_job_title: detailText('.job-banner h1', '.job-primary .name h1'),
     detail_recruiter: detailText('.job-boss-info .name').split(/\\r?\\n/, 1)[0].trim(),
@@ -258,6 +267,9 @@ def _chat_state_script() -> str:
       '[role=dialog], .modal-mask, [class*=modal], [class*=dialog]'
     )].filter(visible).map((n) => (n.innerText || '').trim()).filter(Boolean);
   return JSON.stringify({{
+{CHAT_FIELDS}
+{CHANGE_JOB}
+    input_remaining: (node?.value || node?.textContent || '').trim(),
     url, title: document.title || '',
     on_chat: onChat,
     mode: onChat && !!node ? 'chat_page' : (startchatDialog && !!node ? 'startchat_dialog' : ''),
@@ -453,6 +465,12 @@ def _submit_state_script(greeting: str = "", *, mode: str = "auto", before_count
     ? ((node.isContentEditable ? node.textContent : node.value) || '').trim() : '';
   const dialogClosed = MODE === 'startchat_dialog' && !visibleDialog;
   return JSON.stringify({{
+{CHAT_FIELDS}
+    matching_count: matching.length,
+    matching_statuses: matching.map(el => ({{status: el.__vue__?.message?.status ?? null,
+      loading: hasStatus(el, sendingSelector), failed: isFailed(el)}})),
+    dialog: [...document.querySelectorAll('.dialog-wrapV2, .dialog-wrap, .dialog-container, [role=dialog]')]
+      .filter(visible).map(el => textOf(el)).join(' ').slice(0, 160),
     url: location.href, title: document.title || '',
     captcha: shown(CAPTCHA),
     login_required: shown(LOGIN),

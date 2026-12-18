@@ -3,7 +3,8 @@ import { App as AntdApp } from "antd";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listQueue, removeQueueItem, requeueQueueItem } from "../../api/apply";
+import { listQueue, openBrowserUrl, removeQueueItem, requeueQueueItem } from "../../api/apply";
+import { formatErrorGuidance } from "../../api/errorGuidance";
 import { t, type MessageKey } from "../../i18n";
 import type { ApplyQueueItem } from "../../types";
 import { copyText } from "../../utils/clipboard";
@@ -14,6 +15,7 @@ import ApplyQueuePanel from "./ApplyQueuePanel";
 vi.mock("../../api/apply", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/apply")>()),
   listQueue: vi.fn(),
+  openBrowserUrl: vi.fn(),
   removeQueueItem: vi.fn(),
   requeueQueueItem: vi.fn(),
 }));
@@ -300,7 +302,38 @@ describe("ApplyQueuePanel queue experience", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("shows the collection score, copies a greeting and links to the original posting", async () => {
+  it("opens the posting once in the apply browser while the request is pending", async () => {
+    const url = "https://example.com/jobs/platform";
+    let finish!: () => void;
+    vi.mocked(openBrowserUrl).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({} as Awaited<ReturnType<typeof openBrowserUrl>>);
+        }),
+    );
+    renderPanel([{ ...ready, source_url: url }]);
+    const button = await screen.findByRole("button", { name: t("applyQueue.action.openSource") });
+    fireEvent.click(button);
+    expect(button).toHaveClass("ant-btn-loading");
+    fireEvent.click(button);
+    expect(openBrowserUrl).toHaveBeenCalledExactlyOnceWith(url);
+    finish();
+    expect(await screen.findByText(t("applyQueue.alternatives.opened"))).toBeInTheDocument();
+    expect(button).not.toHaveClass("ant-btn-loading");
+  });
+
+  it.each([new Error("Browser unavailable"), null])("reports open failure %s", async (error) => {
+    vi.mocked(openBrowserUrl).mockRejectedValueOnce(error);
+    renderPanel([{ ...ready, source_url: "https://example.com/jobs/platform" }]);
+    const button = await screen.findByRole("button", { name: t("applyQueue.action.openSource") });
+    fireEvent.click(button);
+    const fallback = t("applyQueue.alternatives.openError");
+    const expected = error ? formatErrorGuidance(error, fallback) : fallback;
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(button).not.toHaveClass("ant-btn-loading");
+  });
+
+  it("shows the collection score, copies a greeting and offers the source action", async () => {
     const sourceUrl = "https://example.com/jobs/platform";
     const scored = { ...ready, match_score: null, candidate_score: 87, source_url: sourceUrl };
     vi.mocked(copyText).mockResolvedValue(true);
@@ -311,10 +344,9 @@ describe("ApplyQueuePanel queue experience", () => {
     expect(
       screen.getByRole("img", { name: t("applyQueue.greeting.confirmedHint") }),
     ).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: t("applyQueue.action.openSource") });
-    expect(link).toHaveAttribute("href", sourceUrl);
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    const button = screen.getByRole("button", { name: t("applyQueue.action.openSource") });
+    expect(button).not.toHaveAttribute("href");
+    expect(button).not.toHaveAttribute("target");
     fireEvent.click(screen.getByRole("button", { name: t("applyQueue.action.copyGreeting") }));
     expect(copyText).toHaveBeenCalledExactlyOnceWith(scored.greeting);
     expect(await screen.findByText(t("applyQueue.toast.greetingCopied"))).toBeInTheDocument();

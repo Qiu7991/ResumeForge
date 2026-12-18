@@ -214,9 +214,8 @@ def run_apply(
                         exc.detail,
                         step=getattr(exc, "stage", ""),
                     )
-                    # 「无法确认」不是站点故障：页面可能已经投出去了，熔断重试反而会重复
-                    # 投递。它与软跳过同一方向——不计入连续失败，留给用户去浏览器核对。
-                    if exc.category != FAILURE_UNCONFIRMED:
+                    # 未确认送达和不支持的投递方式均不能说明站点连续故障。
+                    if exc.category not in (FAILURE_UNCONFIRMED, FAILURE_SITE_UNSUPPORTED):
                         consecutive += 1
             except CdpError as exc:
                 runner._mark_failed(session, task, item, FAILURE_NETWORK_TIMEOUT, str(exc))

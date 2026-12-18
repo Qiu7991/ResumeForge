@@ -9,10 +9,12 @@ import {
   PictureOutlined,
   StarFilled,
 } from "@ant-design/icons";
-import { Button, Dropdown, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Dropdown, Space, Table, Tag, Tooltip, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import type { TableRowSelection } from "antd/es/table/interface";
 import { type KeyboardEvent as ReactKeyboardEvent, useMemo, useState } from "react";
+import { openBrowserUrl } from "../../../api/apply";
+import { formatErrorGuidance } from "../../../api/errorGuidance";
 import {
   DEFAULT_PAGE_SIZE_OPTIONS,
   usePageSizePreference,
@@ -85,6 +87,25 @@ export function QueueTable({
   const run = useRowActionRunner();
   /** 右键菜单走全局单实例浮层（问题 25）：贴鼠标、夹进视口、层级取 `layer.aiPolish`。 */
   const contextMenu = useContextMenu();
+  const { message } = App.useApp();
+  const [openingUrl, setOpeningUrl] = useState<string | null>(null);
+
+  async function handleOpenSource(url: string) {
+    if (openingUrl !== null) return;
+    setOpeningUrl(url);
+    try {
+      await openBrowserUrl(url);
+      message.success(t("applyQueue.alternatives.opened"));
+    } catch (error) {
+      const fallback = t("applyQueue.alternatives.openError");
+      message.error(
+        error instanceof Error && error.message ? formatErrorGuidance(error, fallback) : fallback,
+      );
+    } finally {
+      setOpeningUrl(null);
+    }
+  }
+
   const [sortKey, setSortKey] = useState<QueueSortKey>("joined");
   const rows = useMemo(() => sortQueueItems(items, sortKey), [items, sortKey]);
   const sortHeader = (column: QueueSortColumn, labelKey: MessageKey, sortLabelKey: MessageKey) => {
@@ -363,9 +384,9 @@ export function QueueTable({
                   className="apply-queue-row-action is-always"
                   aria-label={t("applyQueue.action.openSource")}
                   icon={<LinkOutlined />}
-                  href={sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  loading={openingUrl === sourceUrl}
+                  disabled={(openingUrl !== null && openingUrl !== sourceUrl) || undefined}
+                  onClick={() => void handleOpenSource(sourceUrl)}
                 />
               </Tooltip>
             )}

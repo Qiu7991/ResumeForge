@@ -129,6 +129,22 @@ def test_missing_resume_is_skipped_with_the_profile_insufficient_category(db_ses
 # ===== unconfirmed：记失败但不计入连续失败熔断 =====
 
 
+def test_online_apply_failures_do_not_trip_breaker(db_session):
+    class OnlineAdapter(FakeAdapter):
+        def fill_and_submit(self, client, data, greeting):
+            raise SiteFailure(task_apply.FAILURE_SITE_UNSUPPORTED, "网申岗")
+
+    task = _setup_task(db_session, 4)
+    runner = _runner(OnlineAdapter())
+    runner.start(task.id)
+    _wait(runner)
+    _wait_db(db_session, lambda: _task_status(db_session, task.id), "completed", "任务状态")
+    db_session.expire_all()
+    assert _item_statuses(db_session, task.id) == ["failed"] * 4
+    for item in db_session.query(ApplyTaskItem).filter_by(task_id=task.id):
+        assert item.failure_category == task_apply.FAILURE_SITE_UNSUPPORTED
+
+
 def test_unconfirmed_never_claims_success_and_never_trips_the_breaker(db_session):
     """连续 3 次「无法确认」超过默认熔断阈值（3）也不暂停：重试可能重复投递。"""
     task = _setup_task(db_session, 3)

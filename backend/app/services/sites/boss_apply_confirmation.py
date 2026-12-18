@@ -4,18 +4,23 @@
 from __future__ import annotations
 
 import re
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from ...models.apply import (
+    FAILURE_JOB_CLOSED,
+    FAILURE_NETWORK_TIMEOUT,
     FAILURE_REQUIREMENT_MISMATCH,
     FAILURE_SELECTOR_INVALID,
     FAILURE_UNCONFIRMED,
 )
 from ..browser.cdp_client import CdpClient, CdpError
 from .base import SiteFailure
-from .boss_apply_scripts import _chat_state_script, _submit_state_script
+from .boss_apply_chat_readiness import reconnect, submit_diagnostic
+from .boss_apply_scripts import _chat_state_script, _send_rect_script, _submit_state_script
 from .boss_chat_guard import squash
+from .boss_page import detect_blocker
 
 if TYPE_CHECKING:
     from .boss_apply import BossApplyMixin
@@ -71,18 +76,124 @@ def wait_before_chat_send(
     data: dict[str, Any],
     anchors: dict[str, Any],
 ) -> dict[str, Any]:
+    started = monotonic()
+    recovered = confirmed = False
+
+    def disconnected(item):
+        return item.get("ws_present") and item.get("ws_connected") is not True
+
+    def ready(item):
+        nonlocal recovered, confirmed
+        if (
+            item.get("job_limit") == 1
+            and item.get("conversation_loading") is not True
+            and matches_target_conversation(item, data, anchors)
+        ):
+            raise SiteFailure(
+                FAILURE_JOB_CLOSED,
+                "对方职位已下线，暂时无法发送消息",
+                url=item.get("url") or "",
+                title=item.get("title") or "",
+            )
+        dialog = item.get("change_job_dialog")
+        if dialog and item.get("on_chat"):
+            if dialog.get("found") and not confirmed:
+                confirmed = True
+                adapter._trusted_click(client, float(dialog["x"]), float(dialog["y"]))
+            return False
+        if disconnected(item):
+            if (
+                not recovered
+                and monotonic() - started > 4
+                and (item.get("ws_should_stop_reconnect") or item.get("ws_has_client") is False)
+            ):
+                recovered = True
+                reconnect(client, queued=False)
+            return False
+        return bool(
+            item.get("on_chat")
+            and item.get("input_found")
+            and item.get("history_ready")
+            and (item.get("conversation_loading") is None or item["conversation_loading"] is False)
+            and (item.get("conversation_uid") is None or item["conversation_uid"] is True)
+            and matches_target_conversation(item, data, anchors)
+        )
+
     return adapter._wait_state(
         client,
         state,
         _chat_state_script(),
-        ready=lambda item: bool(
-            item.get("on_chat")
-            and item.get("input_found")
-            and item.get("history_ready")
-            and matches_target_conversation(item, data, anchors)
+        ready=ready,
+        expected="目标岗位会话就绪",
+        timeout_seconds=10.0,
+        timeout_category=FAILURE_NETWORK_TIMEOUT,
+        timeout_detail=lambda item: (
+            "聊天通道未连通，未点击发送"
+            if disconnected(item)
+            else "目标岗位会话信息加载中，未点击发送"
         ),
-        expected="目标岗位的聊天记录加载完成",
-        timeout_seconds=5.0,
+    )
+
+
+def wait_for_submit(
+    adapter: BossApplyMixin,
+    client: CdpClient,
+    script: str,
+    before_count: int,
+    greeting: str,
+    mode: str,
+    *,
+    allow_draft_retry: bool = True,
+) -> dict[str, Any]:
+    queued_since = None
+    recovered = False
+    expected = "".join(greeting.split())
+    check_draft = allow_draft_retry and mode == "chat_page" and bool(expected)
+    draft_seen = False
+
+    def ready(item):
+        nonlocal queued_since, recovered, check_draft, draft_seen
+        if item.get("success") or item.get("send_error") or item.get("dialog_closed"):
+            return True
+        # 站点触发发送后会同步清空草稿。仅前两次探测均无发送迹象时允许重按。
+        if check_draft:
+            if (
+                "".join(str(item.get("input_remaining") or "").split()) != expected
+                or int(item.get("my_message_count") or 0) > before_count
+                or item.get("ws_send_fail_count", 0) != 0
+                or item.get("matching_count", 0) != 0
+            ):
+                check_draft = False
+            elif draft_seen:
+                check_draft = False
+                send = adapter._probe_submit_state(client, _send_rect_script())
+                if send.get("found") and not send.get("disabled") and not detect_blocker(send):
+                    adapter._trusted_click(client, float(send["x"]), float(send["y"]))
+            else:
+                draft_seen = True
+        if not (
+            item.get("ws_present")
+            and item.get("ws_connected") is False
+            and (item.get("ws_send_fail_count") or 0) > 0
+        ):
+            queued_since = None
+        elif not recovered:
+            now = monotonic()
+            if queued_since is None:
+                queued_since = now
+            elif now - queued_since > 3:
+                recovered = True
+                reconnect(client, queued=True)
+        return False
+
+    return adapter._wait_state(
+        client,
+        adapter._probe_submit_state(client, script),
+        script,
+        ready=ready,
+        expected="发送结果确认",
+        timeout_category=FAILURE_UNCONFIRMED,
+        timeout_detail=lambda item: submit_diagnostic(item, before_count),
     )
 
 
@@ -158,6 +269,11 @@ def verify_closed_dialog(
     if state.get("input_remaining"):
         raise _unconfirmed(state, "聊天编辑器已有草稿，未补发招呼语")
 
+    latest = wait_before_chat_send(
+        adapter, client, adapter._probe_submit_state(client, _chat_state_script()), data, anchors
+    )
+    if latest.get("my_message_count") or latest.get("input_remaining"):
+        raise _unconfirmed(latest, "等待期间出现本人消息或草稿，未补发招呼语")
     try:
         result = adapter._send_greeting(
             client, greeting, mode="chat_page", before_count=0, allow_draft_retry=False
