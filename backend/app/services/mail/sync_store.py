@@ -20,10 +20,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ...models.mail_account import (
-    MAIL_FOLDER_ARCHIVE,
     MAIL_FOLDER_DRAFTS,
-    MAIL_FOLDER_INBOX,
     MAIL_FOLDER_SENT,
+    MAIL_SYNCED_FOLDER_ROLES,
     MailAccount,
     MailFolder,
 )
@@ -38,6 +37,7 @@ from ...models.mail_sync import MailSyncRun
 from ...models.profile import utcnow
 from . import thread_merge
 from .common import dataset_key, normalize_message_id
+from .html_style_sanitize import MAIL_BODY_RENDER_VERSION
 from .mime import ParsedMessage
 from .provider.base import (
     MAIL_FLAG_DRAFT,
@@ -97,12 +97,7 @@ def upsert_folders(
     }
     synced_roles: dict[str, MailFolder] = {}
     for folder in existing.values():
-        if folder.role in (
-            MAIL_FOLDER_INBOX,
-            MAIL_FOLDER_SENT,
-            MAIL_FOLDER_DRAFTS,
-            MAIL_FOLDER_ARCHIVE,
-        ):
+        if folder.role in MAIL_SYNCED_FOLDER_ROLES:
             synced_roles[folder.role] = folder
     mapping: dict[str, MailFolder] = {}
     for remote in remote_folders:
@@ -122,7 +117,7 @@ def upsert_folders(
         else:
             local.display_name = (remote.display_name or remote.name)[:255]
             local.role = role
-        if role in ("inbox", "sent", "drafts", "archive"):
+        if role in MAIL_SYNCED_FOLDER_ROLES:
             previous = synced_roles.get(role)
             if previous is not None and previous.id != local.id:
                 # 同一角色只允许一个文件夹参与同步（例如服务器把旧 Sent 改名后又建了
@@ -136,7 +131,6 @@ def upsert_folders(
         local.unread_count = int(remote.unread_count or 0)
         mapping[remote.name] = local
     db.flush()
-    _ = MAIL_FOLDER_DRAFTS, MAIL_FOLDER_SENT
     return mapping
 
 
@@ -269,6 +263,7 @@ def store_parsed_body(db: Session, message: MailMessage, parsed: ParsedMessage) 
     """把解析后的正文/附件元数据写进已有消息行（不 commit）。"""
     message.body_text = parsed.body_text
     message.body_html = parsed.body_html
+    message.body_render_version = MAIL_BODY_RENDER_VERSION
     if parsed.snippet:
         message.snippet = parsed.snippet[:200]
     message.has_attachment = parsed.has_attachment

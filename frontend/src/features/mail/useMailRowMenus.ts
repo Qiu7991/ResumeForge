@@ -6,14 +6,15 @@
  * pure "item + action -> write" dispatch, so it only needs the write actions, the
  * current detail and the list patch helpers — no page layout state.
  */
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import type { ToastApi } from "../../hooks/useToast";
 import { t } from "../../i18n";
-import { updateFlags, updateJobView } from "./api";
+import { markMailNotSpam, updateFlags, updateJobView } from "./api";
 import type { MailRowMenuAction } from "./MailListItem";
 import type { MailMessageListItem } from "./types";
 import type { MailDetailState } from "./useMailDetail";
 import type { MailListState } from "./useMailList";
+import type { MailSelection } from "./MailList";
 import type { MailPageActions } from "./useMailPageActions";
 
 /** Manual job-view overrides carry a different name in the menu than in the API. */
@@ -23,6 +24,7 @@ interface Params {
   actions: MailPageActions;
   detail: MailDetailState;
   list: MailListState;
+  accountId: number | null;
   /** Ids the user marked unread by hand; suppresses the auto-read on open. */
   manualUnreadIds: { current: Set<number> };
   openReplyFor: (id: number, mode: "reply" | "reply_all" | "forward") => Promise<void>;
@@ -30,18 +32,24 @@ interface Params {
   /** Invalidate the list (job-view writes change membership of the current view). */
   onRefresh: () => void;
   onLinkJob: (id: number) => void;
+  /** 多选把手：`batch_select` 只用它的 onToggle 把被点的那封选上。 */
+  selection?: MailSelection;
 }
 
 export function useMailRowMenus({
   actions,
   detail,
   list,
+  accountId,
   manualUnreadIds,
   openReplyFor,
   toast,
   onRefresh,
   onLinkJob,
+  selection,
 }: Params): (item: MailMessageListItem, action: MailRowMenuAction) => Promise<void> {
+  // 正在移回收件箱的行：菜单重复触发时直接忽略，避免同一封邮件重复写远端。
+  const pendingNotSpamIds = useRef<Set<number>>(new Set());
   return useCallback(
     async (item: MailMessageListItem, action: MailRowMenuAction) => {
       switch (action) {
@@ -83,13 +91,46 @@ export function useMailRowMenus({
           }
           return;
         }
+        case "not_spam": {
+          if (pendingNotSpamIds.current.has(item.id)) return;
+          pendingNotSpamIds.current.add(item.id);
+          try {
+            await markMailNotSpam(item.id);
+            toast.success(t("mail.toast.notSpamDone"));
+            await list.reloadCounts(accountId);
+            onRefresh();
+            // 当前打开的正是这封被移动的邮件时刷新详情（文件夹归属/「垃圾邮件」标识随之更新）。
+            if (detail.detail?.id === item.id) void detail.reload();
+          } catch (moveError) {
+            toast.error(t("mail.toast.notSpamFailed", { message: (moveError as Error).message }));
+          } finally {
+            pendingNotSpamIds.current.delete(item.id);
+          }
+          return;
+        }
         case "link_job":
           onLinkJob(item.id);
+          return;
+        case "batch_select":
+          // 进入多选并把这封先选上：勾选列随之出现，批量栏拿到第一封。
+          selection?.onToggle(item.id, true);
           return;
         default:
           return;
       }
     },
-    [actions, detail, list, manualUnreadIds, openReplyFor, toast, onRefresh, onLinkJob],
+    [
+      actions,
+      detail,
+      list,
+      accountId,
+      manualUnreadIds,
+      openReplyFor,
+      selection,
+      toast,
+      onRefresh,
+      onLinkJob,
+      pendingNotSpamIds,
+    ],
   );
 }

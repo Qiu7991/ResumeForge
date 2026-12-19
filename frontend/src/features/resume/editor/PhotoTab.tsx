@@ -25,19 +25,23 @@
  */
 import { t } from "../../../i18n";
 import { useLocale } from "../../../i18n/i18nContext";
-import type { ResumeLayout } from "../../../types";
+import type { ResumeLayout, ResumeTemplateCatalog } from "../../../types";
 import type { ResumeDocument } from "../../../types/resumeDocument";
+import type { RefObject } from "react";
+import type { ResumePreviewHandle } from "../preview/ResumePreview";
+import { formatKeysDiffer, restoreFormatKeys } from "../../../utils/paramRestore";
 import { isPhotoDataUrl } from "../document/headerOrder";
 import { headerPath } from "../document/paths";
 import { updateHeaderItem } from "../document/mutations";
 import { documentHasPhoto } from "../document/view";
 import { readPhotoCropFromFormatConfig, withPhotoCrop } from "../preview/photoCrop";
 import {
-  configuredPhotoScale,
-  resolvePhotoScale,
-  toPhotoPercent,
-  withPhotoScale,
-} from "../../../utils/pageMargins";
+  PHOTO_SIZE_KEYS,
+  photoWidthEmToPercent,
+  resolvePhotoSize,
+  templateSizeDefaults,
+  withPhotoPercent,
+} from "../../../utils/resumeAbsoluteSize";
 import PhotoAssetEditor from "./PhotoAssetEditor";
 import PhotoFrameFields from "../layout/PhotoFrameFields";
 import PhotoScaleControl from "../layout/PhotoScaleControl";
@@ -45,10 +49,22 @@ import PhotoScaleControl from "../layout/PhotoScaleControl";
 interface Props {
   document: ResumeDocument;
   layout: ResumeLayout;
+  /** 模板目录（读 `template_layouts` 取当前模板默认照片宽高比/默认宽 —— #7）。 */
+  catalog?: ResumeTemplateCatalog;
   disabled?: boolean;
   onDocumentChange: (next: ResumeDocument) => void;
   onLayoutChange: (next: ResumeLayout) => void;
   onNotice?: (text: string, tone?: "info" | "warning") => void;
+  /**
+   * ISSUE-009：制作台把预览句柄透传下来，拖动照片大小/边框时把探针 CSS 即时注入
+   * 预览（与上方 `ResumeMeasureControls` 同一通道）。不传 = 静默降级（无即时反馈）。
+   */
+  previewRef?: RefObject<ResumePreviewHandle | null>;
+  /**
+   * ISSUE-009：打开这份简历时的版式快照。传了才给照片大小滑杆「恢复到打开时的值」↺
+   * （与其它排版项同一口径）；不传的宿主行为与从前一致。
+   */
+  baseline?: ResumeLayout;
 }
 
 /**
@@ -64,10 +80,13 @@ function locatePhoto(document: ResumeDocument): { path: string; index: number } 
 export default function PhotoTab({
   document,
   layout,
+  catalog,
   disabled = false,
   onDocumentChange,
   onLayoutChange,
   onNotice,
+  previewRef,
+  baseline,
 }: Props) {
   useLocale();
   const located = locatePhoto(document);
@@ -89,8 +108,29 @@ export default function PhotoTab({
     if (crop) onLayoutChange({ ...layout, format_config: withPhotoCrop(formatConfig, null) });
   };
 
-  const percent = toPhotoPercent(resolvePhotoScale(formatConfig));
-  const customizedScale = configuredPhotoScale(formatConfig);
+  const sizeDefaults = templateSizeDefaults(layout.template, catalog?.template_layouts);
+  const photoSize = resolvePhotoSize(formatConfig, sizeDefaults);
+  const percent = photoWidthEmToPercent(photoSize.widthEm);
+  const customizedScale = photoSize.customized;
+  const aspectRatio = sizeDefaults.photoHeight / sizeDefaults.photoWidth;
+
+  // ISSUE-009：并入下方照片组后补齐原先只在 `ResumeMeasureControls` 有的两条通道——
+  // 拖动中的即时探针（`setLiveProbe`，无预览句柄时静默忽略）与「恢复到打开时的值」↺
+  // （基线来自宿主传入的 `baseline`；不传 = 不提供 ↺，保持旧行为）。
+  const onProbe = (css: string) => {
+    previewRef?.current?.setLiveProbe(css);
+  };
+  const baseConfig = baseline?.format_config;
+  const restorePhotoScale = baseline
+    ? {
+        visible: formatKeysDiffer(formatConfig, baseConfig, [...PHOTO_SIZE_KEYS]),
+        onReset: () =>
+          onLayoutChange({
+            ...layout,
+            format_config: restoreFormatKeys(formatConfig, baseConfig, [...PHOTO_SIZE_KEYS]),
+          }),
+      }
+    : undefined;
 
   return (
     <div className="resume-photo-tab">
@@ -113,8 +153,14 @@ export default function PhotoTab({
           hasPhoto={hasPhoto}
           disabled={disabled}
           defaultHint={t("resume.measure.hintTemplate")}
+          restore={restorePhotoScale}
+          aspectRatio={aspectRatio}
+          onProbe={onProbe}
           onChange={(next) =>
-            onLayoutChange({ ...layout, format_config: withPhotoScale(formatConfig, next) })
+            onLayoutChange({
+              ...layout,
+              format_config: withPhotoPercent(formatConfig, next, sizeDefaults),
+            })
           }
         />
       </div>
@@ -124,6 +170,7 @@ export default function PhotoTab({
           formatConfig={formatConfig}
           hasPhoto={hasPhoto}
           disabled={disabled}
+          onProbe={onProbe}
           onChange={(next) => onLayoutChange({ ...layout, format_config: next })}
         />
       </div>

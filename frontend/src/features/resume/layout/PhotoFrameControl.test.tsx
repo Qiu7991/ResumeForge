@@ -39,9 +39,27 @@ describe("照片边框读写契约", () => {
   });
 
   it("越界值由后端白名单兜底，控件只负责不下发非法数字", () => {
-    expect(PHOTO_FRAME_BOUNDS.photo_border_width).toMatchObject({ min: 0, max: 16, fallback: 1 });
+    expect(PHOTO_FRAME_BOUNDS.photo_border_width).toMatchObject({
+      min: 0,
+      max: 16,
+      step: 0.1,
+      fallback: 1,
+    });
     expect(PHOTO_FRAME_BOUNDS.photo_offset_y).toMatchObject({ min: -40, max: 40, fallback: 0 });
     expect(withPhotoFrame({}, "photo_offset_y", Number.NaN)).toEqual({});
+  });
+
+  it("边框粗细按 0.1px 粒度落库，且不带浮点尾巴", () => {
+    // 用户 2026-12-14 要求：1px 一档太粗，0.5px 的细边调不出来。
+    expect(withPhotoFrame({}, "photo_border_width", 1.6)).toEqual({ photo_border_width: 1.6 });
+    // 滑杆连续拖出来的 0.1 + 0.7 是 0.7999999999999999，不能原样落库。
+    const stepped = 0.1 + 0.7;
+    expect(stepped).not.toBe(0.8);
+    expect(withPhotoFrame({ photo_border_width: 1.1 }, "photo_border_width", stepped)).toEqual({
+      photo_border_width: 0.8,
+    });
+    // 默认值 1 仍要删键（"没调过"只有一种形态）。
+    expect(withPhotoFrame({}, "photo_border_width", 1)).toEqual({});
   });
 });
 
@@ -62,6 +80,23 @@ describe("照片边框控件", () => {
 
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(onChange).toHaveBeenLastCalledWith({ photo_border_width: 3 });
+  });
+
+  it("边框粗细可以输入一位小数（1.6 不会被舍成 2）", async () => {
+    const onChange = vi.fn();
+    render(
+      <AntdApp>
+        <PhotoFrameControl formatConfig={{}} onChange={onChange} />
+      </AntdApp>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: t("resume.photo.frame.open") }));
+    const input = await screen.findByRole("spinbutton", {
+      name: t("resume.photo.frame.width"),
+    });
+    fireEvent.change(input, { target: { value: "1.6" } });
+
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ photo_border_width: 1.6 }));
   });
 
   it("四项都有滑杆（数字框保留精确输入）", async () => {

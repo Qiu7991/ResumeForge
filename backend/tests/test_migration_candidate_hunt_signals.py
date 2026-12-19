@@ -21,7 +21,11 @@ def test_candidate_signals_upgrade_downgrade_and_repeat(tmp_path):
     engine = create_engine(f"sqlite:///{(tmp_path / 'signals.db').as_posix()}")
     config = build_alembic_config(engine)
     previous = prior_revision("_candidate_hunt_signals")
-    migration = ScriptDirectory.from_config(config).get_revision(head_revision())
+    migration = next(
+        rev
+        for rev in ScriptDirectory.from_config(config).walk_revisions()
+        if rev.revision.endswith("_candidate_hunt_signals")
+    )
     assert migration is not None
     try:
         command.upgrade(config, BASELINE_REVISION)
@@ -51,7 +55,11 @@ def test_candidate_signals_upgrade_downgrade_and_repeat(tmp_path):
 def test_candidate_signals_handle_missing_table_and_backfill_defaults():
     engine = create_engine("sqlite://")
     config = build_alembic_config(engine)
-    migration = ScriptDirectory.from_config(config).get_revision(head_revision())
+    migration = next(
+        rev
+        for rev in ScriptDirectory.from_config(config).walk_revisions()
+        if rev.revision.endswith("_candidate_hunt_signals")
+    )
     assert migration is not None
     try:
         with (

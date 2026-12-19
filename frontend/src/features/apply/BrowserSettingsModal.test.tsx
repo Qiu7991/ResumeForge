@@ -40,6 +40,9 @@ const CONFIG: ApplyConfig = {
   skip_same_company: true,
   confirm_real_gap: false,
   browser_port: 9333,
+  greeting_baseline: "测试基准",
+  greeting_with_salutation: false,
+  default_resume_id: 17,
   browser_choice: "auto",
   browser_path: "",
   site_key: "boss",
@@ -49,6 +52,8 @@ const CONFIG: ApplyConfig = {
 const CONFIG_OUT: ApplyConfigOut = {
   ...CONFIG,
   defaults: { ...CONFIG, browser_choice: "auto" },
+  browser_port_effective: null,
+  browser_port_explicit: true,
 };
 
 beforeEach(() => {
@@ -81,6 +86,8 @@ describe("BrowserSettingsModal", () => {
     await waitFor(() => expect(apiMocks.updateApplyConfig).toHaveBeenCalled());
     const payload = apiMocks.updateApplyConfig.mock.calls[0][0] as Record<string, unknown>;
     expect(payload).not.toHaveProperty("defaults");
+    // `browser_port_effective` 是 2.6.4 新增的只读回显字段（当前实际生效端口），同样不可回传。
+    expect(payload).not.toHaveProperty("browser_port_effective");
   });
 
   it("整份提交：改浏览器不会把间隔、上限、招呼语、站点清空", async () => {
@@ -96,6 +103,19 @@ describe("BrowserSettingsModal", () => {
     expect(payload.default_greeting).toBe("您好，我想应聘这个岗位。");
     expect(payload.site_key).toBe("boss");
     expect(payload.browser_port).toBe(9333);
+    expect(payload.greeting_baseline).toBe("测试基准");
+    expect(payload.greeting_with_salutation).toBe(false);
+    expect(payload.default_resume_id).toBe(17);
+  });
+
+  it("修改浏览器时保留自动端口", async () => {
+    apiMocks.getApplyConfig.mockResolvedValue({ ...CONFIG_OUT, browser_port_explicit: false });
+    await openModal();
+    fireEvent.click(screen.getByRole("button", { name: "保存浏览器设置" }));
+    await waitFor(() => expect(apiMocks.updateApplyConfig).toHaveBeenCalled());
+    const payload = apiMocks.updateApplyConfig.mock.calls[0][0];
+    expect(payload).not.toHaveProperty("browser_port");
+    expect(payload).not.toHaveProperty("browser_port_explicit");
   });
 
   it("切成 Edge 保存时，`browser_choice` 真的带上了 edge", async () => {

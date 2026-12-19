@@ -268,11 +268,13 @@ export default function MailPage() {
     actions,
     detail,
     list,
+    accountId: accountId === "all" ? null : accountId,
     manualUnreadIds,
     openReplyFor,
     toast,
     onRefresh: refresh,
     onLinkJob: openLinkJob,
+    selection: mailSelection,
   });
 
   const deleteLocalDraft = useCallback(

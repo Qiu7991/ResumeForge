@@ -34,9 +34,7 @@ class ApplyConfigIn(BaseModel):
     breaker_threshold: int = Field(default=DEFAULT_BREAKER_THRESHOLD, ge=1, le=20)
     default_greeting: str = Field(default=DEFAULT_GREETING, max_length=GREETING_INPUT_MAX_CHARS)
     # 用户自定义的打招呼语基准/模板：只作为风格与结构约束，不能覆盖事实与防虚构规则。
-    greeting_baseline: str = Field(
-        default=DEFAULT_GREETING_BASELINE, max_length=4_000
-    )
+    greeting_baseline: str = Field(default=DEFAULT_GREETING_BASELINE, max_length=4_000)
     # 招呼语是否以「您好，」开头（2026-11-10）。
     #
     # 默认 **True**：这是用户自己规定的礼貌开场，不该替用户改。
@@ -66,4 +64,7 @@ class ApplyConfigOut(ApplyConfigIn):
     """当前生效的投递配置 + 出厂默认值回显。"""
 
     defaults: ApplyConfigIn = Field(default_factory=ApplyConfigIn)
-
+    browser_port_explicit: bool = False
+    # #2：当前**实际生效**的调试端口（派生 / 避让 / 持久化后的结果），不是表单里的配置值。
+    # 只读回显用；取不到为 None，前端据此不渲染回显行。
+    browser_port_effective: int | None = None

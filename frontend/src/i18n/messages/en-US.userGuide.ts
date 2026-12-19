@@ -145,7 +145,7 @@ const userGuide = {
     "Collected Jobs **do not go straight to the Job board**: you tick the ones to keep and click “Import selected jobs” (their source is marked “Job collection”); anything unticked stays in Candidate Jobs. In Smart Job Hunt, set the experience limit (1 year by default) and filter for jobs that fit.",
   "userGuide.workflow.step1.point10.lead": "Collection history",
   "userGuide.workflow.step1.point10.text":
-    "Expand “Historical duplicates skipped” to filter by skip reason, review the match, score and first saved date, or force add a job for import or restore it from Trash. Review past runs in “Sync history” or “Collection history”.",
+    "Filter skipped duplicates by reason. Check the match, score and date, force import or restore from Trash. See Sync history or Collection history for past runs.",
   "userGuide.workflow.step1.point11.lead": "It says when nothing was found",
   "userGuide.workflow.step1.point11.text":
     "A genuine empty search (keywords too narrow) is reported as such; bad parameters, a changed page structure, a logged-out browser or a CAPTCHA fail explicitly with diagnostics — “nothing scraped” is never dressed up as “0 found”.",
@@ -172,7 +172,7 @@ const userGuide = {
     "Start it on the Apply desk before applying — it is a separate window that opens the job site's home page, and you sign in once by scanning a code (sign-in is yours; the app stores neither password nor cookie). The page reads the browser state on first paint and polls it live; closing the window directly flips it back to not started, and “Refresh status” checks immediately; the circle-with-a-slash icon shown while the browser runs (hover for “Close browser”) only closes the window this app started.",
   "userGuide.workflow.step1.point19.lead": "Which browser",
   "userGuide.workflow.step1.point19.text":
-    "“Apply settings → Browser used by the Apply desk” offers prefer Chrome automatically / Chrome only / Edge only / custom path; when you name one it looks for that one only and says so plainly if it is not installed.",
+    "“Apply settings → Browser used by the Apply desk” offers prefer Chrome automatically / Chrome only / Edge only / custom path; when you name one it looks for that one only and says so plainly if it is not installed. Leave the debug port empty for automatic (assigned in 9000–9299, avoids busy ports and remembers the choice, showing the active port); a pinned port that is busy fails at once and names the program holding it.",
   "userGuide.workflow.step1.point20.lead": "Who sends the greeting",
   "userGuide.workflow.step1.point20.text":
     "For a Job **you have never messaged**, the job site first sends **the default greeting configured in your account on that site**, and the greeting this app wrote follows as the second message. So the recruiter receives two — the first comes from the site and is outside this app's control; change it in the job site's own settings.",

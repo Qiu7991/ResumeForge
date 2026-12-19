@@ -59,7 +59,7 @@ const collectResult = {
   "collectResult.view.eligiblePending": "Pending import ({count})",
   "collectResult.view.lowScore": "Filtered by score ({count})",
   "collectResult.hintLowScore":
-    "These scored jobs are below the minimum and are kept out of pending import. Keeping them here prevents duplicate collection and scoring. Lower the minimum to bring them back immediately.",
+    "Low scores stay out of pending import. We keep these jobs to avoid collecting and scoring them twice. Lower the minimum to bring them back.",
   "collectResult.emptyLowScore": "No jobs filtered by score",
   "collectResult.emptyCurrentLowScore":
     "No jobs from this run reached {score}. The {count} low-scoring jobs are under Filtered by score.",

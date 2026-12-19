@@ -9,7 +9,6 @@ from typing import Any, get_args
 
 from sqlalchemy.orm import Session
 
-from ...config import apply_browser_port
 from ...schemas.apply import (
     ApplyConfigIn,
     BrowserDockBounds,
@@ -41,6 +40,12 @@ from ..sites.registry import get_registry
 from ..ui_locale import get_ui_locale
 from ._base import ApplyConflict
 from ._config import get_apply_config
+from .port_resolution import (
+    construction_port,
+    occupied_message,
+    priority_port,
+    resolve_browser_port,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -189,25 +194,13 @@ _browser_manager_key: tuple[Any, ...] | None = None
 
 
 def _browser_port(config: ApplyConfigIn) -> int:
-    """投递浏览器的实际端口。优先级（高→低）：
-
-    1. 设置页「外部连接 → 浏览器调试端口」（``system_sources.browser_port`` 的覆盖）——
-       这台机器的"端口冲突"逃生口，放最前面，否则"端口被占用"在切换数据集后会复发；
-    2. 数据集里的 ``ApplyConfig.browser_port`` **显式值**；
-    3. ``config.apply_browser_port()`` 按数据目录派生的值（9000–9299）。
-
-    持久化配置里存在端口字段，就保留该值（包括 Ego Lite 使用的 9333）。
-    配置缺失、损坏或未提供端口字段时才使用派生值。
-    """
-    from .. import system_sources
-
-    configured = config.browser_port if "browser_port" in config.model_fields_set else None
-    return system_sources.browser_port(configured or apply_browser_port())
+    """优先级端口（系统覆盖 > 数据集显式 > 派生）；探测 / 避让 / 持久化见 ``port_resolution``。"""
+    return priority_port(config)
 
 
 def _browser_cache_key(config: ApplyConfigIn) -> tuple[Any, ...]:
-    """浏览器单例的缓存键：端口、浏览器选择、自定义路径任一变化都要重建。"""
-    return (_browser_port(config), config.browser_choice, config.browser_path.strip())
+    """浏览器单例的缓存键：端口（含自动分支沿用的避让端口）、选择、路径任一变化都重建。"""
+    return (construction_port(config), config.browser_choice, config.browser_path.strip())
 
 
 def _build_browser_manager(config: ApplyConfigIn, port: int) -> BrowserManager:
@@ -234,8 +227,8 @@ def get_browser_manager(db: Session) -> BrowserManager:
     """按当前配置返回浏览器管理器单例；配置（端口 / 选择 / 路径）变更时先关旧实例再重建。"""
     global _browser_manager, _browser_manager_key
     config = get_apply_config(db)
-    key = _browser_cache_key(config)
-    port = key[0]
+    port = construction_port(config)
+    key: tuple[Any, ...] = (port, config.browser_choice, config.browser_path.strip())
     with _browser_lock:
         if _browser_manager is None or _browser_manager_key != key:
             previous = _browser_manager
@@ -300,6 +293,9 @@ def start_browser(
     对运行中的实例直接返回状态，不会导航）：这时浏览器里本来就有用户自己的标签页。
     """
     with _browser_operation_lock:
+        resolution = resolve_browser_port(db)
+        if resolution.explicit and resolution.probe.state == "occupied":
+            raise ApplyConflict(occupied_message(resolution.port, resolution.probe))
         manager = get_browser_manager(db)
         try:
             # 不带入口时传 None，窗口停在 about:blank。

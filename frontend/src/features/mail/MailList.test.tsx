@@ -60,6 +60,11 @@ describe("MailList states", () => {
     expect(screen.getByText(t("mail.empty.messages.job"))).toBeInTheDocument();
   });
 
+  it("uses the spam empty description for the spam view", () => {
+    renderList({ view: "spam", items: [], total: 0 });
+    expect(screen.getByText(t("mail.empty.messages.spam"))).toBeInTheDocument();
+  });
+
   it("offers a filter reset when the empty list is caused by a search", () => {
     const props = renderList({ items: [], total: 0, searchActive: true });
     fireEvent.click(screen.getByRole("button", { name: t("mail.empty.messages.reset") }));
@@ -162,6 +167,53 @@ describe("MailList rows", () => {
     expect(props.onSortChange).toHaveBeenCalledWith("oldest");
   });
 
+  it("只有进入多选才露出勾选框：默认整列不渲染", async () => {
+    const onToggle = vi.fn();
+    const selection = {
+      selectedIds: [] as number[],
+      aiBusy: false,
+      onToggle,
+      onSelectAll: vi.fn(),
+      onClear: vi.fn(),
+      onAiClassify: vi.fn(),
+    };
+    const props = renderList({ selection });
+
+    // 默认：没有任何勾选框，也没有留下一列空框。
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(document.querySelector(".rf-mail-row-check")).toBeNull();
+
+    // 行菜单里有「多选」入口，但分发交给页面（这一步只验证入口存在）。
+    const row = screen
+      .getByRole("button", { name: t("mail.list.openAria", { subject: "Interview invitation" }) })
+      .closest(".rf-mail-row-content") as HTMLElement;
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true });
+    fireEvent.click(await screen.findByText(t("mail.rowMenu.batchSelect")));
+    expect(props.onMenuAction).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 11 }),
+      "batch_select",
+    );
+  });
+
+  it("多选态下每行都有勾选框，清空后又收起", () => {
+    const selection = {
+      selectedIds: [11],
+      aiBusy: false,
+      onToggle: vi.fn(),
+      onSelectAll: vi.fn(),
+      onClear: vi.fn(),
+      onAiClassify: vi.fn(),
+    };
+    const props = renderList({ selection });
+    expect(screen.getAllByRole("checkbox")).toHaveLength(props.items.length);
+
+    cleanup();
+    renderList({
+      selection: { ...selection, selectedIds: [] },
+    });
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  });
+
   it("opens the row context menu from the keyboard", async () => {
     renderList();
     const row = screen
@@ -187,5 +239,41 @@ describe("MailList rows", () => {
   it("marks remote-deleted mail with the deleted notice", () => {
     renderList({ items: makeList([makeMessage({ remote_deleted: true })]).items });
     expect(screen.getByText(t("mail.list.notice"))).toBeInTheDocument();
+  });
+});
+
+describe("MailList spam origin", () => {
+  function spamRow() {
+    return makeMessage({ folder_role: "spam", subject: "Spam invite" });
+  }
+
+  it("shows the spam-origin badge on a spam row outside the spam view", () => {
+    renderList({ view: "all", items: [spamRow()] });
+    expect(document.querySelector(".rf-mail-spam-origin")).toHaveTextContent(
+      t("mail.reader.folder.spam"),
+    );
+  });
+
+  it("hides the spam-origin badge inside the spam view", () => {
+    renderList({ view: "spam", items: [spamRow()] });
+    expect(document.querySelector(".rf-mail-spam-origin")).not.toBeInTheDocument();
+  });
+
+  it("offers the not-spam action on spam rows only", async () => {
+    renderList({ items: [spamRow()] });
+    const row = screen
+      .getByRole("button", { name: t("mail.list.openAria", { subject: "Spam invite" }) })
+      .closest(".rf-mail-row-content") as HTMLElement;
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true });
+    expect(await screen.findByText(t("mail.rowMenu.notSpam"))).toBeInTheDocument();
+  });
+
+  it("does not offer the not-spam action on inbox rows", async () => {
+    renderList();
+    const row = screen
+      .getByRole("button", { name: t("mail.list.openAria", { subject: "Interview invitation" }) })
+      .closest(".rf-mail-row-content") as HTMLElement;
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true });
+    expect(screen.queryByText(t("mail.rowMenu.notSpam"))).not.toBeInTheDocument();
   });
 });

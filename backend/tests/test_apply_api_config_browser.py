@@ -122,6 +122,20 @@ def test_config_exposes_browser_and_site_fields(client, fake_runner):
     assert body["site_key"] == "boss"
     assert body["defaults"]["browser_choice"] == "auto"
     assert body["defaults"]["site_key"] == "boss"
+    assert body["browser_port_explicit"] is False
+    assert body["browser_port_effective"] == apply_browser_port()
+
+
+def test_explicit_port_roundtrip_and_reset(client, fake_runner):
+    route = "/api/apply/config"
+    assert client.put(route, json={"browser_port": 9333}).status_code == 200
+    saved = client.get(route).json()
+    assert saved["browser_port_explicit"] is True
+    assert saved["browser_port_effective"] == 9333
+    assert client.put(route, json={}).status_code == 200
+    reset = client.get(route).json()
+    assert reset["browser_port_explicit"] is False
+    assert reset["browser_port_effective"] == apply_browser_port()
 
 
 def test_browser_choice_roundtrip_and_validation(client, fake_runner):
@@ -148,8 +162,12 @@ def test_sites_endpoint_lists_registered_sites_and_current(client, fake_runner):
     assert boss["supports_apply"] is True
 
 
-def test_browser_manager_is_rebuilt_when_choice_or_path_changes(db_session, fake_runner):
+def test_browser_manager_is_rebuilt_when_choice_or_path_changes(
+    db_session, fake_runner, monkeypatch
+):
     """配置变更必须真正生效：选择项或路径变了就要重建浏览器管理器，而不是继续用旧的。"""
+    # 只断言管理器身份变化，避免迁移 Cookie 时启动真实浏览器。
+    monkeypatch.setattr("app.services.apply._site_browser.migrate_and_record", lambda *_: None)
     apply_service.save_apply_config(db_session, apply_service.ApplyConfigIn(browser_choice="auto"))
     first = apply_service.get_browser_manager(db_session)
 

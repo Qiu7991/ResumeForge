@@ -63,16 +63,26 @@ def clamp_letter_spacing(value: float | None) -> float | None:
 
 
 def _template_ratios(template: str) -> dict[str, float]:
-    """模板 → 角色 → 基准字号比例（与目录 ``template_role_defaults`` 同源，不另抄数字）。"""
-    return {
-        role: float(values.get("font_scale", 1.0))
-        for role, values in template_role_defaults(template).items()
-    }
+    """模板 → 角色 → 基准字号比例（与目录 ``template_role_defaults`` 同源，不另抄数字）。
+
+    ISSUE-005 起角色基准里混有 ``bold: True`` 这类布尔值：这里只取 ``font_scale`` 且
+    **显式排除 bool**——Python 里 ``True`` 是 ``int``，误拿会被 ``float()`` 当成 1.0。
+    """
+    ratios: dict[str, float] = {}
+    for role, values in template_role_defaults(template).items():
+        value = values.get("font_scale", 1.0)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        ratios[role] = float(value)
+    return ratios
 
 
 def _list_indent_base(template: str) -> float:
     """模板 ``ul`` 抬起的基准（= PDF ``layout.li_indent``），字段级缩进做差值用（DF-8）。"""
-    return float(template_role_defaults(template).get("body", {}).get("indent", 0.0))
+    value = template_role_defaults(template).get("body", {}).get("indent", 0.0)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(value)
 
 
 #: 落在**文字元素**上的属性。角色规则 / 对象根规则 / 对象内部角色规则共用这一份。
@@ -177,40 +187,38 @@ def _field_block_selector(path: str, tag: str) -> str:
 
 
 def _field_indent_declarations(style: RoleStyle, *, list_base: float) -> list[str]:
-    """字段缩进 → 承载块的``padding-left`` / ``margin-left``，值是与列表基准的**有符号差**。
+    """字段缩进 → 承载块的 ``margin-left``，值是与列表基准的**有符号差**。
 
     PDF（``pdf_exporter/style_blocks.py::draw_bullets``）把字段 ``indent`` 当**绝对**行首
-    偏移：``text_left = frame_left + gap_mm(indent)``，**不设下限**。HTML 的 ``li`` 已经被
-    模板 ``ul`` 的 ``padding-left``（= ``li_indent``）抬起，所以这里只写差值，两边纸面上
-    的正文左缘才是同一个位置：
+    偏移：``text_left = frame_left + gap_mm(indent)``，**不设下限**，项目符号画在
+    ``text_left - marker_width - pad``。HTML 的 ``li`` 已经被模板 ``ul`` 的
+    ``padding-left``（= ``li_indent``）抬起，所以这里只写差值，两边纸面上的正文左缘与
+    符号才是同一个位置：
 
-    * ``indent >= li_indent`` → ``padding-left: +(indent - li_indent)``：正差用 padding，
-      承载块的可排宽度同步收窄，与 PDF 的 ``width = frame_width - indent`` 一致（折行点相同）。
-    * ``indent < li_indent`` → ``margin-left: (indent - li_indent)``（负）：**不夹到 0**。
-      夹 0 会让滑杆 0—``li_indent`` 这一整段"拖了没反应"——正是 DF-8 要修的症状；PDF 在
-      这一段是把正文推到基准左侧（符号悬挂进页边距），草稿必须同样动。用 margin 而非
-      padding 是因为 padding 不能为负。
+    * 正差 / 负差**一律写 ``margin-left``**（整块——正文与 ``outside`` marker 一起移动）。
+      ``padding-left`` 只推内容、不动挂在内容盒外的圆点（#8 用户报告的现象）；而且负差
+      也不能用 padding 表达（不能为负）。正差用 margin 后正文可用宽度自动收缩
+      ``frame_width - indent``，与 PDF 的 ``width = frame_width - indent`` 一致（折行点相同）。
+    * ``indent < li_indent`` 时不夹到 0：夹 0 会让滑杆 0—``li_indent`` 这一整段"拖了没反应"。
 
     ``list_base`` 从 ``template_role_defaults`` 取（与面板显示的"模板基准"同源），
     读不到时为 0（= 退回绝对值，仍与 PDF 一致）。
 
-    残留差异（已知、未修）：PDF 里 ``document_body.py`` 的"带样式字段标签"分支取
-    ``max(indent, li_indent)``，与上面这条批量路径在 ``indent < li_indent`` 时不一致。
-    本函数对齐的是**批量路径**（正文要点的默认出口，覆盖绝大多数条目）。
+    PDF 的批量路径（``style_blocks.py::draw_bullets``）与"带样式字段标签"分支
+    （``document_body.py``）都把 ``indent`` 当绝对行首偏移、不设下限，与这里的差值口径对齐。
     """
     if style.indent is None:
         return []
     delta = round(float(style.indent) - list_base, 3)
-    if delta >= 0:
-        return [f"padding-left: calc(var(--fs) * {_css_number(delta)});"]
     return [f"margin-left: calc(var(--fs) * {_css_number(delta)});"]
 
 
 def _field_block_rules(path: str, style: RoleStyle, *, list_base: float) -> list[str]:
     """字段级"换目标元素才生效"的两项（DF-8）。
 
-    * 缩进 → 承载块的 ``padding-left``：``li`` 写差值（见 ``_field_indent_declarations``），
-      ``p.body-paragraph`` 写绝对值（PDF 段落块就是绝对值）。
+    * 缩进 → 承载块：``li`` 写差值 ``margin-left``（见 ``_field_indent_declarations``，正负差
+      都写 margin，符号才能跟着文字一起走），``p.body-paragraph`` 写绝对值（PDF 段落块
+      就是绝对值）。
     * 项目符号 → ``li`` 的 ``list-style-type``：``::marker`` 用 li 自己的
       ``list-style-type``，所以只换这一行；写在 ``ul`` 上会把同段其它要点一起改掉。
 
@@ -298,7 +306,11 @@ def _object_spatial_rules(prefix: str, style: RoleStyle) -> list[str]:
     return [rule for rule in candidates if rule]
 
 
-def entry_style_css(style: ResolvedStyle) -> str:
+def entry_style_css(
+    style: ResolvedStyle,
+    *,
+    header_ratios: Mapping[str, float] | None = None,
+) -> str:
     """L5 对象覆盖 → HTML CSS：根节点规则 + 定向规则 + 内部角色元素规则。
 
     ## 为什么必须两层（W07-EP / 2026-10-27）
@@ -330,6 +342,12 @@ def entry_style_css(style: ResolvedStyle) -> str:
 
     没有任何对象/对象角色覆盖时仍返回空串（``render_overrides_css`` 因此不产出任何
     字节，默认产物零变化）。
+
+    ISSUE-003：``header.{item_id}`` 字段路径（``object_roles["header.<id>:meta|field_label"]``）
+    的基准比例取自 ``header_ratios``（由 :func:`resume_header_field_ratio.header_field_ratios`
+    按 ``document_plan.header`` 区域从模板默认值投影：姓名 name_ratio / 性别
+    name_extra_ratio / 意向 intent_ratio / 联系方式 contact_ratio），不再误用角色
+    ``meta`` 的 entry_meta_ratio；未命中映射的路径仍用 ``ratios.get(role)``。
     """
     if not style.objects and not style.object_roles:
         return ""
@@ -382,7 +400,10 @@ def entry_style_css(style: ResolvedStyle) -> str:
                 prefix = f'[data-resume-path="{object_id}"][data-role="field_label"]'
             else:
                 prefix += ':not([data-role="field_label"])'
-            rules.append(_rule(prefix, _declarations(field_style, ratio=ratios.get(role, 1.0))))
+            field_ratio = ratios.get(role, 1.0)
+            if header_ratios is not None and object_id in header_ratios:
+                field_ratio = header_ratios[object_id]
+            rules.append(_rule(prefix, _declarations(field_style, ratio=field_ratio)))
             # DF-8：缩进 / 项目符号必须落在承载字段的块上（li / p），否则草稿里"拖了没反应"。
             rules.extend(_field_block_rules(object_id, field_style, list_base=list_base))
             # Paragraph spacing belongs on the block carrying this exact path.

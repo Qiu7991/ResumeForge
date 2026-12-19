@@ -6,7 +6,7 @@
  * 桩 + PDF 请求桩"，与工具条/溢出/真实高度三组没有交集；单独成文件后每组仍能独立运行。
  * 断言、夹具与拆分前逐字一致。
  */
-import { cleanup, act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../../../i18n";
 import ResumePreview from "./ResumePreview";
@@ -100,16 +100,15 @@ describe("ResumePreview 预览口径切换（精确 / 草稿）", () => {
     act(() => {
       screen.getByRole("radio", { name: /草稿/ }).click();
     });
-    // 草稿模式下纸面回来了（精确面板只是隐藏，不是卸载）。
+    // 草稿模式下精确纸面不渲染（#12：位图不常驻 hidden 容器，切回再按当前版画出来）；
+    // 外层容器与已拿到的清单仍在，所以不会重新请求。
     expect(screen.getByTitle("简历预览")).toBeTruthy();
-    expect(screen.getByTitle("简历精确预览（导出 PDF）").closest("[hidden]")).not.toBeNull();
+    expect(screen.queryByTitle("简历精确预览（导出 PDF）")).toBeNull();
 
     act(() => {
       screen.getByRole("radio", { name: /精确/ }).click();
     });
-    await waitFor(() =>
-      expect(screen.getByTitle("简历精确预览（导出 PDF）").closest("[hidden]")).toBeNull(),
-    );
+    expect(await screen.findByTitle("简历精确预览（导出 PDF）")).toBeTruthy();
     expect(fetchPreviewPages).toHaveBeenCalledTimes(1);
   });
 
@@ -129,6 +128,10 @@ describe("ResumePreview 预览口径切换（精确 / 草稿）", () => {
     fireEvent.load(getPreviewFrame());
     expect(onMeasure).toHaveBeenCalled();
 
+    // 草稿模式：可见草稿画布不在测量壳里（结构高亮/定位照常使用它）。
+    const draftViewport = container.querySelector(".resume-preview-viewport");
+    expect(draftViewport?.closest('[data-resume-preview-measuring="true"]')).toBeNull();
+
     act(() => {
       screen.getByRole("radio", { name: /精确/ }).click();
     });
@@ -141,10 +144,19 @@ describe("ResumePreview 预览口径切换（精确 / 草稿）", () => {
     const shell = viewport?.closest('[aria-hidden="true"]') as HTMLElement | null;
     expect(shell).not.toBeNull();
     expect(shell!.style.height).toBe("0px");
+    // ISSUE-001：测量壳必须带显式标记，`framesOf` 据此把它里面的 iframe 排除出定位/高亮；
+    // 否则左栏聚焦字段时右栏会被这个藏在底部的测量 iframe 滚到底。
+    expect(shell!.getAttribute("data-resume-preview-measuring")).toBe("true");
 
     // 而且真的还能量：再触发一次 load，测量结果照旧上报。
     fireEvent.load(screen.getAllByTitle(/^简历预览/)[0] as HTMLIFrameElement);
     expect(onMeasure).toHaveBeenCalled();
+
+    // 切回草稿：标记摘掉，草稿画布重新参与定位/高亮。
+    act(() => {
+      screen.getByRole("radio", { name: /草稿/ }).click();
+    });
+    expect(container.querySelector('[data-resume-preview-measuring="true"]')).toBeNull();
   });
 
   it("精确缩放与草稿解耦：进入精确按适应画布初始化（Q18/Q21）", () => {

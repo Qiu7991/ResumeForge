@@ -102,6 +102,11 @@ const typography = {
   "typography.entryStyle.source.meta": "Metadata adjusted",
   "typography.entryStyle.source.field": "Field adjusted",
   "typography.entryStyle.restore": "Restore {scope} to template",
+  "typography.entryStyle.summary.adjusted": "{count} settings adjusted in this scope",
+  "typography.entryStyle.restoreShort": "Restore to template",
+  "typography.row.source.adjusted": "Adjusted",
+  "typography.row.source.template": "Follows template",
+  "typography.objectGroup.count": "Adjusted: {count}",
   "typography.entryStyle.noMeta": "This entry has no date or metadata fields",
   "typography.entryStyle.noBullets": "This entry body has no bullets",
   "typography.painter.freeze": "Fix this range's current style",
@@ -121,7 +126,6 @@ const typography = {
   "typography.capability.title": "Format support",
   "typography.capability.pdf":
     "Exact PDF: italic has been removed; letter-spacing uses template values, other properties are supported",
-  "typography.capability.word": "Word and HTML support all properties",
   "typography.capability.draft":
     "Draft preview uses a CSS approximation; exact PDF is authoritative",
   "typography.inline.groupAria": "Character formatting",
@@ -137,6 +141,20 @@ const typography = {
   "typography.inline.colorClear": "Clear color",
   "typography.inline.link": "Link",
   "typography.inline.boldAria": "Bold the selected text",
+  /** ISSUE-007: the toolbar icon mirrors the current selection's formatting (all / mixed / none). */
+  "typography.inline.boldActive": "Bold · on (click to remove)",
+  "typography.inline.boldMixed": "Bold · partially applied",
+  "typography.inline.sizeValue": "Size · {value}",
+  "typography.inline.sizeMixed": "Size · mixed sizes",
+  "typography.inline.colorValue": "Color · {value}",
+  "typography.inline.colorMixed": "Color · mixed colors",
+  "typography.inline.linkValue": "Link · {value}",
+  "typography.inline.linkMixed": "Link · mixed links",
+  /** ISSUE-007: the `what` in the instant "Applied {what}" hint. */
+  "typography.inline.applied.bold": "bold",
+  "typography.inline.applied.size": "size",
+  "typography.inline.applied.color": "color",
+  "typography.inline.applied.link": "link",
   "typography.inline.linkAria": "Add a link to the selected text",
   /** Right-click menu (F22): same actions as the toolbar. */
   "typography.inline.linkMenu": "Insert link…",

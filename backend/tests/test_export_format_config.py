@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pytest
 from app.schemas.resume import ResumeContent
+from app.schemas.resume_entries import ResumeExperience, ResumeProject, ResumeSkill
 from app.services import user_fonts
 from app.services.export_pipeline import (
     ExportRequest,
@@ -27,7 +28,6 @@ from app.services.export_pipeline import (
 from app.services.resume.resume_template_format import (
     FORMAT_FIELD_KEYS,
     FORMAT_FIELDS,
-    SCALE_CSS_VARS,
     SCALE_KEYS,
     SCALE_STEPS,
     SYSTEM_FONT,
@@ -53,32 +53,32 @@ def _long_resume() -> ResumeContent:
         job_intent="后端工程师",
         summary="五年后端开发经验，负责高并发交易系统的设计与落地，熟悉 Python、Go 与分布式存储。",
         experience=[
-            {
-                "company": f"示例科技 {index}",
-                "role": "高级后端工程师",
-                "start_date": "2021-03",
-                "end_date": "2024-06",
-                "description": [
+            ResumeExperience(
+                company=f"示例科技 {index}",
+                role="高级后端工程师",
+                start_date="2021-03",
+                end_date="2024-06",
+                description=[
                     "负责订单核心链路的性能优化，将平均响应时间从 180ms 降到 45ms，峰值 QPS 提升三倍。",
                     "主导分库分表改造，完成 12 个业务表的平滑迁移，期间零故障、零数据丢失。",
                     "搭建可观测体系，覆盖指标、日志与链路追踪，线上问题平均定位时间缩短 60%。",
                 ],
-            }
+            )
             for index in range(6)
         ],
         projects=[
-            {
-                "name": f"项目 {index}",
-                "role": "负责人",
-                "description": [
+            ResumeProject(
+                name=f"项目 {index}",
+                role="负责人",
+                description=[
                     "设计并实现异步任务调度平台，支撑每日百万级任务，失败自动重试与告警。",
                     "沉淀公共组件与接入规范，被 5 个业务团队复用。",
                 ],
-            }
+            )
             for index in range(3)
         ],
         skills=[
-            {"name": name, "level": "熟练"}
+            ResumeSkill(name=name, level="熟练")
             for name in ("Python", "Go", "PostgreSQL", "Redis", "Kafka", "Kubernetes")
         ],
     )
@@ -175,6 +175,7 @@ def test_format_css_rules_match_frontend_probes():
     assert "body { padding: 14mm !important; }" in css
     assert "1.70000" not in css
 
+
 # ===== 三个"乘在模板基准上"的系数（name_scale / section_title_scale / entry_gap）=====
 #
 # 它们与 `photo_scale` 同构：**不是**绝对覆盖值，只往 `:root` 写一条变量，模板侧写
@@ -197,22 +198,34 @@ def test_scale_css_vars_are_silent_at_default():
 
 
 def test_scale_css_vars_emit_exact_declarations():
-    """值的形式与 `photo_scale` 一致（`f"{value:g}"`），变量名是连字符字面量。"""
-    assert SCALE_CSS_VARS == {
-        "name_scale": "--name-scale",
-        "section_title_scale": "--section-title-scale",
-        "entry_gap": "--entry-gap",
-    }
-    assert format_css({"name_scale": 1.1}) == ":root { --name-scale: 1.1; }"
-    assert format_css({"section_title_scale": 0.9}) == ":root { --section-title-scale: 0.9; }"
-    assert format_css({"entry_gap": 1.25}) == ":root { --entry-gap: 1.25; }"
+    """#7：format_css 只读新绝对键，输出 `--*-em` 变量（旧 `--*-scale` 不再出现）。"""
+    assert format_css({"name_size_em": 2.05}) == ":root { --name-em: 2.05; }"
+    assert format_css({"section_title_size_em": 1.07}) == ":root { --section-title-em: 1.07; }"
+    assert format_css({"entry_gap_em": 1.25}) == ":root { --entry-gap-em: 1.25; }"
+    assert format_css({"photo_width_em": 7.0, "photo_height_em": 9.0}) == (
+        ":root { --photo-w-em: 7; --photo-h-em: 9; }"
+    )
+    legacy = format_css({"name_scale": 1.1, "section_title_scale": 0.9, "entry_gap": 1.25})
+    assert legacy == ""
+    assert "--name-scale" not in legacy and "--section-title-scale" not in legacy
 
 
 def test_scale_css_vars_keep_a_fixed_order():
-    """`name → section-title → entry`：顺序参与字节对比，不能交给 dict 遍历顺序。"""
-    css = format_css({"entry_gap": 1.2, "section_title_scale": 0.9, "name_scale": 1.1})
+    """`photo-w → photo-h → name → section-title → entry`：顺序参与字节对比。"""
+    css = format_css(
+        {
+            "entry_gap_em": 1.2,
+            "section_title_size_em": 0.9,
+            "name_size_em": 1.5,
+            "photo_height_em": 8.0,
+            "photo_width_em": 6.3,
+        }
+    )
 
-    assert css == ":root { --name-scale: 1.1; --section-title-scale: 0.9; --entry-gap: 1.2; }"
+    assert css == (
+        ":root { --photo-w-em: 6.3; --photo-h-em: 8; --name-em: 1.5; "
+        "--section-title-em: 0.9; --entry-gap-em: 1.2; }"
+    )
 
 
 @pytest.mark.parametrize(
@@ -255,9 +268,9 @@ def test_scale_keys_do_not_disturb_existing_format_css():
     assert "--section-title-scale" not in legacy
     assert "--entry-gap" not in legacy
 
-    with_scales = format_css({"line_height": 1.7, "page_padding": 14, "name_scale": 1.1})
+    with_scales = format_css({"line_height": 1.7, "page_padding": 14, "name_size_em": 2.05})
     # `:root` 永远排在规则之前，既有两条规则原样跟在后面。
-    assert with_scales == ":root { --name-scale: 1.1; }\n" + legacy
+    assert with_scales == ":root { --name-em: 2.05; }\n" + legacy
 
 
 # ===== 项 14：每份简历选字体（不是 FORMAT_FIELDS 的一项）=====

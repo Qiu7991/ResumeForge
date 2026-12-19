@@ -25,6 +25,7 @@ from app.schemas.apply import (
     ApplyQueueAddRequest,
     ApplyQueueItemUpdate,
 )
+from app.schemas.apply.queue import ApplyQueueAddItem
 from app.services.apply import apply_service
 from app.services.apply.apply_service import _clip_greeting
 from app.services.browser.cdp_client import CdpClient
@@ -62,7 +63,11 @@ def test_queue_greeting_is_clipped_on_write(db_session):
     created = apply_service.add_to_queue(
         db_session,
         ApplyQueueAddRequest(
-            items=[{"job_id": job.id, "confirm_unanalyzed": True, "greeting": "x" * 900}]
+            items=[
+                ApplyQueueAddItem.model_validate(
+                    {"job_id": job.id, "confirm_unanalyzed": True, "greeting": "x" * 900}
+                )
+            ]
         ),
     )
     stored = db_session.get(ApplyQueueItem, created[0].id)
@@ -76,7 +81,9 @@ def test_queue_greeting_confirmation_follows_the_save_path(db_session):
     db_session.commit()
     created = apply_service.add_to_queue(
         db_session,
-        ApplyQueueAddRequest(items=[{"job_id": job.id, "confirm_unanalyzed": True}]),
+        ApplyQueueAddRequest(
+            items=[ApplyQueueAddItem.model_validate({"job_id": job.id, "confirm_unanalyzed": True})]
+        ),
     )
     item_id = created[0].id
     assert created[0].greeting_confirmed is False
@@ -114,7 +121,9 @@ def test_add_to_queue_binds_the_jobs_latest_resume(db_session):
 
     created = apply_service.add_to_queue(
         db_session,
-        ApplyQueueAddRequest(items=[{"job_id": job.id, "confirm_unanalyzed": True}]),
+        ApplyQueueAddRequest(
+            items=[ApplyQueueAddItem.model_validate({"job_id": job.id, "confirm_unanalyzed": True})]
+        ),
     )
     stored = db_session.get(ApplyQueueItem, created[0].id)
     assert stored.resume_id == latest.id
@@ -135,11 +144,13 @@ def test_changing_the_resume_invalidates_greeting_confirmation(db_session):
         db_session,
         ApplyQueueAddRequest(
             items=[
-                {
-                    "job_id": job.id,
-                    "confirm_unanalyzed": True,
-                    "resume_id": resume_a.id,
-                }
+                ApplyQueueAddItem.model_validate(
+                    {
+                        "job_id": job.id,
+                        "confirm_unanalyzed": True,
+                        "resume_id": resume_a.id,
+                    }
+                )
             ]
         ),
     )
@@ -178,7 +189,11 @@ def test_confirming_a_regenerated_greeting_while_switching_resume_sticks(db_sess
     created = apply_service.add_to_queue(
         db_session,
         ApplyQueueAddRequest(
-            items=[{"job_id": job.id, "confirm_unanalyzed": True, "resume_id": resume_a.id}]
+            items=[
+                ApplyQueueAddItem.model_validate(
+                    {"job_id": job.id, "confirm_unanalyzed": True, "resume_id": resume_a.id}
+                )
+            ]
         ),
     )
     item_id = created[0].id
@@ -208,7 +223,9 @@ def test_greeting_preview_refuses_without_a_resume(client, db_session):
     db_session.commit()
     created = apply_service.add_to_queue(
         db_session,
-        ApplyQueueAddRequest(items=[{"job_id": job.id, "confirm_unanalyzed": True}]),
+        ApplyQueueAddRequest(
+            items=[ApplyQueueAddItem.model_validate({"job_id": job.id, "confirm_unanalyzed": True})]
+        ),
     )
 
     response = client.post(
@@ -232,7 +249,9 @@ def test_greeting_preview_uses_the_explicitly_selected_resume(client, db_session
     db_session.commit()
     created = apply_service.add_to_queue(
         db_session,
-        ApplyQueueAddRequest(items=[{"job_id": job.id, "confirm_unanalyzed": True}]),
+        ApplyQueueAddRequest(
+            items=[ApplyQueueAddItem.model_validate({"job_id": job.id, "confirm_unanalyzed": True})]
+        ),
     )
     item_id = created[0].id
     apply_service.update_queue_item(
@@ -244,7 +263,7 @@ def test_greeting_preview_uses_the_explicitly_selected_resume(client, db_session
     db_session.add(resume_b)
     db_session.commit()
 
-    captured: dict[str, str] = {}
+    captured: dict[str, str | bool] = {}
 
     async def _fake_generate(
         provider,
@@ -290,6 +309,7 @@ def test_greeting_preview_uses_the_explicitly_selected_resume(client, db_session
     )
     assert regenerated.status_code == 200
     assert regenerated.json()["greeting"] == "您好，按 B 版简历重新生成的招呼语。"
+    assert isinstance(captured["resume_text"], str)
     assert "B 版-本岗位新简历" in captured["resume_text"]
     assert "A 版-旧简历" not in captured["resume_text"]
 
@@ -489,7 +509,7 @@ def test_browser_profile_dir_is_gitignored():
 
 
 def test_config_out_is_exactly_config_in_plus_defaults():
-    """`ApplyConfigOut` 只比 `ApplyConfigIn` 多一个 `defaults`，不能再多。
+    """`ApplyConfigOut` 只比 `ApplyConfigIn` 多只读回显字段：`defaults` 与端口回显字段。
 
     **两个 schema 形状不一致会变成用户可见的故障**：`GET /apply/config` 返回 Out，
     `PUT` 收 In（`extra="forbid"`），前端"整份取回 → 改两个字段 → 整份提交"的写法
@@ -499,8 +519,11 @@ def test_config_out_is_exactly_config_in_plus_defaults():
 
     （真实踩过：`BrowserSettingsModal` 把响应体整个 `{...data}` 回传，
     `defaults` 被送去 PUT，网申页换 Edge 直接报错。前端已改为显式挑字段，
-    这里从 schema 一侧钉住"Out 只许比 In 多 defaults"——将来给 Out 加回显字段时
-    这条会红，提醒同步前端的提交白名单。）
+    这里从 schema 一侧钉住"Out 只许多出登记在案的只读回显键"——将来给 Out 加回显
+    字段时这条会红，提醒同步前端的提交白名单与测试。）
+
+    `browser_port_effective`（投递浏览器当前实际生效的调试端口，只读回显）是
+    2.6.4 有意新增的：前端两处提交都显式挑 `ApplyConfigIn` 的字段，不会回传它。
     """
     from app.schemas.apply import ApplyConfigOut
 
@@ -508,10 +531,11 @@ def test_config_out_is_exactly_config_in_plus_defaults():
     output_fields = set(ApplyConfigOut.model_fields)
 
     extra = output_fields - input_fields
-    assert extra == {"defaults"}, (
-        f"ApplyConfigOut 比 ApplyConfigIn 多出的字段必须是且仅是 `defaults`，实际多出：{sorted(extra)}。"
+    assert extra == {"defaults", "browser_port_effective", "browser_port_explicit"}, (
+        f"ApplyConfigOut 比 ApplyConfigIn 多出的字段必须是且仅是 `defaults` 与只读回显的 "
+        f"端口回显字段，实际多出：{sorted(extra)}。"
         "如果这是有意的，请同步更新前端提交时的字段白名单"
-        "（`frontend/src/components/apply/BrowserSettingsModal.tsx` 与它的测试）。"
+        "（`frontend/src/features/apply/BrowserSettingsModal.tsx` 与它的测试）。"
     )
     missing = input_fields - output_fields
     assert not missing, f"ApplyConfigOut 漏了 ApplyConfigIn 的字段：{sorted(missing)}"

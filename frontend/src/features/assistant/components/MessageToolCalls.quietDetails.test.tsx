@@ -113,7 +113,7 @@ describe("#02 成功步骤的技术细节降权", () => {
       result_text: "ledger row",
     });
 
-  it("成功写入没有 diff 时也降低技术细节权重，保留 diff 与失败步骤的卡片", async () => {
+  it("所有步骤的技术细节统一降权，改动对照也不套白框", async () => {
     const readOnlyView = renderCalls([readOnly()]);
     await expandStep();
     const quietDetail = document.querySelector(".assistant-process-detail");
@@ -138,17 +138,19 @@ describe("#02 成功步骤的技术细节降权", () => {
     ).toBe(true);
     cleanup();
 
-    // 有改动前后对照时，外层仍是原来的浅底卡。
+    // 有改动前后对照时同样降权：diff 自带值的浅底块，外面再围一层白框就成了同一轮里
+    // 两种排版（用户对照上下两行指出来的）。
     const writeView = renderCalls([call()]);
     await expandStep();
     expect(
       document
         .querySelector(".assistant-process-detail")
         ?.classList.contains("assistant-process-detail--quiet"),
-    ).toBe(false);
+    ).toBe(true);
     writeView.unmount();
 
-    // 失败步骤：错误表达不变，也不降权。
+    // 失败步骤：错误表达不变（红字照旧），但同样降权——失败行不该比成功行更抢眼，
+    // 否则一次工具失败就压出一块独立卡片，把回答挤下去。
     renderCalls([
       call({ ok: false, error: "boom", preview: null, changed: false, result_text: "partial" }),
     ]);
@@ -158,7 +160,7 @@ describe("#02 成功步骤的技术细节降权", () => {
       document
         .querySelector(".assistant-process-detail")
         ?.classList.contains("assistant-process-detail--quiet"),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("长返回留在自己的滚动容器里，可键盘聚焦读取", async () => {

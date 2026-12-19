@@ -40,7 +40,7 @@ export interface ApplyConfig {
   require_greeting_review: boolean;
   skip_same_company: boolean;
   confirm_real_gap: boolean;
-  browser_port: number;
+  browser_port?: number;
   /** 投递台使用的浏览器：自动 / Chrome / Edge / 自定义路径。 */
   browser_choice: BrowserChoice;
   /** 自定义浏览器可执行文件的绝对路径，仅 browser_choice=custom 时生效。 */
@@ -51,6 +51,10 @@ export interface ApplyConfig {
 
 export interface ApplyConfigOut extends ApplyConfig {
   defaults: ApplyConfig;
+  /** 数据集是否显式保存了端口，包括 9333。 */
+  browser_port_explicit?: boolean;
+  /** 当前实际生效的调试端口（派生 / 避让 / 持久化后），只读回显用；取不到为 null。 */
+  browser_port_effective: number | null;
 }
 
 /** 采集来源：search=关键词搜索（原有）、interest=BOSS「感兴趣」个人列表（2026-11-09）。 */

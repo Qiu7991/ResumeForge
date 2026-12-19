@@ -19,6 +19,13 @@ import zipfile
 
 import pytest
 from app.schemas.resume import ResumeContent
+from app.schemas.resume_entries import (
+    ResumeAward,
+    ResumeEducation,
+    ResumeExperience,
+    ResumeProject,
+    ResumeSkill,
+)
 from app.services.docx_exporter import build_resume_docx
 from app.services.pdf_exporter import (
     PAGE_WIDTH_MM,
@@ -129,28 +136,39 @@ def _resume(*, photo: bool = False, skills: int = 7, name: str = "张三") -> Re
         summary="**负责**后端服务的设计与交付。",
         photo=PHOTO if photo else "",
         education=[
-            {
-                "school": "测试大学",
-                "major": "软件工程",
-                "degree": "本科",
-                "start_date": "2017-09",
-                "end_date": "2021-06",
-                "gpa": "3.8/4.0",
-                "courses": ["数据结构", "数据库系统"],
-            }
+            ResumeEducation.model_validate(
+                {
+                    "school": "测试大学",
+                    "major": "软件工程",
+                    "degree": "本科",
+                    "start_date": "2017-09",
+                    "end_date": "2021-06",
+                    "gpa": "3.8/4.0",
+                    "courses": ["数据结构", "数据库系统"],
+                }
+            )
         ],
         experience=[
-            {
-                "company": "测试公司",
-                "role": "后端工程师",
-                "start_date": "2021-07",
-                "end_date": "2024-06",
-                "description": ["**负责**订单链路设计与性能优化。"],
-            }
+            ResumeExperience.model_validate(
+                {
+                    "company": "测试公司",
+                    "role": "后端工程师",
+                    "start_date": "2021-07",
+                    "end_date": "2024-06",
+                    "description": ["**负责**订单链路设计与性能优化。"],
+                }
+            )
         ],
-        projects=[{"name": "测试项目", "role": "负责人", "description": ["交付了一个服务。"]}],
-        skills=[{"name": label, "level": "熟练"} for label in labels[:skills]],
-        awards=[{"name": "一等奖学金", "date": "2020-10"}],
+        projects=[
+            ResumeProject.model_validate(
+                {"name": "测试项目", "role": "负责人", "description": ["交付了一个服务。"]}
+            )
+        ],
+        skills=[
+            ResumeSkill.model_validate({"name": label, "level": "熟练"})
+            for label in labels[:skills]
+        ],
+        awards=[ResumeAward.model_validate({"name": "一等奖学金", "date": "2020-10"})],
     )
 
 
@@ -176,7 +194,12 @@ def _bullet_runs(content: bytes) -> list[tuple[float, float, float, str]]:
 
 
 def test_scholar_tag_columns_trace_back_to_each_template_css():
-    """注册表的 tag_columns 必须等于模板 .skill-list 的 grid 列数（其余模板没有 grid）。"""
+    """注册表 tag_columns：scholar 默认 3、其余模板 1；CSS 不再写死等分网格。
+
+    每行个数由 planner 分组口径（`skill_layout.effective_skill_columns`）决定，模板 CSS
+    只提供标签形状，不写 `display: grid` / `grid-template-columns`——等分网格会把长标签
+    压到单元格 1/N（#6 / §10.6）。
+    """
     from app.services.resume.resume_template_layout import TEMPLATE_LAYOUT_DEFAULTS
     from app.services.resume.resume_templates import RESUME_TEMPLATES, TEMPLATES_DIR
     from test_resume_layout_templates import _selector_block
@@ -184,8 +207,9 @@ def test_scholar_tag_columns_trace_back_to_each_template_css():
     for name, spec in RESUME_TEMPLATES.items():
         css = (TEMPLATES_DIR / spec["file"]).read_text(encoding="utf-8")
         block = _selector_block(css, ".skill-list")
-        match = re.search(r"grid-template-columns:\s*repeat\((\d+),", block)
-        expected = int(match.group(1)) if match else 1
+        assert "display: grid" not in block, name
+        assert "grid-template-columns" not in block, name
+        expected = 3 if name == "scholar" else 1
         assert TEMPLATE_LAYOUT_DEFAULTS[name]["tag_columns"] == expected, name
 
 
@@ -271,7 +295,7 @@ def test_scholar_overflow_is_flagged_consistently_and_truncated():
     artifact = _pdf(ResumeContent.model_validate(content), page_limit=1)
 
     assert artifact.pages == 1, "页数上限为 1 时产物必须只有 1 页"
-    assert artifact.pages_needed > 1
+    assert artifact.pages_needed is not None and artifact.pages_needed > 1
     assert artifact.overflow is True
     assert artifact.pages == min(artifact.pages_needed, 1)
 

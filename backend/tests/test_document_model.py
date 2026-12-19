@@ -17,6 +17,7 @@ from app.schemas.resume_document import (
     ResumeEntry,
     ResumeHeader,
     ResumeSection,
+    SectionKind,
     TextItem,
     block_index,
     document_item_count,
@@ -24,6 +25,7 @@ from app.schemas.resume_document import (
     normalize_document,
     parse_document,
 )
+from app.schemas.resume_research import ResumeAuthor
 from app.services.resume.document_identity import OBJECT_ID_PATTERN as W01_ID_PATTERN
 
 VALID_ID = "it_12345678"
@@ -50,7 +52,7 @@ def _doc(*sections, header_items=None) -> ResumeDocument:
     )
 
 
-def _section(items, *, key="education", entry_id=ENTRY_ID, kind="entries"):
+def _section(items, *, key="education", entry_id=ENTRY_ID, kind: SectionKind = "entries"):
     return ResumeSection(
         key=key,
         kind=kind,
@@ -115,10 +117,17 @@ def test_parse_ignores_unknown_keys_and_drops_empty_content() -> None:
             {"key": "education", "unknown": True, "entries": [{"items": []}]},
             {"key": "skills", "entries": [{"items": [{"kind": "text", "text": "   "}]}]},
             {"key": "summary", "entries": [{"items": [{"kind": "text", "text": "总结"}]}]},
+            {"key": "unknown_section", "entries": []},
         ],
     }
     document = parse_document(raw)
-    assert [section.key for section in document.sections] == ["summary"]
+    # ISSUE-002：空条目被丢弃后，空系统板块（education / skills）保留为空骨架；
+    # 未知 key 的空板块仍丢弃；有内容的 summary 照常保留。
+    assert [section.key for section in document.sections] == ["education", "skills", "summary"]
+    by_key = {section.key: section for section in document.sections}
+    assert by_key["education"].entries == []
+    assert by_key["skills"].entries == []
+    assert len(by_key["summary"].entries) == 1
 
 
 def test_normalize_drops_duplicate_builtin_keys_but_keeps_text_duplicates() -> None:
@@ -187,7 +196,10 @@ def test_normalize_clips_list_values_and_authors() -> None:
             AuthorsItem(
                 id=VALID_ID_2,
                 key="authors",
-                authors=[{"name": "张三", "is_self": True}, {"name": "  "}],
+                authors=[
+                    ResumeAuthor.model_validate({"name": "张三", "is_self": True}),
+                    ResumeAuthor.model_validate({"name": "  "}),
+                ],
                 placement="trail",
             ),
         ]
@@ -226,9 +238,27 @@ def test_normalize_keeps_empty_custom_section_with_title() -> None:
     assert [item.key for item in again.sections] == ["custom:19b6a1c2d3e4"]
 
 
-def test_normalize_still_drops_empty_system_section_with_title() -> None:
-    """系统板块的空是真没内容：即使有 title 也照旧丢弃。"""
-    section = ResumeSection(key="education", title="教育经历", entries=[])
+def test_normalize_keeps_empty_system_section_even_without_title() -> None:
+    """ISSUE-002：已知系统板块的空骨架是合法中间态（可空标题），与空自建板块同口径。"""
+    untitled = ResumeSection(key="education", title="", entries=[])
+    document = normalize_document(_doc(untitled))
+    assert [item.key for item in document.sections] == ["education"]
+    assert document.sections[0].entries == []
+    assert document.sections[0].kind == "entries"
+    # 幂等：保留下的空系统板块再归一化一次仍然在。
+    again = normalize_document(document)
+    assert [item.key for item in again.sections] == ["education"]
+
+    titled = ResumeSection(key="skills", title="ignored", kind="inline", entries=[])
+    normalized = normalize_document(_doc(titled))
+    assert [item.key for item in normalized.sections] == ["skills"]
+    assert normalized.sections[0].kind == "inline"
+    assert normalized.sections[0].entries == []
+
+
+def test_normalize_drops_empty_unknown_section_with_title() -> None:
+    """不在简历目录里的 key、也不是 custom:：空板块仍丢弃。"""
+    section = ResumeSection(key="unknown_section", title="x", entries=[])
     document = normalize_document(_doc(section))
     assert document.sections == []
 
